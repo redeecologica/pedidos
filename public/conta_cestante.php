@@ -242,7 +242,8 @@
 	    // a linha mais antiga como se fosse a de hoje — e em silêncio, porque a
 	    // lista continuaria ordenada, só que ao contrário.
 	    foreach (array_reverse($extrato) as $linha) {
-	      $em_edicao_tra = ($editar_tra !== "" && (int)$linha['tra_id'] === (int)$editar_tra);
+	      $em_edicao_tra = ($editar_tra !== "" && (int)$linha['tra_id'] === (int)$editar_tra
+	                        && !empty($linha['editavel']));
 	    ?>
 		<tr<?php echo($em_edicao_tra ? ' class="info"' : ''); ?>>
 		  <td><?php echo(date('d/m/Y', strtotime($linha['dt']))); ?></td>
@@ -279,8 +280,9 @@
 
 			<?php
 			  // Só lançamento gravado se edita. Linha derivada não é lançamento: ela
-			  // existe porque a entrega existe, e não há texto próprio para corrigir.
-			  if ($linha['situacao'] === 'gravado' && !$em_edicao_tra && $pode_editar) { ?>
+			  // existe porque a entrega existe, e não há texto próprio para corrigir. A
+			  // entrega CONGELADA também não: é a mesma entrega, já conferida e fechada.
+			  if ($linha['situacao'] === 'gravado' && !empty($linha['editavel']) && !$em_edicao_tra && $pode_editar) { ?>
 			  &nbsp;<a class="btn btn-default btn-xs" href="conta_cestante.php?usr_id=<?php echo(h($usr_id)); ?>&amp;editar_tra=<?php echo(h($linha['tra_id'])); ?>" title="editar descrição e comprovante"><i class="glyphicon glyphicon-pencil"></i></a>
 			<?php } ?>
 		  </td>

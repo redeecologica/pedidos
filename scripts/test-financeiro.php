@@ -4061,20 +4061,28 @@ verifica("e a chamada fica gravada na transacao, para o extrato dizer de onde ve
     valor_escalar("SELECT tra_cha FROM transacoes WHERE tra_id = " . (int)$tra_m) == $cha_mat);
 
 // O DÉBITO CONGELADO diz a mesma coisa que o derivado dizia: o tipo e a data da entrega.
-// No banco ele guarda só "entrega"; o extrato monta o texto pela chamada. Descrição que
-// alguém corrigiu pelo lápis fica como foi escrita.
+// No banco ele guarda só "entrega"; o extrato monta o texto pela chamada.
 $rot_esperado = 'entrega ' . valor_escalar("SELECT pt.prodt_nome FROM chamadas c JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt WHERE c.cha_id = " . (int)$cha_mat)
               . ' de ' . date('d/m', strtotime(valor_escalar("SELECT cha_dt_entrega FROM chamadas WHERE cha_id = " . (int)$cha_mat)));
-$hist_mat = null;
-foreach ((array)extrato_do_cestante($usr_assoc) as $l) if ($l['tra_id'] === (int)$tra_m) $hist_mat = $l['historico'];
+$linha_mat = null;
+foreach ((array)extrato_do_cestante($usr_assoc) as $l) if ($l['tra_id'] === (int)$tra_m) $linha_mat = $l;
 verifica("o debito congelado aparece no extrato com o tipo e a data da entrega",
-    $hist_mat === $rot_esperado, var_export(array($hist_mat, $rot_esperado), true));
-edita_descricao_transacao($tra_m, 'entrega com troca de produto', '');
-$hist_mat2 = null;
-foreach ((array)extrato_do_cestante($usr_assoc) as $l) if ($l['tra_id'] === (int)$tra_m) $hist_mat2 = $l['historico'];
-verifica("descricao corrigida pelo lapis continua como foi escrita",
-    $hist_mat2 === 'entrega com troca de produto', var_export($hist_mat2, true));
-edita_descricao_transacao($tra_m, 'entrega', '');
+    $linha_mat !== null && $linha_mat['historico'] === $rot_esperado,
+    var_export(array($linha_mat ? $linha_mat['historico'] : null, $rot_esperado), true));
+
+// E NÃO SE EDITA: é a entrega já conferida e congelada, sem descrição nem comprovante
+// próprios. A tela esconde o lápis, e a função recusa — o POST chega igual sem lápis.
+verifica("o extrato marca o debito congelado como nao editavel, e o pagamento como editavel",
+    $linha_mat !== null && $linha_mat['editavel'] === false
+ && descricao_se_edita('pagamento') === true && descricao_se_edita('debito_entrega') === false,
+    var_export($linha_mat ? $linha_mat['editavel'] ?? 'sem campo' : null, true));
+$editou = edita_descricao_transacao($tra_m, 'entrega com troca de produto', 'http://x.example/c.pdf');
+verifica("editar a descricao do debito congelado e recusado, e nada muda no banco",
+    $editou === false
+ && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_m) === 'entrega'
+ && valor_escalar("SELECT IFNULL(tra_comprovante, '') FROM transacoes WHERE tra_id = " . (int)$tra_m) === ''
+ && valor_escalar("SELECT tra_dt_alteracao FROM transacoes WHERE tra_id = " . (int)$tra_m) === null,
+    var_export($editou, true));
 
 // A MESMA CONTA das duas maneiras: o valor materializado tem de bater com o que o debito
 // derivado dizia. Se as duas regras divergirem, e aqui que aparece.

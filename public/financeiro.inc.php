@@ -786,12 +786,12 @@ function extrato_do_cestante($usr_id)
 			// descobriria seria a tela.
 			//
 			// O DÉBITO CONGELADO diz o mesmo que o derivado dizia, montado pela chamada: no
-			// banco ele guarda só "entrega". Congelar não pode mudar o nome da linha, e
-			// descrição que alguém corrigiu pelo lápis fica como foi escrita.
-			'historico' => ($row['tra_tipo'] === 'debito_entrega' && $row['tra_cha'] !== null
-			                && trim((string)$row['tra_historico']) === 'entrega')
+			// banco ele guarda só "entrega". Congelar não pode mudar o nome da linha — e ele
+			// não se edita (descricao_se_edita), então não há texto próprio a preservar.
+			'historico' => ($row['tra_tipo'] === 'debito_entrega' && $row['tra_cha'] !== null)
 			               ? rotulo_da_entrega($row['cha_tipo'], $row['cha_dt'])
 			               : (string)$row['tra_historico'],
+			'editavel'  => descricao_se_edita($row['tra_tipo']),
 			'valor'     => (float)$row['lan_valor'],
 			'situacao'  => 'gravado',
 			// linha já lançada não tem nada pendente de fechamento
@@ -835,6 +835,7 @@ function extrato_do_cestante($usr_id)
 		$linhas[] = array(
 			'dt'        => $d['cha_dt_entrega'],
 			'historico' => rotulo_da_entrega($nome, $d['cha_dt_entrega']),
+			'editavel'  => false,     // linha derivada não é lançamento: não há o que editar
 			'valor'     => -$d['valor'],
 			'situacao'  => 'derivado',
 			'tra_id'    => null,
@@ -1215,9 +1216,25 @@ function cestante_da_conta($usr_id)
 // Autorização é do CHAMADOR: esta função não sabe qual tela a invocou. Quem chama
 // tem de ter passado por pode_ver_conta_de() do dono da conta — conta_cestante.php
 // faz isso antes de qualquer saída.
+// O que se edita pelo lápis. A ENTREGA CONGELADA NÃO: é a entrega já conferida e
+// fechada, e o texto dela vem da chamada (rotulo_da_entrega), não de alguém. Sem
+// descrição nem comprovante próprios, não há o que corrigir ali — e dinheiro errado
+// se corrige com ajuste, como em todo lançamento.
+function descricao_se_edita($tra_tipo)
+{
+	return $tra_tipo !== 'debito_entrega';
+}
+
+
 function edita_descricao_transacao($tra_id, $historico, $comprovante)
 {
 	if (!is_numeric($tra_id) || (int)$tra_id <= 0) return false;
+
+	// A tela esconde o lápis da entrega congelada, mas o POST chega igual: a regra
+	// mora aqui. Consulta que falha também recusa — na dúvida, não grava.
+	$res = executa_sql("SELECT tra_tipo FROM transacoes WHERE tra_id = " . prep_para_bd((int)$tra_id));
+	$row = $res ? mysqli_fetch_array($res, MYSQLI_ASSOC) : null;
+	if (!$row || !descricao_se_edita($row['tra_tipo'])) return false;
 
 	$usr = isset($_SESSION['usr.id']) ? prep_para_bd($_SESSION['usr.id']) : "0";
 
