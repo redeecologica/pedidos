@@ -4581,6 +4581,116 @@ verifica("id que nao e id nao desfaz nada",
 if ($sessao_usr_pr === null) unset($_SESSION['usr.id']);
 else                         $_SESSION['usr.id'] = $sessao_usr_pr;
 
+echo "\ncontas da Rede: transferencia, receita e extrato\n";
+// ---------------------------------------------------------------------------
+// As duas coisas que as contas da Rede fazem e que nenhuma tela registrava: passar dinheiro
+// de uma conta para a outra, e receber rendimento. E o extrato de cada conta, que e o que se
+// confere contra o banco no fim do mes.
+
+$sessao_usr_cr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null;
+$_SESSION['usr.id'] = $usr_t;
+
+$cr_a = cria_conta('rede', array('con_nome' => 'Conta Rede A teste', 'con_chave' => 'rede_teste_a'));
+$cr_b = cria_conta('rede', array('con_nome' => 'Conta Rede B teste', 'con_chave' => 'rede_teste_b'));
+$cx_cr = contas_de_caixa_da_rede();
+verifica("as contas de caixa da Rede trazem as contas de dinheiro e deixam o Resultado de fora",
+    is_array($cx_cr) && isset($cx_cr[$cr_a], $cx_cr[$cr_b]) && !isset($cx_cr[conta_da_rede()]),
+    json_encode($cx_cr));
+
+// ---- transferencia ----
+$pos_cr0 = posicao_da_rede();
+$sa_cr0  = saldo_da_conta($cr_a);
+$sb_cr0  = saldo_da_conta($cr_b);
+$sr_cr0  = saldo_da_conta(conta_da_rede());
+
+$tr_cr   = lanca_transferencia_da_rede('2026-09-16', $cr_a, $cr_b, 500.00, 'conta A para conta B');
+$pos_cr1 = posicao_da_rede();
+verifica("transferencia tira de uma conta e poe na outra, pelo mesmo valor",
+    $tr_cr !== null
+ && round(saldo_da_conta($cr_a) - $sa_cr0, 2) == 500.00
+ && round(saldo_da_conta($cr_b) - $sb_cr0, 2) == -500.00,
+    "A " . (saldo_da_conta($cr_a) - $sa_cr0) . " · B " . (saldo_da_conta($cr_b) - $sb_cr0));
+// Perna trocada passaria nas duas asserções de cima com o sinal invertido em cada conta, e
+// por isso a conferência também olha a posição: o dinheiro total da Rede não pode mudar.
+verifica("e nao muda nem o dinheiro total da Rede nem o resultado",
+    round($pos_cr1['caixa']['em_contas'] - $pos_cr0['caixa']['em_contas'], 2) == 0.00
+ && round(saldo_da_conta(conta_da_rede()) - $sr_cr0, 2) == 0.00);
+verifica("transferencia tem o tipo proprio e o historico digitado",
+    valor_escalar("SELECT tra_tipo FROM transacoes WHERE tra_id = " . (int)$tr_cr) === 'transferencia_rede'
+ && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tr_cr) === 'conta A para conta B');
+verifica("transferencia recusa a mesma conta, o Resultado, conta que nao e da Rede e valor nao positivo",
+    lanca_transferencia_da_rede('2026-09-16', $cr_a, $cr_a, 10, 'x') === null
+ && lanca_transferencia_da_rede('2026-09-16', $cr_a, conta_da_rede(), 10, 'x') === null
+ && lanca_transferencia_da_rede('2026-09-16', conta_da_rede(), $cr_a, 10, 'x') === null
+ && lanca_transferencia_da_rede('2026-09-16', $cr_a, $con_ab, 10, 'x') === null
+ && lanca_transferencia_da_rede('2026-09-16', $cr_a, $cr_b, 0, 'x') === null
+ && lanca_transferencia_da_rede('2026-09-16', $cr_a, $cr_b, -5, 'x') === null
+ && lanca_transferencia_da_rede('2026-09-16', array($cr_a), $cr_b, 10, 'x') === null);
+verifica("transferencia recusa data antes do corte, depois de hoje, ou que nao e data do banco",
+    lanca_transferencia_da_rede($vespera_pr, $cr_a, $cr_b, 10, 'x') === null
+ && lanca_transferencia_da_rede($amanha_pr, $cr_a, $cr_b, 10, 'x') === null
+ && lanca_transferencia_da_rede('16/09/2026', $cr_a, $cr_b, 10, 'x') === null);
+
+// ---- receita ----
+$rr_cr_antes = resultado_da_rede(2026);
+$sa_cr1 = saldo_da_conta($cr_a);
+$sr_cr1 = saldo_da_conta(conta_da_rede());
+$rc_cr  = lanca_receita_da_rede('2026-09-30', $cr_a, 9.75, 'rendimento de setembro');
+verifica("receita poe dinheiro na conta e credita o resultado da Rede",
+    $rc_cr !== null
+ && round(saldo_da_conta($cr_a) - $sa_cr1, 2) == -9.75
+ && round(saldo_da_conta(conta_da_rede()) - $sr_cr1, 2) == 9.75);
+verifica("receita tem o tipo proprio e o historico digitado",
+    valor_escalar("SELECT tra_tipo FROM transacoes WHERE tra_id = " . (int)$rc_cr) === 'receita_rede'
+ && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$rc_cr) === 'rendimento de setembro');
+$rc_cr_sem = lanca_receita_da_rede('2026-09-30', $cr_a, 0.50, '   ');
+verifica("receita sem descricao vira 'rendimento'",
+    $rc_cr_sem !== null
+ && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$rc_cr_sem) === 'rendimento');
+verifica("receita recusa o Resultado como destino, conta que nao e da Rede, valor e data fora",
+    lanca_receita_da_rede('2026-09-30', conta_da_rede(), 1, 'x') === null
+ && lanca_receita_da_rede('2026-09-30', $con_ab, 1, 'x') === null
+ && lanca_receita_da_rede('2026-09-30', $cr_a, 0, 'x') === null
+ && lanca_receita_da_rede($amanha_pr, $cr_a, 1, 'x') === null
+ && lanca_receita_da_rede($vespera_pr, $cr_a, 1, 'x') === null);
+
+// ---- a receita no resultado da Rede: linha propria, e dentro da receita ----
+$rr_cr = resultado_da_rede(2026);
+verifica("a receita da Rede entra numa linha propria do mes, e soma na receita e no resultado",
+    is_array($rr_cr) && is_array($rr_cr_antes)
+ && round($rr_cr['meses'][9]['receitas_rede'] - $rr_cr_antes['meses'][9]['receitas_rede'], 2) == 10.25
+ && round($rr_cr['meses'][9]['receita'] - $rr_cr_antes['meses'][9]['receita'], 2) == 10.25
+ && round($rr_cr['meses'][9]['resultado'] - $rr_cr_antes['meses'][9]['resultado'], 2) == 10.25
+ && round($rr_cr['ano_total']['receitas_rede'] - $rr_cr_antes['ano_total']['receitas_rede'], 2) == 10.25,
+    is_array($rr_cr) ? json_encode($rr_cr['meses'][9]) : 'null');
+verifica("a transferencia nao aparece no resultado",
+    round($rr_cr['meses'][9]['custo'] - $rr_cr_antes['meses'][9]['custo'], 2) == 0.00);
+
+// ---- extrato da conta ----
+// "tem" no sentido em que se fala: entrada positiva, saida negativa, como posicao_da_rede().
+$ext_cr = extrato_da_conta_da_rede($cr_a, '2026-09-01', '2026-10-01');
+verifica("o extrato traz as linhas do mes, em ordem, com o saldo corrido e o final",
+    is_array($ext_cr) && count($ext_cr['linhas']) === 3
+ && $ext_cr['saldo_inicial'] == 0.0
+ && $ext_cr['linhas'][0]['tipo'] === 'transferencia_rede' && $ext_cr['linhas'][0]['valor'] == -500.00
+ && $ext_cr['linhas'][1]['valor'] == 9.75 && $ext_cr['linhas'][2]['saldo'] == -489.75
+ && $ext_cr['saldo_final'] == -489.75,
+    json_encode($ext_cr));
+verifica("a outra ponta de cada linha aparece no extrato",
+    is_array($ext_cr) && $ext_cr['linhas'][0]['contraparte'] === 'Conta Rede B teste'
+ && $ext_cr['linhas'][1]['contraparte'] !== '');
+$ext_cr_out = extrato_da_conta_da_rede($cr_a, '2026-10-01', '2026-11-01');
+verifica("o mes seguinte comeca com o saldo final do anterior",
+    is_array($ext_cr_out) && $ext_cr_out['saldo_inicial'] == -489.75 && count($ext_cr_out['linhas']) === 0
+ && $ext_cr_out['saldo_final'] == -489.75);
+verifica("o extrato so abre conta de caixa da Rede",
+    extrato_da_conta_da_rede(conta_da_rede(), '2026-09-01', '2026-10-01') === null
+ && extrato_da_conta_da_rede($con_ab, '2026-09-01', '2026-10-01') === null
+ && extrato_da_conta_da_rede('abc', '2026-09-01', '2026-10-01') === null);
+
+if ($sessao_usr_cr === null) unset($_SESSION['usr.id']);
+else                         $_SESSION['usr.id'] = $sessao_usr_cr;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

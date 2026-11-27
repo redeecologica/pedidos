@@ -2656,6 +2656,207 @@ function lanca_pagamento_a_produtor_da_rede($dt, $con_produtor, $valor, $con_ori
 }
 
 
+// AS CONTAS QUE GUARDAM O DINHEIRO DA REDE: as do tipo 'rede', menos a de Resultado.
+//
+// A de Resultado é do mesmo tipo e não guarda dinheiro nenhum: acumula o que a Rede
+// absorveu de custo e o que lhe devem (ver posicao_da_rede()). Transferir para ela, ou
+// receber rendimento nela, poria dinheiro onde não há banco.
+//
+// CONTRATO: array con_id => nome, em ordem de nome; null quando a consulta não roda.
+function contas_de_caixa_da_rede()
+{
+	$sql = "SELECT con_id, con_nome FROM contas ";
+	$sql.= "WHERE con_tipo = 'rede' AND con_archive = 0 ";
+	$sql.= "AND (con_chave IS NULL OR con_chave <> " . prep_para_bd(CONTA_CHAVE_REDE) . ") ";
+	$sql.= "ORDER BY con_nome";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$contas = array();
+	while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$contas[(int)$row['con_id']] = (string)$row['con_nome'];
+
+	return $contas;
+}
+
+
+// Uma conta vinda da tela, conferida contra a lista de contas de caixa da Rede. Array onde
+// se espera escalar é TypeError dentro do isset() no PHP 8, daí a guarda de tipo primeiro.
+//
+// CONTRATO: o con_id (int), ou null.
+function conta_de_caixa_da_rede_valida($con_id, $contas)
+{
+	if (!is_string($con_id) && !is_int($con_id)) return null;
+	if (!ctype_digit((string)$con_id) || (int)$con_id <= 0) return null;
+	if (!is_array($contas) || !isset($contas[(int)$con_id])) return null;
+
+	return (int)$con_id;
+}
+
+
+// O texto e o comprovante dos lançamentos das contas da Rede, normalizados num lugar só.
+function texto_de_lancamento_da_rede($historico, $padrao)
+{
+	$historico = (is_string($historico) || is_int($historico)) ? trim((string)$historico) : '';
+	if ($historico === '') $historico = $padrao;
+
+	return mb_substr($historico, 0, 200, 'UTF-8');
+}
+
+function extras_de_lancamento_da_rede($comprovante)
+{
+	$comprovante = (is_string($comprovante) || is_int($comprovante)) ? trim((string)$comprovante) : '';
+
+	return ($comprovante === '') ? array() : array('comprovante' => $comprovante);
+}
+
+
+// TRANSFERÊNCIA ENTRE AS CONTAS DA REDE: o dinheiro sai de uma e entra na outra.
+//
+// Não é despesa nem receita. O dinheiro da Rede continua o mesmo, só muda de banco, e por
+// isso não passa pela conta de Resultado nem aparece em resultado_da_rede().
+//
+// AS PERNAS: destino −X (passa a segurar mais) e origem +X (segura menos), a forma de todo
+// dinheiro que anda entre contas que seguram dinheiro.
+//
+// A DATA vai do corte até hoje, como a do pagamento: antes do corte mora a abertura.
+//
+// FINAL DEPOIS DE GRAVADA, por decisão da coordenação: transferência errada se desfaz com
+// outra de volta, que deixa as duas no extrato.
+//
+// CONTRATO: tra_id, ou null quando não pôde virar lançamento.
+function lanca_transferencia_da_rede($dt, $con_origem, $con_destino, $valor, $historico, $comprovante = null)
+{
+	if (!data_aceita_para_pagamento($dt)) return null;
+	if (!is_numeric($valor)) return null;
+	$valor = round((float)$valor, 2);
+	if ($valor <= 0) return null;
+
+	$contas = contas_de_caixa_da_rede();
+	if ($contas === null) return null;
+
+	$origem  = conta_de_caixa_da_rede_valida($con_origem, $contas);
+	$destino = conta_de_caixa_da_rede_valida($con_destino, $contas);
+	if ($origem === null || $destino === null || $origem === $destino) return null;
+
+	return lanca_transacao($dt, 'transferencia_rede', $destino, $origem, $valor,
+		texto_de_lancamento_da_rede($historico, 'transferência entre contas da Rede'),
+		extras_de_lancamento_da_rede($comprovante));
+}
+
+
+// RECEITA DA PRÓPRIA REDE: rendimento, juros, o que entra numa conta da Rede sem vir de
+// cestante, núcleo ou produtor.
+//
+// AS PERNAS: a conta que recebe fica com −X (segura mais) e a de Resultado com +X — o
+// espelho da despesa da Rede, que tira da conta e põe o custo no Resultado.
+//
+// NÃO SE RATEIA: fica com a Rede, e aparece numa linha própria do resultado dela
+// (resultado_da_rede(), 'receitas_rede').
+//
+// CONTRATO: tra_id, ou null quando não pôde virar lançamento.
+function lanca_receita_da_rede($dt, $con_destino, $valor, $historico, $comprovante = null)
+{
+	if (!data_aceita_para_pagamento($dt)) return null;
+	if (!is_numeric($valor)) return null;
+	$valor = round((float)$valor, 2);
+	if ($valor <= 0) return null;
+
+	$contas = contas_de_caixa_da_rede();
+	if ($contas === null) return null;
+
+	$destino = conta_de_caixa_da_rede_valida($con_destino, $contas);
+	if ($destino === null) return null;
+
+	$con_rede = conta_da_rede();
+	if (!$con_rede) return null;
+
+	return lanca_transacao($dt, 'receita_rede', $destino, $con_rede, $valor,
+		texto_de_lancamento_da_rede($historico, 'rendimento'),
+		extras_de_lancamento_da_rede($comprovante));
+}
+
+
+// O EXTRATO DE UMA CONTA DE CAIXA DA REDE num período, com o saldo corrido.
+//
+// É o que se confere contra o banco no fim do mês: as contas são pessoais, e o saldo do
+// banco menos o daqui tem de dar sempre a mesma diferença. Sem este extrato só havia o saldo
+// de hoje, no Caixa da Rede, que já soma os meses seguintes.
+//
+// O SINAL É O DE QUEM FALA: entrada positiva, saída negativa, e o saldo é quanto a conta
+// tem — o contrário do razão, onde conta que segura dinheiro fica negativa. É a mesma
+// inversão de posicao_da_rede(), e os dois números batem.
+//
+// A OUTRA PONTA de cada linha vem pelo mesmo rótulo dos outros extratos.
+//
+// CONTRATO: array('saldo_inicial', 'linhas', 'saldo_final'), com datas 'Y-m-d' ($de
+// inclusive, $ate exclusive); null quando a conta não é de caixa da Rede ou uma consulta
+// não roda.
+function extrato_da_conta_da_rede($con_id, $de, $ate)
+{
+	$contas = contas_de_caixa_da_rede();
+	if ($contas === null) return null;
+
+	$con = conta_de_caixa_da_rede_valida($con_id, $contas);
+	if ($con === null) return null;
+	if (!is_string($de)  || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $de))  return null;
+	if (!is_string($ate) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $ate)) return null;
+
+	$res = executa_sql("SELECT IFNULL(SUM(l.lan_valor),0) FROM lancamentos l "
+	     . "JOIN transacoes t ON t.tra_id = l.lan_tra "
+	     . "WHERE l.lan_con = " . prep_para_bd($con) . " AND t.tra_dt < " . prep_para_bd($de . " 00:00:00"));
+	if (!$res) return null;
+	$row = mysqli_fetch_array($res, MYSQLI_NUM);
+	if (!$row) return null;
+
+	$inicial = round(-(float)$row[0], 2);
+	$saldo   = $inicial;
+
+	// A contraparte sai do JOIN com a OUTRA perna da mesma transação, como em
+	// extrato_do_nucleo().
+	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_historico, t.tra_comprovante, ";
+	$sql.= "t.tra_categoria, l.lan_valor, ";
+	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, ";
+	$sql.= "n.nuc_nome_curto, f.forn_nome_curto, u.usr_nome_curto ";
+	$sql.= "FROM lancamentos l ";
+	$sql.= "JOIN transacoes t   ON t.tra_id = l.lan_tra ";
+	$sql.= "LEFT JOIN lancamentos l2 ON l2.lan_tra = t.tra_id AND l2.lan_con <> l.lan_con ";
+	$sql.= "LEFT JOIN contas co ON co.con_id = l2.lan_con ";
+	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = co.con_nuc ";
+	$sql.= "LEFT JOIN fornecedores f ON f.forn_id = co.con_forn ";
+	$sql.= "LEFT JOIN usuarios u ON u.usr_id = co.con_usr ";
+	$sql.= "WHERE l.lan_con = " . prep_para_bd($con) . " ";
+	$sql.= "AND t.tra_dt >= " . prep_para_bd($de . " 00:00:00") . " ";
+	$sql.= "AND t.tra_dt < "  . prep_para_bd($ate . " 00:00:00") . " ";
+	$sql.= "ORDER BY t.tra_dt, t.tra_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$linhas = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$valor = round(-(float)$r['lan_valor'], 2);
+		$saldo = round($saldo + $valor, 2);
+
+		$linhas[] = array(
+			'tra_id'      => (int)$r['tra_id'],
+			'dt'          => (string)$r['tra_dt'],
+			'tipo'        => (string)$r['tra_tipo'],
+			'historico'   => (string)$r['tra_historico'],
+			'comprovante' => trim((string)$r['tra_comprovante']),
+			'categoria'   => (string)$r['tra_categoria'],
+			'contraparte' => rotulo_de_contraparte($r),
+			'valor'       => $valor,
+			'saldo'       => $saldo,
+		);
+	}
+
+	return array('saldo_inicial' => $inicial, 'linhas' => $linhas, 'saldo_final' => $saldo);
+}
+
+
 // O que foi carimbado num núcleo no período, com a despesa que o originou.
 //
 // A origem vem junto porque é ela que faz o rateio ser lido como conta e não como
@@ -3936,7 +4137,7 @@ function resultado_da_rede($ano)
 	for ($m = 1; $m <= 12; $m++)
 		$zeros[$m] = array(
 			'associacao' => 0.0, 'taxa' => 0.0, 'margem_nao_associado' => 0.0,
-			'margem_produto' => 0.0, 'outras' => 0.0, 'receita' => 0.0,
+			'margem_produto' => 0.0, 'outras' => 0.0, 'receitas_rede' => 0.0, 'receita' => 0.0,
 			'despesas_nucleos' => 0.0, 'despesas_rede' => 0.0, 'custo' => 0.0,
 			'rateado' => 0.0, 'sobra' => 0.0, 'resultado' => 0.0,
 			// mês que o razão não alcança: sem dado de custo, e por isso sem veredito
@@ -4024,13 +4225,33 @@ function resultado_da_rede($ano)
 		$mes[$m]['rateado']       = $v($r['rateado']);
 	}
 
+	// ---- receitas da própria Rede (rendimento), numa linha só delas ----
+	// Entram na receita da Rede e NÃO nos núcleos, que não as recebem. Por isso a conferência
+	// do topo ganha um termo: a soma dos núcleos, menos a sobra, MAIS estas receitas, dá o
+	// resultado da Rede.
+	$sql = "SELECT MONTH(t.tra_dt) m, SUM(l.lan_valor) v ";
+	$sql.= "FROM lancamentos l ";
+	$sql.= "JOIN transacoes t ON t.tra_id = l.lan_tra ";
+	$sql.= "WHERE t.tra_tipo = 'receita_rede' AND l.lan_con = " . prep_para_bd($con_rede_r) . " ";
+	$sql.= "AND t.tra_dt >= " . prep_para_bd($de) . " AND t.tra_dt < " . prep_para_bd($ate) . " ";
+	$sql.= "GROUP BY m";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$m = (int)$r['m'];
+		if (!isset($mes[$m])) continue;
+		$mes[$m]['receitas_rede'] = $v($r['v']);
+	}
+
 	// ---- fecha cada mês, e o ano ----
 	$ano_tot = $zeros[1];
 	unset($ano_tot['antes_do_corte']);
 	foreach ($mes as $m => $x)
 	{
 		$mes[$m]['receita'] = round($x['associacao'] + $x['taxa'] + $x['margem_nao_associado']
-		                          + $x['margem_produto'] + $x['outras'], 2);
+		                          + $x['margem_produto'] + $x['outras'] + $x['receitas_rede'], 2);
 		$mes[$m]['custo']   = round($x['despesas_nucleos'] + $x['despesas_rede'], 2);
 		$mes[$m]['sobra']   = round($x['despesas_rede'] - $x['rateado'], 2);
 		$mes[$m]['resultado'] = round($mes[$m]['receita'] - $mes[$m]['custo'], 2);
