@@ -1419,11 +1419,15 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 		3 => 'Produtores',
 	);
 
+	// A CHAVE é para o código, e o título para a tela: a tela de pagamentos decide pelo
+	// grupo o que pode virar destino lembrado, e não pode depender da redação do título.
+	$chaves = array(0 => 'nucleo_em_foco', 1 => 'rede', 2 => 'nucleos', 3 => 'produtores');
+
 	$grupos = array();
 	foreach ($destinos as $con_id => $rotulo)
 	{
 		$g = isset($grupo_de[$con_id]) ? $grupo_de[$con_id] : 3;
-		if (!isset($grupos[$g])) $grupos[$g] = array('titulo' => $titulos[$g], 'contas' => array());
+		if (!isset($grupos[$g])) $grupos[$g] = array('titulo' => $titulos[$g], 'chave' => $chaves[$g], 'contas' => array());
 		$grupos[$g]['contas'][$con_id] = $rotulo;
 	}
 
@@ -1563,9 +1567,9 @@ function linhas_de_pagamento($campos)
 		if (!is_numeric($valor) || (float)$valor <= 0) { $ignoradas++; continue; }
 
 		// Data impossível não pode escorregar para outro dia, calada: quem confere é
-		// data_digitada().
+		// data_digitada(). E a data tem de cair entre o corte e hoje.
 		$data = data_digitada($bruto['dt']);
-		if ($data === null)
+		if ($data === null || !data_aceita_para_pagamento($data))
 		{
 			$ignoradas++;
 			continue;
@@ -1622,6 +1626,22 @@ function data_digitada($txt)
 		return null;
 
 	return date_format($data, 'Y-m-d');
+}
+
+
+// A DATA DE UM PAGAMENTO VALE DO CORTE ATÉ HOJE.
+//
+// Antes do corte mora a abertura, que já conta o que foi pago até ali: um pagamento de
+// agosto lançado agora seria contado duas vezes, e o certo é corrigir a abertura com um
+// ajuste. Depois de hoje, é dedo — 2062 no lugar de 2026. Ano digitado para trás (2025)
+// cai na primeira trava. É o mesmo piso e teto de lanca_ajuste().
+//
+// CONTRATO: bool. Recebe 'Y-m-d', como sai de data_digitada().
+function data_aceita_para_pagamento($dt)
+{
+	if (!is_string($dt) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dt)) return false;
+
+	return $dt >= substr(DATA_CORTE_FINANCEIRO, 0, 10) && $dt <= date('Y-m-d');
 }
 
 
@@ -1782,9 +1802,12 @@ function desfaz_pagamento($tra_id)
 		$ok = executa_sql("DELETE FROM transacoes WHERE tra_id = " . prep_para_bd($tra_id)) === true
 		   && mysqli_affected_rows($conn_link) === 1;
 
+	// O COMMIT TAMBÉM PODE FALHAR, e aí o pagamento continua lá. Dizer "desfeito" nesse
+	// caso levaria a pessoa a lançar de novo, e o mesmo pagamento ficaria em dobro.
 	if ($nossa)
 	{
-		if ($ok) mysqli_commit($conn_link); else mysqli_rollback($conn_link);
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
 		$financeiro_em_transacao = false;
 	}
 

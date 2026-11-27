@@ -1947,6 +1947,17 @@ verifica("com nucleo em foco aparece o grupo 'Nucleo deste painel'",
 verifica("sem nucleo em foco NAO aparece esse grupo",
     !in_array('Núcleo deste painel', array_map(function ($x) { return $x['titulo']; }, (array)$g_sem), true));
 
+// A tela de pagamentos so lembra destino do nucleo em foco e das contas da Rede, e decide
+// pela CHAVE do grupo: produtor lembrado viraria o destino de todo mundo.
+$chave_de = array();
+foreach ((array)$g_foco as $grupo) $chave_de[$grupo['titulo']] = isset($grupo['chave']) ? $grupo['chave'] : null;
+verifica("cada grupo de destino traz uma chave estavel, alem do titulo",
+    (!isset($chave_de['Núcleo deste painel']) || $chave_de['Núcleo deste painel'] === 'nucleo_em_foco')
+ && (!isset($chave_de['Contas da Rede'])      || $chave_de['Contas da Rede'] === 'rede')
+ && (!isset($chave_de['Produtores'])          || $chave_de['Produtores'] === 'produtores')
+ && count(array_filter($chave_de, function ($c) { return $c === null; })) === 0,
+    json_encode($chave_de));
+
 // A ORDEM DOS GRUPOS E A ORDEM EM QUE A PESSOA PROCURA, e o primeiro lugar e do nucleo
 // dela. O cestante entrega o dinheiro a quem responde pelo proprio nucleo na esmagadora
 // maioria das vezes; as contas da Rede vinham no topo e punham a opcao mais rara acima
@@ -4405,6 +4416,25 @@ verifica("o que nao e data inteira nao vira data",
     data_digitada('') === null && data_digitada('ontem') === null
  && data_digitada('2026-09-05') === null && data_digitada('05/09/26') === null
  && data_digitada(array('05/09/2026')) === null);
+
+// ---- data aceita para pagamento: do corte ate hoje ----
+// Antes do corte mora a abertura, que ja conta o que foi pago ate ali; depois de hoje e
+// dedo (2062 no lugar de 2026). Ano digitado para tras (2025) cai na primeira trava.
+$corte_pr   = substr(DATA_CORTE_FINANCEIRO, 0, 10);
+$vespera_pr = date('Y-m-d', strtotime($corte_pr . ' -1 day'));
+$amanha_pr  = date('Y-m-d', strtotime('+1 day'));
+verifica("pagamento vale do dia do corte ate hoje, inclusive",
+    data_aceita_para_pagamento($corte_pr) === true && data_aceita_para_pagamento(date('Y-m-d')) === true);
+verifica("antes do corte, ou depois de hoje, nao vale",
+    data_aceita_para_pagamento($vespera_pr) === false && data_aceita_para_pagamento($amanha_pr) === false,
+    "vespera $vespera_pr · amanha $amanha_pr");
+verifica("o que nao e data do banco nao vale",
+    data_aceita_para_pagamento('05/09/2026') === false && data_aceita_para_pagamento(null) === false);
+$fora_pr = linhas_de_pagamento(array('pg_usr' => array(1, 2), 'pg_valor' => array('10,00', '10,00'),
+    'pg_destino' => array('1', '1'),
+    'pg_dt' => array(date('d/m/Y', strtotime('+1 day')), date('d/m/Y', strtotime($vespera_pr)))));
+verifica("o lote recusa, e conta como recusada, a linha com data fora do prazo",
+    count($fora_pr['linhas']) === 0 && $fora_pr['ignoradas'] === 2, json_encode($fora_pr));
 
 // ---- saldo na data ----
 // Fora de ordem de proposito: a soma nao pode depender de o extrato vir ordenado.

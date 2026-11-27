@@ -64,8 +64,21 @@
   // lista mostra — e é desse saldo que sai o valor já preenchido. Sem ela, quem registra
   // hoje os pagamentos de setembro veria o saldo de hoje, que já soma outubro e novembro.
   // Vem pela URL na listagem e por campo escondido no POST, com o mesmo nome.
-  $dt_ref = data_digitada(request_get("dt", ""));
-  if ($dt_ref === null) $dt_ref = date('Y-m-d');
+  //
+  // Data pedida que não vale (impossível, antes do corte, depois de hoje) NÃO vira "hoje"
+  // calada: a lista mostraria saldos de outro dia e cada linha gravaria com outra data.
+  // Vira hoje com aviso na tela.
+  $dt_pedida  = request_get("dt", "");
+  $dt_pedida  = (is_string($dt_pedida) || is_int($dt_pedida)) ? trim((string)$dt_pedida) : "";
+  $dt_ref     = data_digitada($dt_pedida);
+  $aviso_data = "";
+  if ($dt_ref === null || !data_aceita_para_pagamento($dt_ref))
+  {
+      if ($dt_pedida !== "")
+          $aviso_data = "A data " . $dt_pedida . " não vale: use dd/mm/aaaa, de "
+                      . date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO)) . " até hoje. A lista abaixo é de hoje.";
+      $dt_ref = date('Y-m-d');
+  }
   $dt_ref_br    = date('d/m/Y', strtotime($dt_ref));
   $dt_ref_curta = date('d/m',   strtotime($dt_ref));
 
@@ -94,16 +107,26 @@
       exit();
   }
 
-  $quer_json = (request_get("formato", "") === "json");
+  // GRAVA SÓ POR POST, e os campos que decidem a gravação vêm só do corpo do POST.
+  // request_get() também lê a URL, e aí um link ou uma imagem em qualquer página bastaria
+  // para desfazer o pagamento que a pessoa logada acabou de registrar. O lote já lia só
+  // $_POST (linhas_de_pagamento); o desfazer e as marcas abaixo passam a ler também.
+  $e_post = (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST');
+  $do_post = function ($nome) {
+      return (isset($_POST[$nome]) && (is_string($_POST[$nome]) || is_int($_POST[$nome])))
+           ? (string)$_POST[$nome] : "";
+  };
 
-  if ($action == ACAO_SALVAR)
+  $quer_json = ($e_post && $do_post("formato") === "json");
+
+  if ($action == ACAO_SALVAR && $e_post)
   {
-      $o_que = request_get("o_que", "");
+      $o_que = $do_post("o_que");
 
       // ---- DESFAZER, nos primeiros minutos, por quem registrou ----
       if ($o_que === "desfazer")
       {
-          $tra_d = request_get("tra_id", "");
+          $tra_d = $do_post("tra_id");
           $tra_d = ((is_string($tra_d) || is_int($tra_d)) && ctype_digit((string)$tra_d)) ? (int)$tra_d : 0;
           $usr_d = $tra_d ? cestante_da_transacao($tra_d) : null;
 
@@ -146,7 +169,8 @@
           // Cada pessoa é um formulário, e a resposta fala dela: uma linha por pedido.
           if (count($lote['linhas']) !== 1)
               responde_json(array('ok' => false, 'mensagem' => $lote['ignoradas']
-                  ? "Não registrado. Confira o valor e a data (dd/mm/aaaa)."
+                  ? "Não registrado. Confira o valor e a data (dd/mm/aaaa, de "
+                    . date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO)) . " até hoje)."
                   : "Não registrado. Digite quanto a pessoa pagou."));
 
           $l = $lote['linhas'][0];
@@ -161,7 +185,7 @@
 
           // REPETIDO? Com um Enter registrando, duas pessoas recuperando o mesmo mês
           // lançariam o mesmo pagamento duas vezes. A tela pergunta; só a pessoa decide.
-          if (request_get("confirmar_repetido", "") !== "1"
+          if ($do_post("confirmar_repetido") !== "1"
               && pagamento_repetido($l['usr'], $l['dt'], $l['valor']) === true)
               responde_json(array('ok' => false, 'repetido' => true,
                   'mensagem' => ($nome !== '' ? $nome : "Esta pessoa") . " já tem um pagamento de R$ "
@@ -238,7 +262,17 @@
   // destino cadastrado". São coisas diferentes e a tela diz as duas de forma diferente.
   // O núcleo da tela vai junto: muda a ORDEM da lista, nunca o conteúdo. O conteúdo
   // tem de ser igual ao que registra_pagamento() valida, e ela chama sem núcleo.
-  $nuc_foco     = $um_so ? null : ($nuc_id !== "" ? $nuc_id : null);
+  //
+  // No caminho avulso o núcleo em foco é o da pessoa: o caixa dela vem primeiro na lista, e
+  // é por ele que o destino lembrado se separa entre núcleos.
+  $nuc_avulso = "";
+  if ($um_so)
+  {
+      $res_na = executa_sql("SELECT usr_nuc FROM usuarios WHERE usr_id = " . prep_para_bd($usr_id));
+      if ($res_na && ($row_na = mysqli_fetch_array($res_na, MYSQLI_ASSOC)) && (int)$row_na['usr_nuc'] > 0)
+          $nuc_avulso = (string)(int)$row_na['usr_nuc'];
+  }
+  $nuc_foco     = $um_so ? ($nuc_avulso !== "" ? $nuc_avulso : null) : ($nuc_id !== "" ? $nuc_id : null);
   $destinos     = contas_de_destino_por_grupo($nuc_foco);
   $sem_destinos = !is_array($destinos) || !count($destinos);   // grupo nenhum = destino nenhum
 
@@ -298,11 +332,17 @@
   // os blocos e diz o que cada um é; os con_id são os da lista plana que
   // registra_pagamento() valida, então a tela não oferece destino que a fronteira recuse.
   $opcoes_destino = '<option value="">-- escolha o destino --</option>';
+  //
+  // SÓ O CAIXA DO NÚCLEO E AS CONTAS DA REDE PODEM VIRAR DESTINO LEMBRADO (data-lembra).
+  // Um cestante que pagou direto a um produtor faria daquele produtor o destino de todo
+  // mundo dali em diante — e um Enter creditaria o produtor no lugar do caixa.
   foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
   {
+      $lembravel = isset($grupo['chave']) && in_array($grupo['chave'], array('nucleo_em_foco', 'rede'), true);
       $opcoes_destino .= '<optgroup label="' . h($grupo['titulo']) . '">';
       foreach ($grupo['contas'] as $con_id => $rotulo)
           $opcoes_destino .= '<option value="' . h($con_id) . '"'
+                          .  ($lembravel ? ' data-lembra="1"' : '')
                           .  (((string)$con_id === $destino_padrao) ? ' selected' : '') . '>'
                           .  h($rotulo) . '</option>';
       $opcoes_destino .= '</optgroup>';
@@ -368,6 +408,11 @@
     </div>
     <button type="submit" class="btn btn-default btn-sm">mostrar</button>
   </form>
+
+  <?php if ($aviso_data !== "") { ?>
+  <br>
+  <div class="alert alert-warning"><?php echo(h($aviso_data)); ?></div>
+  <?php } ?>
 
 <?php
   // Uma tela que grava dinheiro sem destino cadastrado não tem o que fazer, e calar
@@ -556,18 +601,27 @@
 
 <script type="text/javascript">
   $(function () {
-    var DATA_REF = <?php echo(json_encode($dt_ref_curta)); ?>;
+    var DATA_REF   = <?php echo(json_encode($dt_ref_curta)); ?>;
+    var DATA_LISTA = <?php echo(json_encode($dt_ref_br)); ?>;
 
     $(".data").datepicker({ format: 'dd/mm/yyyy', language: 'pt-BR', autoclose: true });
 
-    // Trocar a data do topo remonta a lista: o saldo de cada pessoa depende dela.
-    $("#dt").on("changeDate", function () { this.form.submit(); });
+    // A DATA DO TOPO REMONTA A LISTA, escolhida no calendário ou digitada: o saldo de cada
+    // pessoa e a data de cada pagamento dependem dela. Só data inteira dispara, para não
+    // recarregar no meio da digitação.
+    $("#dt").on("changeDate change", function () {
+      var v = $.trim(this.value);
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v) && v !== DATA_LISTA) this.form.submit();
+    });
 
-    // O DESTINO REPETE A ÚLTIMA ESCOLHA deste núcleo, guardada no navegador. Guardar
-    // pode falhar (janela anônima, armazenamento bloqueado): aí vale o padrão da tela.
-    var chave = "pg_destino_" + <?php echo(json_encode($um_so ? "avulso" : (string)$nuc_id)); ?>;
+    // O DESTINO LEMBRADO, guardado no navegador e separado por núcleo. Só o caixa do
+    // núcleo e as contas da Rede entram (data-lembra): produtor lembrado viraria o destino
+    // de todo mundo. Guardar pode falhar (janela anônima, armazenamento bloqueado): aí
+    // vale o padrão da tela.
+    var chave = "pg_destino_" + <?php echo(json_encode($um_so ? ($nuc_avulso !== "" ? $nuc_avulso : "avulso") : (string)$nuc_id)); ?>;
     function lembra(v) { try { window.localStorage.setItem(chave, v); } catch (e) {} }
     function lembrado() { try { return window.localStorage.getItem(chave); } catch (e) { return null; } }
+    function lembravel(s) { return s.find("option:selected").attr("data-lembra") === "1"; }
 
     function aplicaDestino(v, todas) {
       if (!v || !/^\d+$/.test(v)) return;
@@ -575,7 +629,8 @@
         var s = $(this).find(".pg-destino");
         // linha em que a pessoa já escolheu outro destino não é sobrescrita
         if (!todas && s.data("mexido")) return;
-        if (s.find('option[value="' + v + '"]').length) s.val(v);
+        var op = s.find('option[value="' + v + '"]');
+        if (op.length && op.attr("data-lembra") === "1") s.val(v);
       });
     }
     aplicaDestino(lembrado(), true);
@@ -641,9 +696,34 @@
       f.find(".pg-retorno").attr("class", "pg-retorno " + (classe || "")).text(texto || "");
     }
 
+    // ENTER QUE NÃO FOI DE PROPÓSITO NÃO REGISTRA. Tecla segurada repete o keydown e
+    // atravessaria a lista pagando a dívida inteira de cada pessoa; um segundo Enter por
+    // hábito, logo depois de o cursor pular de linha, pagaria a próxima. Os dois são
+    // barrados aqui, antes de o formulário ser enviado.
+    var enterLiberadoEm = 0;
+    $(document).on("keydown", ".pg-linha input", function (ev) {
+      var oe = ev.originalEvent || {};
+      if (oe.key !== "Enter" && ev.which !== 13) return;
+      if (oe.repeat || Date.now() < enterLiberadoEm) ev.preventDefault();
+    });
+
+    // Enquanto uma linha grava, a pessoa pode já estar digitando a próxima. Se mexeu em
+    // qualquer coisa nesse meio tempo, o cursor fica onde ela o deixou: pular de linha
+    // agora levaria o resto da digitação para a pessoa errada.
+    var gravando = 0, mexeuDurante = false;
+    $(document).on("keydown mousedown touchstart", function () { if (gravando) mexeuDurante = true; });
+
     function proxima(f) {
       var prox = f.nextAll(".pg-linha:visible").not(".pg-feito").first();
-      if (prox.length) prox.find(".pg-valor").focus();
+      if (!prox.length) return;
+      enterLiberadoEm = Date.now() + 700;
+      prox.find(".pg-valor").focus();
+    }
+
+    // A linha que está gravando não aceita digitação nem um segundo clique.
+    function trava(f, sim) {
+      f.find("input[type=text]").prop("readonly", sim);
+      f.find("select, button").prop("disabled", sim);
     }
 
     // O que foi gravado, dito na própria linha: nome, valor, destino e data. Montado
@@ -665,6 +745,25 @@
       setTimeout(function () { desfazer.remove(); }, Math.max(0, r.desfazer_em - 10) * 1000);
     }
 
+    // PAGAMENTO IGUAL JÁ REGISTRADO: a pergunta fica na linha, e o botão que confirma não
+    // é o padrão do formulário — nenhum Enter o aperta. Uma caixa de confirmação do
+    // navegador viria com "OK" já escolhido, e o mesmo Enter confirmaria a repetição.
+    function perguntaRepetido(f, msg) {
+      var caixa = f.find(".pg-retorno").attr("class", "pg-retorno text-warning").empty();
+      caixa.append(document.createTextNode(msg + " "));
+      $("<button>").attr("type", "button").addClass("btn btn-warning btn-xs pg-repetido-sim")
+        .text("Registrar mesmo assim").appendTo(caixa);
+      caixa.append(" ");
+      $("<button>").attr("type", "button").addClass("btn btn-link btn-xs pg-repetido-nao")
+        .text("Não registrar").appendTo(caixa);
+    }
+    $(document).on("click", ".pg-repetido-sim", function () { envia($(this).closest(".pg-linha"), true); });
+    $(document).on("click", ".pg-repetido-nao", function () {
+      var f = $(this).closest(".pg-linha");
+      retorno(f, "", "");
+      f.find(".pg-valor").focus();
+    });
+
     // REGISTRAR: um Enter no valor, ou o botão.
     $(document).on("submit", ".pg-linha", function (ev) {
       ev.preventDefault();
@@ -672,39 +771,51 @@
     });
 
     function envia(f, confirmar) {
-      var botao = f.find(".pg-registrar");
-      if (botao.prop("disabled")) return;   // dois Enter seguidos não registram duas vezes
-      botao.prop("disabled", true).text("Registrando…");
-      retorno(f, "", "");
+      if (f.data("gravando")) return;   // dois envios da mesma linha não registram duas vezes
 
-      $.ajax({
-        url: "conta_pagamentos.php", type: "POST", dataType: "json",
-        data: f.serialize() + "&formato=json" + (confirmar ? "&confirmar_repetido=1" : "")
-      }).done(function (r) {
-        botao.prop("disabled", false).text("Registrar");
-        if (r && r.repetido) {
-          if (window.confirm(r.mensagem)) envia(f, true);
-          else f.find(".pg-valor").focus();
-          return;
-        }
-        if (!r || !r.ok) {
-          retorno(f, (r && r.mensagem) || "Não registrado.", "text-danger");
-          f.find(".pg-valor").focus();
-          return;
-        }
-        var destino = f.find(".pg-destino").val();
-        lembra(destino);
-        aplicaDestino(destino, false);
-        marcaFeito(f, r);
-        guardaSaldo(f, r);
-        conta(1, r.valor);
-        proxima(f);
-      }).fail(function () {
-        // A resposta não chegou, e isso não quer dizer que nada foi gravado.
-        botao.prop("disabled", false).text("Registrar");
-        retorno(f, "Não deu para confirmar o registro: a conexão caiu ou a sessão expirou. "
-          + "Recarregue a página e confira o saldo desta pessoa antes de registrar de novo.", "text-danger");
-      });
+      // A lista é de um dia. Se a data do topo mudou e a lista não foi remontada, a linha
+      // gravaria com a data velha e o valor sugerido de outro dia.
+      if ($.trim($("#dt").val()) !== DATA_LISTA) {
+        retorno(f, "A data do topo mudou, mas a lista ainda é de " + DATA_LISTA
+          + ". Clique em \"mostrar\" para atualizar antes de registrar.", "text-danger");
+        return;
+      }
+
+      // serialize ANTES de travar: campo desabilitado não vai no envio
+      var dados = f.serialize() + "&formato=json" + (confirmar ? "&confirmar_repetido=1" : "");
+      f.data("gravando", true);
+      trava(f, true);
+      f.find(".pg-registrar").text("Registrando…");
+      retorno(f, "", "");
+      gravando++;
+      mexeuDurante = false;
+
+      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
+        .done(function (r) {
+          if (r && r.repetido) { perguntaRepetido(f, r.mensagem); return; }
+          if (!r || !r.ok) {
+            retorno(f, (r && r.mensagem) || "Não registrado.", "text-danger");
+            if (!mexeuDurante) f.find(".pg-valor").focus();
+            return;
+          }
+          var s = f.find(".pg-destino");
+          if (lembravel(s)) { lembra(s.val()); aplicaDestino(s.val(), false); }
+          marcaFeito(f, r);
+          guardaSaldo(f, r);
+          conta(1, r.valor);
+          if (!mexeuDurante) proxima(f);
+        })
+        .fail(function () {
+          // A resposta não chegou, e isso não quer dizer que nada foi gravado.
+          retorno(f, "Não deu para confirmar o registro: a conexão caiu ou a sessão expirou. "
+            + "Recarregue a página e confira o saldo desta pessoa antes de registrar de novo.", "text-danger");
+        })
+        .always(function () {
+          gravando = Math.max(0, gravando - 1);
+          f.data("gravando", false);
+          trava(f, false);
+          f.find(".pg-registrar").text("Registrar");
+        });
     }
 
     // DESFAZER: só nos primeiros minutos, e o servidor confere de novo.
