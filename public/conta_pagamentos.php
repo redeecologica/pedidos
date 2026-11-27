@@ -707,11 +707,13 @@
       if (oe.repeat || Date.now() < enterLiberadoEm) ev.preventDefault();
     });
 
-    // Enquanto uma linha grava, a pessoa pode já estar digitando a próxima. Se mexeu em
-    // qualquer coisa nesse meio tempo, o cursor fica onde ela o deixou: pular de linha
-    // agora levaria o resto da digitação para a pessoa errada.
-    var gravando = 0, mexeuDurante = false;
-    $(document).on("keydown mousedown touchstart", function () { if (gravando) mexeuDurante = true; });
+    // Enquanto uma linha grava, a pessoa pode já estar digitando a próxima. Se ela mexeu
+    // em qualquer coisa DEPOIS de mandar a linha, o cursor fica onde ela o deixou: pular
+    // de linha agora levaria o resto da digitação para a pessoa errada. Cada envio compara
+    // com a sua própria hora, e não com uma marca compartilhada: duas linhas gravando ao
+    // mesmo tempo não se confundem.
+    var ultimaAcao = 0;
+    $(document).on("keydown mousedown touchstart", function () { ultimaAcao = Date.now(); });
 
     function proxima(f) {
       var prox = f.nextAll(".pg-linha:visible").not(".pg-feito").first();
@@ -787,23 +789,27 @@
       trava(f, true);
       f.find(".pg-registrar").text("Registrando…");
       retorno(f, "", "");
-      gravando++;
-      mexeuDurante = false;
+      var inicio = Date.now(), gravou = false;
 
       $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
         .done(function (r) {
           if (r && r.repetido) { perguntaRepetido(f, r.mensagem); return; }
           if (!r || !r.ok) {
             retorno(f, (r && r.mensagem) || "Não registrado.", "text-danger");
-            if (!mexeuDurante) f.find(".pg-valor").focus();
+            if (ultimaAcao <= inicio) f.find(".pg-valor").focus();
             return;
           }
+          gravou = true;
           var s = f.find(".pg-destino");
           if (lembravel(s)) { lembra(s.val()); aplicaDestino(s.val(), false); }
           marcaFeito(f, r);
           guardaSaldo(f, r);
           conta(1, r.valor);
-          if (!mexeuDurante) proxima(f);
+          // A LINHA GRAVADA SAI DE VISTA E CONTINUA TRAVADA até um eventual Desfazer, e o
+          // cursor não pode ficar num campo escondido dela: o que se digitasse ali viraria
+          // um segundo pagamento para a mesma pessoa.
+          if (f[0].contains(document.activeElement)) document.activeElement.blur();
+          if (ultimaAcao <= inicio) proxima(f);
         })
         .fail(function () {
           // A resposta não chegou, e isso não quer dizer que nada foi gravado.
@@ -811,9 +817,8 @@
             + "Recarregue a página e confira o saldo desta pessoa antes de registrar de novo.", "text-danger");
         })
         .always(function () {
-          gravando = Math.max(0, gravando - 1);
           f.data("gravando", false);
-          trava(f, false);
+          if (!gravou) trava(f, false);   // a gravada só destrava no Desfazer
           f.find(".pg-registrar").text("Registrar");
         });
     }
@@ -837,6 +842,7 @@
           }
           f.removeClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
           f.find(".pg-saldo").text(r.saldo_txt).toggleClass("text-danger", !!r.deve);
+          trava(f, false);
           f.children(".row").first().prop("hidden", false);
           f.find(".pg-mais").attr("aria-expanded", "false")
            .find(".glyphicon").addClass("glyphicon-plus").removeClass("glyphicon-minus");
