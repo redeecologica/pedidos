@@ -21,7 +21,12 @@
 		$cha_prodt = request_get("cha_prodt",-1);
 		$forn_prodt = request_get("forn_prodt",-1);	
 		$cha_dt_ini = request_get("cha_dt_ini",date("d/m/Y", strtotime("-3 months"))) ;
-		$cha_dt_fim = request_get("cha_dt_fim",date("d/m/Y")) ;		
+		$cha_dt_fim = request_get("cha_dt_fim",date("d/m/Y")) ;
+		// As datas viram consulta e voltam para a tela: só data de verdade, dd/mm/aaaa. O que
+		// não for vira o padrão — texto qualquer derrubaria a consulta (date_format de false
+		// é erro no PHP 8) e voltaria cru para dentro do HTML.
+		if (data_digitada($cha_dt_ini) === null) $cha_dt_ini = date("d/m/Y", strtotime("-3 months"));
+		if (data_digitada($cha_dt_fim) === null) $cha_dt_fim = date("d/m/Y");
 		$forn_nome = request_get("forn_nome","") ;
 		$prod_nome = request_get("prod_nome","") ;
 		$chamada_tipos = array();
@@ -60,11 +65,11 @@
         <div class="form-group">            
   				
                  <label class="control-label" for="cha_dt_ini">Data entrega min: </label>            
-                   <input type="text" name="cha_dt_ini" required="required" value="<?php echo($cha_dt_ini); ?>"  class="form-control data"/>                    
+                   <input type="text" name="cha_dt_ini" required="required" value="<?php echo(h($cha_dt_ini)); ?>"  class="form-control data"/>                    
                  
                  &nbsp;&nbsp
                  <label class="control-label" for="cha_dt_fim">máx: </label>            
-                   <input type="text" name="cha_dt_fim" required="required" value="<?php echo($cha_dt_fim); ?>"  class="form-control data"/>   
+                   <input type="text" name="cha_dt_fim" required="required" value="<?php echo(h($cha_dt_fim)); ?>"  class="form-control data"/>   
          </div> 
          
       
@@ -98,7 +103,7 @@
          &nbsp;
         <div class="form-group">            
                <label class="control-label" for="forn_nome">Produtor: </label>
-                   <input type="text" name="forn_nome" value="<?php echo($forn_nome); ?>" placeholder="ex: *brejal*"  class="form-control"/>
+                   <input type="text" name="forn_nome" value="<?php echo(h($forn_nome)); ?>" placeholder="ex: *brejal*"  class="form-control"/>
                     
          </div> 
          
