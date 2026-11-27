@@ -11,10 +11,9 @@
 
   // A trava do módulo NÃO passa por verifica_seguranca(). Aquela função valida qualquer
   // chamada vinda de PAP_ADM sem sequer olhar o parâmetro (common.inc.php:103-110),
-  // então `verifica_seguranca(pode_lancar_pagamento())` — a forma que o brief propõe —
-  // deixaria ESTA tela, que grava dinheiro, aberta para todo administrador, com ou sem o
-  // papel Beta Tester. É a mesma recusa explícita do conta_cestante.php:27, e fica antes
-  // de top() para acontecer com o cabeçalho ainda não enviado.
+  // então `verifica_seguranca(pode_lancar_pagamento())` deixaria ESTA tela, que grava
+  // dinheiro, aberta para todo administrador, com ou sem o papel Beta Tester. É a mesma
+  // recusa explícita do conta_cestante.php:27, e fica antes de qualquer saída.
   if (!pode_lancar_pagamento())
   {
     adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
@@ -23,11 +22,10 @@
 
   $action = request_get("action", ACAO_EXIBIR_EDICAO);
 
-  // Lançamento avulso: com usr_id na URL a tela vira o MESMO formulário com uma linha
-  // só, e não uma segunda tela para manter. O id chega da URL e passa por
-  // pode_ver_conta_de() ANTES de virar listagem — é ela que confere no banco o vínculo
-  // de núcleo e que recusa o que não for inteiro positivo, inclusive ?usr_id[]=1, que
-  // chega como array.
+  // Lançamento avulso: com usr_id na URL a tela vira a MESMA lista com uma linha só, e
+  // não uma segunda tela para manter. O id chega da URL e passa por pode_ver_conta_de()
+  // ANTES de virar listagem — é ela que confere no banco o vínculo de núcleo e que recusa
+  // o que não for inteiro positivo, inclusive ?usr_id[]=1, que chega como array.
   $usr_url = request_get("usr_id", "");
   $um_so   = ($usr_url !== "" && $usr_url !== null);
 
@@ -41,9 +39,9 @@
   // cast é exato, e nada de texto da URL chega às consultas.
   $usr_id = $um_so ? (int)$usr_url : 0;
 
-  // Núcleo do painel. O responsável de núcleo NÃO escolhe: é sempre o dele. Sem esta
-  // linha, trocar nuc_id na URL abriria o painel de saldos de outro núcleo — e este
-  // painel mostra quanto cada pessoa deve.
+  // Núcleo da lista. O responsável de núcleo NÃO escolhe: é sempre o dele. Sem esta
+  // linha, trocar nuc_id na URL abriria a lista de saldos de outro núcleo — e esta lista
+  // mostra quanto cada pessoa deve.
   //
   // Ela protege a LISTAGEM. Quem protege a gravação é pode_ver_conta_de(), chamada linha
   // a linha lá embaixo: o formulário não é fonte de verdade sobre a quem o responsável
@@ -61,53 +59,161 @@
 
   $escolhe_nucleo = (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
 
-  // Qual linha abre em modo de edição. A tela é de LEITURA por padrão: 35 conjuntos de
-  // campos abertos ao mesmo tempo são 35 chances de digitar na linha errada, e o erro
-  // aqui credita dinheiro para quem não recebeu.
-  //
-  // Passa pela mesma validação de um usr_id qualquer vindo da URL, e depois por
-  // pode_ver_conta_de(): abrir a linha é ver a conta da pessoa, então a regra é a mesma.
-  $editar = request_get("editar", "");
-  if (!is_string($editar) && !is_int($editar)) $editar = "";
-  if (!ctype_digit((string)$editar) || (int)$editar <= 0) $editar = "";
-  if ($editar !== "" && !pode_ver_conta_de($editar)) $editar = "";
+  // A DATA DOS PAGAMENTOS, escolhida uma vez no topo. Ela decide duas coisas: a data com
+  // que cada pagamento nasce (cada linha pode trocar a sua no "+") e o dia do saldo que a
+  // lista mostra — e é desse saldo que sai o valor já preenchido. Sem ela, quem registra
+  // hoje os pagamentos de setembro veria o saldo de hoje, que já soma outubro e novembro.
+  // Vem pela URL na listagem e por campo escondido no POST, com o mesmo nome.
+  $dt_ref = data_digitada(request_get("dt", ""));
+  if ($dt_ref === null) $dt_ref = date('Y-m-d');
+  $dt_ref_br    = date('d/m/Y', strtotime($dt_ref));
+  $dt_ref_curta = date('d/m',   strtotime($dt_ref));
 
-  top();
-  abas_financeiras('nucleo', 'pagamentos');
+  // O recorte da tela, para voltar a ele: núcleo ou cestante, e a data.
+  $ctx        = $um_so ? ("usr_id=" . urlencode($usr_id))
+                       : ($nuc_id !== "" ? ("nuc_id=" . urlencode($nuc_id)) : "");
+  $volta_para = "conta_pagamentos.php" . ($ctx !== "" ? "?" . $ctx . "&dt=" . urlencode($dt_ref_br) : "");
+
+  // O saldo dito em palavras. No razão o sinal é negativo para quem deve, e um número com
+  // sinal obriga quem lê a lembrar a regra; "deve R$ 87,50" não obriga.
+  function texto_do_saldo($saldo)
+  {
+      if ($saldo === null) return "não foi possível calcular";
+      if ($saldo < -0.005) return "deve R$ " . formata_moeda(-$saldo);
+      if ($saldo >  0.005) return "crédito R$ " . formata_moeda($saldo);
+      return "em dia";
+  }
+
+  // Resposta da linha, para o registro sem recarregar. Sai ANTES de top(): uma única
+  // linha de HTML antes do JSON e o navegador não conseguiria ler a resposta.
+  function responde_json($dados)
+  {
+      header('Content-Type: application/json; charset=utf-8');
+      header('Cache-Control: no-store');
+      echo json_encode($dados, JSON_INVALID_UTF8_SUBSTITUTE);
+      exit();
+  }
+
+  $quer_json = (request_get("formato", "") === "json");
 
   if ($action == ACAO_SALVAR)
   {
+      $o_que = request_get("o_que", "");
+
+      // ---- DESFAZER, nos primeiros minutos, por quem registrou ----
+      if ($o_que === "desfazer")
+      {
+          $tra_d = request_get("tra_id", "");
+          $tra_d = ((is_string($tra_d) || is_int($tra_d)) && ctype_digit((string)$tra_d)) ? (int)$tra_d : 0;
+          $usr_d = $tra_d ? cestante_da_transacao($tra_d) : null;
+
+          // Desfazer mexe na conta de alguém: a mesma regra de acesso do registro. O
+          // resto — se é pagamento, se foi esta pessoa, se ainda está no prazo — quem
+          // confere é desfaz_pagamento(), no banco.
+          $ok = ($usr_d !== null && pode_ver_conta_de($usr_d)) ? desfaz_pagamento($tra_d) : false;
+
+          $msg = $ok ? "Pagamento desfeito."
+                     : "Não foi possível desfazer. Só quem registrou desfaz, e só nos primeiros "
+                       . MINUTOS_PARA_DESFAZER . " minutos; depois disso, corrija com um ajuste.";
+
+          if ($quer_json)
+          {
+              $saldo = $ok ? saldo_na_data(extrato_do_cestante($usr_d), $dt_ref) : null;
+              responde_json(array(
+                  'ok'        => (bool)$ok,
+                  'mensagem'  => $msg,
+                  'saldo'     => $saldo,
+                  'saldo_txt' => texto_do_saldo($saldo),
+                  'deve'      => ($saldo !== null && $saldo < -0.005),
+              ));
+          }
+
+          adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $msg);
+          redireciona($volta_para);
+      }
+
       // A leitura do POST mora em linhas_de_pagamento() para poder ter teste: escrita
       // aqui, nenhuma asserção da suíte a alcançaria. Ela devolve só as linhas que dão
       // para ler, e conta à parte as que estavam preenchidas e não deram.
       //
       // $_POST, e não $_REQUEST: o formulário é method="post", e a composição do
       // $_REQUEST depende do request_order do servidor.
-      $lote      = linhas_de_pagamento($_POST);
+      $lote = linhas_de_pagamento($_POST);
+
+      // ---- REGISTRO DE UMA LINHA, sem recarregar ----
+      if ($quer_json)
+      {
+          // Cada pessoa é um formulário, e a resposta fala dela: uma linha por pedido.
+          if (count($lote['linhas']) !== 1)
+              responde_json(array('ok' => false, 'mensagem' => $lote['ignoradas']
+                  ? "Não registrado. Confira o valor e a data (dd/mm/aaaa)."
+                  : "Não registrado. Digite quanto a pessoa pagou."));
+
+          $l = $lote['linhas'][0];
+
+          // O formulário NÃO é fonte de verdade sobre a quem o responsável alcança.
+          if (!pode_ver_conta_de($l['usr']))
+              responde_json(array('ok' => false,
+                  'mensagem' => "Não registrado: esta conta não está ao seu alcance."));
+
+          $c    = cestante_da_conta($l['usr']);
+          $nome = (is_array($c) && $c['estado'] === 'ok') ? $c['nome'] : '';
+
+          // REPETIDO? Com um Enter registrando, duas pessoas recuperando o mesmo mês
+          // lançariam o mesmo pagamento duas vezes. A tela pergunta; só a pessoa decide.
+          if (request_get("confirmar_repetido", "") !== "1"
+              && pagamento_repetido($l['usr'], $l['dt'], $l['valor']) === true)
+              responde_json(array('ok' => false, 'repetido' => true,
+                  'mensagem' => ($nome !== '' ? $nome : "Esta pessoa") . " já tem um pagamento de R$ "
+                              . formata_moeda($l['valor']) . " em " . date('d/m/Y', strtotime($l['dt']))
+                              . ". Registrar outro igual?"));
+
+          // O destino também não vem conferido do formulário — quem o confere contra
+          // contas_de_destino() é registra_pagamento(), porque um POST carrega qualquer con_id.
+          $tra = registra_pagamento($l['usr'], $l['dt'], $l['valor'], $l['destino'],
+                                    $l['comprovante'], "", $l['descricao']);
+          if (!$tra)
+              responde_json(array('ok' => false,
+                  'mensagem' => "Não registrado. Confira para onde foi o dinheiro."));
+
+          // O SALDO QUE VOLTA É O DE DEPOIS DESTE PAGAMENTO. Pagamento datado depois do
+          // dia do topo não entraria no saldo daquele dia, e a linha diria que a pessoa
+          // continua devendo tudo logo depois de pagar — parece que não gravou.
+          $planos   = contas_de_destino();
+          $dt_saldo = max($dt_ref, $l['dt']);
+          $saldo    = saldo_na_data(extrato_do_cestante($l['usr']), $dt_saldo);
+
+          responde_json(array(
+              'ok'          => true,
+              'tra_id'      => (int)$tra,
+              'valor'       => (float)$l['valor'],
+              'valor_txt'   => formata_moeda($l['valor']),
+              'destino_txt' => (is_array($planos) && isset($planos[$l['destino']])) ? $planos[$l['destino']] : '',
+              'dt_txt'      => date('d/m/Y', strtotime($l['dt'])),
+              'saldo'       => $saldo,
+              'saldo_dt'    => date('d/m', strtotime($dt_saldo)),
+              'saldo_txt'   => texto_do_saldo($saldo),
+              'deve'        => ($saldo !== null && $saldo < -0.005),
+              'desfazer_em' => MINUTOS_PARA_DESFAZER * 60,
+          ));
+      }
+
+      // ---- SEM JAVASCRIPT: o formulário chega inteiro, e a tela volta para a lista ----
       $gravados  = 0;
       $recusados = $lote['ignoradas'];
 
       foreach ($lote['linhas'] as $linha)
       {
-          // O formulário NÃO é fonte de verdade sobre a quem o responsável alcança:
-          // cada usr_id recebido passa pela regra de acesso antes de virar lançamento.
           if (!pode_ver_conta_de($linha['usr'])) { $recusados++; continue; }
 
-          // O destino também não vem conferido do formulário — quem o confere contra
-          // contas_de_destino() é registra_pagamento(), e é lá que tem de ser, porque um
-          // POST carrega qualquer con_id.
           $tra = registra_pagamento($linha['usr'], $linha['dt'], $linha['valor'],
-                                    $linha['destino'], $linha['comprovante'], "");
+                                    $linha['destino'], $linha['comprovante'], "", $linha['descricao']);
 
           if ($tra) $gravados++;
           else      $recusados++;
       }
 
-      // As duas contas saem juntas, sempre. Um "3 pagamentos registrados" que engole as
-      // outras duas linhas é a mesma mentira que este módulo inteiro existe para não
-      // contar: quem lançou precisa saber que ficou faltando, e agora, não no fecho do
-      // mês. Linha em branco não entra nesta conta — no painel de 35 cestantes, 34
-      // linhas vazias são o caso normal.
+      // As duas contas saem juntas, sempre: quem lançou precisa saber que ficou faltando.
       $aviso = "$gravados pagamento(s) registrado(s).";
       if ($recusados)
           $aviso .= " $recusados linha(s) preenchida(s) NÃO foram gravadas — confira a data,"
@@ -115,49 +221,46 @@
 
       adiciona_mensagem_status($recusados ? MSG_TIPO_AVISO : MSG_TIPO_SUCESSO, $aviso);
 
-      // POST-redirect-GET: a linha volta para leitura com o saldo recalculado, e um F5
-      // não relança o pagamento. Sem isto, atualizar a página depois de gravar cobraria
-      // de novo — numa tela de dinheiro isso não é incômodo, é dano.
-      $volta_para = "conta_pagamentos.php";
-      if ($um_so)             $volta_para .= "?usr_id=" . urlencode($usr_id);
-      else if ($nuc_id !== "") $volta_para .= "?nuc_id=" . urlencode($nuc_id);
-
-      // Volta ancorado na linha de quem acabou de receber lançamento, senão gravar
-      // joga quem lançou de volta para o topo de uma lista de dezenas — o mesmo
-      // desconforto que o link de abrir a edição resolve.
-      //
-      // A âncora só entra quando JÁ existe query, e isso não é acaso: redireciona()
-      // exige `nome.php` ou `nome.php?...` (common.inc.php:205), e `nome.php#x` cairia
-      // fora da expressão e mandaria a pessoa para a página inicial depois de gravar.
-      // Sem núcleo nem cestante escolhido a tela não lista ninguém, então não há linha
-      // a que voltar — o caso não existe.
+      // POST-redirect-GET: um F5 não relança o pagamento. Volta ancorado na linha de quem
+      // acabou de receber lançamento, senão gravar joga quem lançou para o topo da lista.
+      // A âncora só entra quando JÁ existe query: redireciona() exige `nome.php` ou
+      // `nome.php?...` (common.inc.php:205).
       if (count($lote['linhas']) === 1 && strpos($volta_para, '?') !== false)
           $volta_para .= "#cestante-" . urlencode($lote['linhas'][0]['usr']);
 
       redireciona($volta_para);
-      exit();
-
-      // top() já imprimiu as mensagens pendentes antes de este bloco rodar; a desta
-      // gravação precisa da segunda chamada para aparecer.
-      escreve_mensagem_status();
   }
 
+  top();
+  abas_financeiras('nucleo', 'pagamentos');
+
   // CONTRATO de contas_de_destino(): null é "a consulta não rodou", array() é "não há
-  // destino cadastrado". São coisas diferentes e a tela diz as duas de forma diferente —
-  // hoje, com `contas` zerada na base, o certo é a segunda.
+  // destino cadastrado". São coisas diferentes e a tela diz as duas de forma diferente.
   // O núcleo da tela vai junto: muda a ORDEM da lista, nunca o conteúdo. O conteúdo
   // tem de ser igual ao que registra_pagamento() valida, e ela chama sem núcleo.
   $nuc_foco     = $um_so ? null : ($nuc_id !== "" ? $nuc_id : null);
   $destinos     = contas_de_destino_por_grupo($nuc_foco);
   $sem_destinos = !is_array($destinos) || !count($destinos);   // grupo nenhum = destino nenhum
 
+  // Destino padrão: a primeira conta da Rede, que é para onde vai a maior parte dos
+  // pagamentos. A partir da primeira escolha, o navegador lembra a última deste núcleo.
+  // A opção vazia continua a primeira da lista: destino em branco é recusado por
+  // registra_pagamento(), e não vira dinheiro creditado para quem não recebeu.
+  $destino_padrao = "";
+  foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
+      if ($grupo['titulo'] === 'Contas da Rede' && count($grupo['contas']))
+      {
+          $ids_rede = array_keys($grupo['contas']);
+          $destino_padrao = (string)$ids_rede[0];
+          break;
+      }
+
   // Todos os cestantes ATIVOS do núcleo, tenham conta ou não: a conta nasce no primeiro
   // lançamento, e quem nunca pagou nada é justamente quem mais deve aparecer aqui.
   //
   // No caminho avulso é só o cestante pedido, e sem filtro de usr_archive — quem saiu da
   // Rede pode continuar devendo, e quem autorizou a tela a olhar para ele foi
-  // pode_ver_conta_de(), que já conferiu o vínculo de núcleo no banco. Repetir aqui um
-  // recorte por nuc_id seria uma segunda cópia, mais fraca, da mesma regra.
+  // pode_ver_conta_de(), que já conferiu o vínculo de núcleo no banco.
   if ($um_so)
       $sql = "SELECT usr_id, usr_nome_curto FROM usuarios WHERE usr_id = " . prep_para_bd($usr_id);
   else if ($nuc_id !== "")
@@ -170,14 +273,11 @@
   $res = ($sql === "") ? false : executa_sql($sql);
 
   // executa_sql() não aborta: devolve false quando o servidor recusa e 0 sem conexão.
-  // Lista que não veio não pode virar tabela vazia, que se leria como "não há cestante".
+  // Lista que não veio não pode virar lista vazia, que se leria como "não há cestante".
   $lista_falhou = ($sql !== "" && !$res);
 
-  // O núcleo do cabeçalho. Sempre um só, mesmo listando muita gente: ou é o núcleo
-  // filtrado, ou é o do cestante no caminho avulso.
-  //
-  // Quem não escolhe núcleo (responsável de núcleo) não tem o seletor abaixo, então
-  // sem isto a tela não diz de qual núcleo é a lista que está mostrando.
+  // O núcleo do cabeçalho. Quem não escolhe núcleo (responsável de núcleo) não tem o
+  // seletor abaixo, e sem isto a tela não diria de qual núcleo é a lista.
   $nucleo_titulo = null;
   $sql_nuc = $um_so
       ? "SELECT n.nuc_nome_curto FROM usuarios u JOIN nucleos n ON n.nuc_id = u.usr_nuc "
@@ -193,17 +293,60 @@
           if ($nome_nuc !== '') $nucleo_titulo = $nome_nuc;
       }
   }
+
+  // As opções de destino, montadas uma vez e repetidas em cada linha. <optgroup> separa
+  // os blocos e diz o que cada um é; os con_id são os da lista plana que
+  // registra_pagamento() valida, então a tela não oferece destino que a fronteira recuse.
+  $opcoes_destino = '<option value="">-- escolha o destino --</option>';
+  foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
+  {
+      $opcoes_destino .= '<optgroup label="' . h($grupo['titulo']) . '">';
+      foreach ($grupo['contas'] as $con_id => $rotulo)
+          $opcoes_destino .= '<option value="' . h($con_id) . '"'
+                          .  (((string)$con_id === $destino_padrao) ? ' selected' : '') . '>'
+                          .  h($rotulo) . '</option>';
+      $opcoes_destino .= '</optgroup>';
+  }
 ?>
+
+<style>
+  /* Uma pessoa por faixa, separadas como as linhas de tabela do resto do sistema. */
+  .pg-topo .form-group, .pg-ferramentas > * { margin-right: 12px; }
+  .pg-ferramentas { margin: 10px 0 6px; }
+  .pg-ferramentas input[type=search] { width: 220px; }
+  .pg-cabecalho { font-weight: bold; border-bottom: 2px solid #ddd; padding-bottom: 4px; }
+  .pg-linha { border-bottom: 1px solid #ddd; padding: 6px 0; }
+  .pg-linha:focus-within { background-color: #f5f9fc; }
+  .pg-linha .pg-nome, .pg-linha .pg-saldo { padding-top: 5px; }
+  .pg-saldo, .pg-valor, .pg-total { font-variant-numeric: tabular-nums; }
+  .pg-saldo { white-space: nowrap; }
+  .pg-valor { text-align: right; }
+  .pg-detalhes { margin-top: 6px; }
+  .pg-detalhes label { font-weight: normal; margin-bottom: 2px; }
+  .pg-retorno { padding: 4px 0 0; }
+  .pg-retorno:empty { display: none; }
+  .pg-linha.pg-feito { background-color: #dff0d8; }
+  .pg-confirmacao { padding: 2px 0; }
+  .pg-total { padding: 8px 0; }
+  @media (max-width: 767px) {
+    .pg-linha .row > div { margin-bottom: 4px; }
+    .pg-ferramentas input[type=search] { width: 100%; margin-bottom: 6px; }
+  }
+</style>
 
   <legend>
     Registro de pagamentos<?php if ($nucleo_titulo !== null) { ?><small class="text-muted"> · núcleo <?php echo(h($nucleo_titulo)); ?></small><?php } ?>
   </legend>
 
-<?php if ($escolhe_nucleo && !$um_so) { ?>
-  <form class="form-inline hidden-print" method="get" action="conta_pagamentos.php" name="frm_nucleo">
+  <?php
+    // A data e o núcleo andam juntos num formulário só: trocar qualquer um dos dois
+    // remonta a lista, porque o saldo de cada pessoa depende dos dois.
+  ?>
+  <form class="form-inline hidden-print pg-topo" method="get" action="conta_pagamentos.php" name="frm_nucleo">
+    <?php if ($escolhe_nucleo && !$um_so) { ?>
     <div class="form-group">
-      <label for="nuc_id">Núcleo:</label>&nbsp;
-      <select name="nuc_id" id="nuc_id" class="form-control" onchange="javascript:frm_nucleo.submit();">
+      <label for="nuc_id">Núcleo</label>&nbsp;
+      <select name="nuc_id" id="nuc_id" class="form-control input-sm" onchange="this.form.submit();">
         <option value="">-- escolha o núcleo --</option>
       <?php
         $res_nuc = executa_sql("SELECT nuc_id, nuc_nome_curto FROM nucleos WHERE nuc_archive = 0 ORDER BY nuc_nome_curto");
@@ -214,9 +357,17 @@
       <?php } ?>
       </select>
     </div>
+    <?php } else if ($um_so) { ?>
+    <input type="hidden" name="usr_id" value="<?php echo(h($usr_id)); ?>" />
+    <?php } else { ?>
+    <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+    <?php } ?>
+    <div class="form-group">
+      <label for="dt">Data dos pagamentos</label>&nbsp;
+      <input type="text" name="dt" id="dt" class="form-control input-sm data" size="10" value="<?php echo(h($dt_ref_br)); ?>" />
+    </div>
+    <button type="submit" class="btn btn-default btn-sm">mostrar</button>
   </form>
-  <br>
-<?php } ?>
 
 <?php
   // Uma tela que grava dinheiro sem destino cadastrado não tem o que fazer, e calar
@@ -224,6 +375,7 @@
   // saem separadas porque pedem providências diferentes.
   if (!is_array($destinos)) { ?>
 
+  <br>
   <div class="alert alert-danger">
     <strong>Não foi possível carregar as contas de destino.</strong><br>
     Nada pode ser lançado agora. Tente de novo daqui a alguns minutos e, se continuar
@@ -232,6 +384,7 @@
 
 <?php } else if (!count($destinos)) { ?>
 
+  <br>
   <div class="alert alert-warning">
     <strong>Nenhuma conta de destino cadastrada.</strong><br>
     O pagamento precisa dizer para onde o dinheiro foi — o caixa do núcleo, uma conta da
@@ -243,6 +396,7 @@
 
 <?php if ($lista_falhou) { ?>
 
+  <br>
   <div class="alert alert-danger">
     <strong>Não foi possível carregar a lista de cestantes.</strong><br>
     Nenhum saldo pode ser mostrado agora. Tente de novo daqui a alguns minutos.
@@ -250,251 +404,343 @@
 
 <?php } else if ($sql === "") { ?>
 
-  <div class="alert alert-info">Escolha um núcleo para ver os saldos e lançar pagamentos.</div>
+  <br>
+  <div class="alert alert-info">Escolha um núcleo para ver os saldos e registrar pagamentos.</div>
 
 <?php } else { ?>
 
-<form method="post" action="conta_pagamentos.php" name="form_pagamentos">
-  <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
-  <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
-  <?php if ($um_so) { ?><input type="hidden" name="usr_id" value="<?php echo(h($usr_id)); ?>" /><?php } ?>
+  <div class="form-inline hidden-print pg-ferramentas">
+    <input type="search" id="pg-busca" class="form-control input-sm" placeholder="buscar nome" aria-label="buscar cestante pelo nome" />
+    <label class="checkbox-inline"><input type="checkbox" id="pg-so-devem" /> só quem deve</label>
+    <span id="pg-contador" class="text-muted" aria-live="polite"></span>
+  </div>
 
-  <table class="table table-striped table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Cestante</th>
-        <th class="text-right">Saldo</th>
-        <th>Último lançamento</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
+  <div class="pg-lista">
     <?php
-      $hoje          = date('d/m/Y');
-      // mesmo recorte do laço, disponível depois dele para o botão cancelar
-      $ctx_form      = $um_so ? ("usr_id=" . urlencode($usr_id))
-                              : ($nuc_id !== "" ? ("nuc_id=" . urlencode($nuc_id)) : "");
-      $total_aberto  = 0.0;
-      $sem_saldo     = 0;   // linhas cujo extrato não pôde ser calculado
-      $cestantes     = 0;
+      // Cabeçalho e total vêm embrulhados como as linhas: a borda fica no embrulho, na
+      // largura do conteúdo, e o .row de dentro alinha as colunas com as das pessoas.
+    ?>
+    <div class="pg-cabecalho hidden-xs"><div class="row">
+      <div class="col-sm-3">Cestante</div>
+      <div class="col-sm-2 text-right">Saldo em <?php echo(h($dt_ref_curta)); ?></div>
+      <div class="col-sm-2 text-right">Pagou</div>
+      <div class="col-sm-3">Para</div>
+      <div class="col-sm-2"></div>
+    </div></div>
+
+  <?php
+      $total_aberto = 0.0;
+      $devedores    = 0;
+      $sem_saldo    = 0;   // linhas cujo extrato não pôde ser calculado
+      $cestantes    = 0;
 
       while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
       {
           $cestantes++;
+          $u = (int)$row['usr_id'];
 
-          // O saldo é o MESMO número da tela de extrato: derivado da entrega mais o que
-          // já está gravado no razão. saldo_da_conta() sozinha soma apenas `lancamentos`
-          // e mostraria 0,00 para todo cestante que ainda não teve pagamento — as duas
-          // telas do mesmo módulo discordariam sobre quanto alguém deve, justamente na
-          // que existe para dizer isso.
-          //
-          // resumo_do_extrato() devolve ESTADO, e não um saldo que possa vir nulo: em
-          // PHP `null < -0.005` e `null > 0.005` são os dois falsos, então saldo nulo
-          // descendo a cadeia de comparações sairia pelo ramo do "em dia".
-          // Um cálculo só por cestante: o saldo e o último lançamento saem do MESMO
-          // extrato. Pedir duas vezes dobraria a passada mais cara desta tela.
-          $ext_linha = extrato_do_cestante($row['usr_id']);
-          $resumo    = resumo_do_extrato($ext_linha);
-          $ultimo    = ultimo_lancamento($ext_linha);
-          $nao_deu   = ($resumo['estado'] === 'indisponivel');
+          // O saldo é o MESMO número da tela de extrato — derivado da entrega mais o que
+          // já está gravado no razão —, só que no dia escolhido no topo. Um cálculo só por
+          // pessoa: o saldo e o último pagamento saem do MESMO extrato, que é a passada
+          // mais cara desta tela.
+          $ext_linha = extrato_do_cestante($u);
+          $saldo_ref = saldo_na_data($ext_linha, $dt_ref);
+          $ult_pg    = ultimo_pagamento($ext_linha);
+          $deve      = ($saldo_ref !== null && $saldo_ref < -0.005);
 
-          if ($nao_deu) $sem_saldo++;
-          else if ($resumo['saldo'] < -0.005) $total_aberto += $resumo['saldo'];
-    ?>
-      <?php
-        // Uma linha por vez em edição. As demais ficam em leitura, sem campo nenhum —
-        // inclusive sem o pg_usr[] escondido, para o laço de gravação receber só a linha
-        // que a pessoa realmente abriu.
-        $em_edicao = ($editar !== "" && (string)$row['usr_id'] === (string)$editar);
+          if ($saldo_ref === null) $sem_saldo++;
+          else if ($deve) { $total_aberto += -$saldo_ref; $devedores++; }
 
-        // Preserva o recorte da tela ao abrir/fechar a linha, senão voltar de uma edição
-        // jogaria o responsável de finanças para outro núcleo.
-        $ctx = $um_so ? ("usr_id=" . urlencode($usr_id))
-                      : ($nuc_id !== "" ? ("nuc_id=" . urlencode($nuc_id)) : "");
-      ?>
-      <tr id="cestante-<?php echo(h($row['usr_id'])); ?>"<?php echo($em_edicao ? ' class="info"' : ''); ?>>
-        <td>
-          <a href="conta_cestante.php?usr_id=<?php echo(h($row['usr_id'])); ?>"><?php echo(h($row['usr_nome_curto'])); ?></a>
-          <?php if ($em_edicao) { ?>
-          <input type="hidden" name="pg_usr[]" value="<?php echo(h($row['usr_id'])); ?>" />
+          // O valor já preenchido é o que a pessoa devia na data. Quem está em dia ou tem
+          // crédito começa em branco: sugerir zero seria sugerir um pagamento que não houve.
+          $sugerido = $deve ? formata_moeda(-$saldo_ref) : "";
+          $nome     = (string)$row['usr_nome_curto'];
+  ?>
+    <form class="pg-linha" method="post" action="conta_pagamentos.php" id="cestante-<?php echo(h($u)); ?>"
+          data-nome="<?php echo(h($nome)); ?>" data-deve="<?php echo($deve ? '1' : '0'); ?>"
+          data-saldo="<?php echo(($saldo_ref === null) ? '' : h(number_format($saldo_ref, 2, '.', ''))); ?>" autocomplete="off">
+      <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+      <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+      <?php if ($um_so) { ?><input type="hidden" name="usr_id" value="<?php echo(h($usr_id)); ?>" /><?php } ?>
+      <input type="hidden" name="dt" value="<?php echo(h($dt_ref_br)); ?>" />
+      <input type="hidden" name="pg_usr[]" value="<?php echo(h($u)); ?>" />
+
+      <div class="row">
+        <div class="col-sm-3 col-xs-7 pg-nome">
+          <a href="conta_cestante.php?usr_id=<?php echo(h($u)); ?>"><?php echo(h($nome)); ?></a>
+          <?php if ($ult_pg !== null) { ?>
+          <br><small class="text-muted">pagou R$ <?php echo(h(formata_moeda($ult_pg['valor']))); ?> em <?php echo(h(date('d/m', strtotime($ult_pg['dt'])))); ?></small>
           <?php } ?>
-        </td>
-        <td class="text-right<?php echo((!$nao_deu && $resumo['saldo'] < -0.005) ? ' text-danger' : ''); ?>">
-          <?php if ($nao_deu) { ?>
+        </div>
+        <div class="col-sm-2 col-xs-5 text-right pg-saldo<?php echo($deve ? ' text-danger' : ''); ?>">
+          <?php if ($saldo_ref === null) { ?>
             <span class="label label-danger" title="A consulta deste extrato não rodou">não foi possível calcular</span>
           <?php } else { ?>
-            <?php echo(h(formata_moeda($resumo['saldo']))); ?>
+            <?php echo(h(texto_do_saldo($saldo_ref))); ?>
           <?php } ?>
-        </td>
-        <td>
-          <?php if ($ultimo === null) { ?>
-            <span class="text-muted">—</span>
-          <?php } else { ?>
-            <?php echo(h(date('d/m/Y', strtotime($ultimo['dt'])))); ?>
-            &nbsp;<span class="<?php echo($ultimo['valor'] < 0 ? 'text-danger' : 'text-success'); ?>"><?php echo(h(formata_moeda($ultimo['valor']))); ?></span>
-            <?php
-              // O histórico do lançamento. Hoje registra_pagamento() grava sempre
-              // "pagamento", então a linha se repete — mas ajuste e reconciliação trazem
-              // texto próprio, e é aí que esta coluna passa a dizer algo que a data e o
-              // valor não dizem. extrato_do_cestante() normaliza para string, então não
-              // há nulo a tratar aqui.
-              $hist_ultimo = trim((string)$ultimo['historico']);
-              if ($hist_ultimo !== '') { ?>
-            <br><small class="text-muted"><?php echo(h($hist_ultimo)); ?></small>
-            <?php } ?>
-            <?php
-              // Comprovante. Vira link só quando é http/https — comprovante_como_link()
-              // recusa o resto, inclusive javascript:, que num href seria um clique
-              // executando script escolhido por quem lançou o pagamento.
-              //
-              // rel="noopener": sem isso a página aberta alcança window.opener e pode
-              // trocar a aba de origem por outra parecida. O comprovante aponta para
-              // fora do sistema, então a aba destino não é de confiança.
-              $comp_ultimo = trim((string)$ultimo['comprovante']);
-              $comp_link   = comprovante_como_link($comp_ultimo);
-              if ($comp_link !== '') { ?>
-            <br><small><a href="<?php echo(h($comp_link)); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo(h($comp_link)); ?>"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
-            <?php } else if ($comp_ultimo !== '') { ?>
-            <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($comp_ultimo)); ?></small>
-            <?php } ?>
-          <?php } ?>
-        </td>
-        <td class="text-right">
-          <?php if (!$em_edicao) { ?>
-          <a class="btn btn-default btn-xs" href="conta_pagamentos.php?<?php echo(h($ctx)); ?><?php echo($ctx === "" ? "" : "&amp;"); ?>editar=<?php echo(h($row['usr_id'])); ?>#cestante-<?php echo(h($row['usr_id'])); ?>">
-            <i class="glyphicon glyphicon-pencil"></i> registrar pagamento
-          </a>
-          <?php } ?>
-        </td>
-      </tr>
+        </div>
+        <?php
+          // No celular o nome pode ganhar uma segunda linha ("pagou ... em ..."), e sem
+          // esta quebra o campo de valor flutuaria para o lado dele em vez de descer.
+        ?>
+        <div class="clearfix visible-xs-block"></div>
+        <div class="col-sm-2 col-xs-4">
+          <input type="text" name="pg_valor[]" class="form-control input-sm pg-valor" inputmode="decimal"
+                 value="<?php echo(h($sugerido)); ?>" placeholder="0,00"
+                 aria-label="valor pago por <?php echo(h($nome)); ?>" />
+        </div>
+        <div class="col-sm-3 col-xs-8">
+          <select name="pg_destino[]" class="form-control input-sm pg-destino"
+                  aria-label="para onde foi o dinheiro de <?php echo(h($nome)); ?>"><?php echo($opcoes_destino); ?></select>
+        </div>
+        <div class="col-sm-2 col-xs-12 text-right pg-acoes">
+          <button type="submit" class="btn btn-success btn-sm pg-registrar">Registrar</button>
+          <button type="button" class="btn btn-default btn-sm pg-mais" aria-expanded="false"
+                  aria-controls="det-<?php echo(h($u)); ?>" title="data, comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-plus" aria-hidden="true"></i><span class="sr-only">mais detalhes</span></button>
+        </div>
+      </div>
 
-      <?php if ($em_edicao) { ?>
       <?php
-        // O formulário abre numa linha PRÓPRIA, abaixo da pessoa. Espremido nas colunas
-        // da tabela, o comprovante ficava com uns poucos caracteres visíveis — e ele é
-        // tipicamente uma URL longa. Aqui ele ocupa a largura toda, sozinho.
+        // Os detalhes ficam fechados, mas são enviados mesmo assim: a data do pagamento
+        // é a do topo até alguém trocá-la aqui.
       ?>
-      <tr class="info">
-        <td colspan="4">
-          <div class="row">
-            <div class="col-sm-3">
-              <label for="pg_dt">Data</label>
-              <input type="text" id="pg_dt" class="form-control data" name="pg_dt[]" value="<?php echo(h($hoje)); ?>" />
-            </div>
-            <div class="col-sm-3">
-              <label for="pg_valor">Pagou</label>
-              <input type="text" id="pg_valor" class="form-control numero" name="pg_valor[]" value="" autofocus />
-            </div>
-            <div class="col-sm-6">
-              <label for="pg_destino">Destino</label>
-              <select id="pg_destino" class="form-control pg-destino" name="pg_destino[]">
-                <?php
-                  // A primeira opção é vazia de propósito. Com um destino real em primeiro
-                  // lugar, quem esquecesse de escolher lançaria para ele sem perceber — e
-                  // pagamento com destino errado é dinheiro debitado de quem não recebeu.
-                  // Linha sem destino é recusada por registra_pagamento() e entra na conta
-                  // das não gravadas, que a mensagem mostra.
-                ?>
-                <?php
-                  // Destino padrão: a primeira conta da Rede, que é para onde vai a maior
-                  // parte dos pagamentos.
-                  //
-                  // A opção vazia continua existindo e continua sendo a primeira da lista.
-                  // O que muda é qual vem marcada. O risco de um padrão real é conhecido —
-                  // quem não olhar lança para ele sem perceber — e o que o segura aqui é a
-                  // tela abrir UMA linha por vez, com os campos na frente de quem digita,
-                  // e não trinta e cinco ao mesmo tempo como antes.
-                  $destino_padrao = "";
-                  foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
-                      if ($grupo['titulo'] === 'Contas da Rede' && count($grupo['contas']))
-                      {
-                          $ids_rede = array_keys($grupo['contas']);
-                          $destino_padrao = (string)$ids_rede[0];
-                          break;
-                      }
-                ?>
-                <option value="">-- escolha o destino --</option>
-                <?php
-                  // $destinos pode ser NULL — a consulta dos destinos falhando não impede a
-                  // dos cestantes, e a tabela de saldos continua valendo. Sem este cast, o
-                  // foreach emitiria aviso na tela justamente no caminho de erro; e aviso é
-                  // o que o smoke.sh reprova.
-                  //
-                  // <optgroup> em vez de traços: separa os blocos e ainda diz o que cada um
-                  // é. Os con_id são os mesmos da lista plana que registra_pagamento()
-                  // valida — as duas saem da mesma consulta, então não há como a tela
-                  // oferecer destino que a fronteira recuse.
-                  foreach ((is_array($destinos) ? $destinos : array()) as $grupo) { ?>
-                <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
-                  <?php foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
-                  <option value="<?php echo(h($con_id)); ?>"<?php echo(((string)$con_id === $destino_padrao) ? ' selected' : ''); ?>><?php echo(h($rotulo)); ?></option>
-                  <?php } ?>
-                </optgroup>
-                <?php } ?>
-              </select>
-            </div>
-          </div>
-          <div class="row" style="margin-top:8px;">
-            <div class="col-sm-12">
-              <label for="pg_comprovante">Comprovante</label>
-              <input type="text" id="pg_comprovante" class="form-control" name="pg_comprovante[]" value="" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
-            </div>
-          </div>
-          <?php
-            // Gravar e cancelar ficam AQUI, dentro da linha aberta. No fim do formulário
-            // eles vinham depois de todas as outras linhas do painel — abrindo a quarta
-            // de trinta e seis, o botão sobrava lá embaixo, fora da tela.
-          ?>
-          <div class="row" style="margin-top:12px;">
-            <div class="col-sm-12 text-right">
-              <a class="btn btn-link" href="conta_pagamentos.php?<?php echo(h($ctx)); ?>">cancelar</a>
-              &nbsp;<button class="btn btn-success" type="submit"><i class="glyphicon glyphicon-ok glyphicon-white"></i> registrar pagamento</button>
-            </div>
-          </div>
-        </td>
-      </tr>
-      <?php } ?>
-    <?php } ?>
-      <?php if (!$cestantes) { ?>
-      <tr><td colspan="4">Nenhum cestante nesta lista.</td></tr>
-      <?php } ?>
-      <tr>
-        <th>TOTAL EM ABERTO<?php if ($sem_saldo) { ?> (parcial)<?php } ?></th>
-        <th class="text-right"><?php echo(h(formata_moeda($total_aberto))); ?></th>
-        <th colspan="2">
-          <?php
-            // Total que ignora linha quebrada em silêncio é pior que total nenhum: quem
-            // olha para ele acha que está vendo a dívida do núcleo inteira.
-            if ($sem_saldo) { ?>
-          <span class="text-danger">
-            <?php echo(h($sem_saldo)); ?> cestante(s) fora desta soma — o extrato deles não pôde ser calculado.
-          </span>
-          <?php } ?>
-        </th>
-      </tr>
-    </tbody>
-  </table>
+      <div class="row pg-detalhes" id="det-<?php echo(h($u)); ?>" hidden>
+        <div class="col-sm-3">
+          <label for="pg-dt-<?php echo(h($u)); ?>" class="small">Data do pagamento</label>
+          <input type="text" id="pg-dt-<?php echo(h($u)); ?>" name="pg_dt[]" class="form-control input-sm data" value="<?php echo(h($dt_ref_br)); ?>" />
+        </div>
+        <div class="col-sm-5">
+          <label for="pg-comp-<?php echo(h($u)); ?>" class="small">Comprovante</label>
+          <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+        </div>
+        <div class="col-sm-4">
+          <label for="pg-desc-<?php echo(h($u)); ?>" class="small">Descrição no extrato</label>
+          <input type="text" id="pg-desc-<?php echo(h($u)); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento" />
+        </div>
+      </div>
+
+      <div class="pg-retorno" aria-live="polite"></div>
+    </form>
+  <?php } ?>
+
+  <?php if (!$cestantes) { ?>
+    <p class="pg-linha">Nenhum cestante nesta lista.</p>
+  <?php } ?>
+
+    <div class="pg-total"><div class="row">
+      <div class="col-sm-3 col-xs-7"><strong>Total em aberto em <?php echo(h($dt_ref_curta)); ?><?php if ($sem_saldo) { ?> (parcial)<?php } ?></strong></div>
+      <div class="col-sm-2 col-xs-5 text-right"><strong id="pg-total-valor">R$ <?php echo(h(formata_moeda($total_aberto))); ?></strong></div>
+      <div class="col-sm-7 col-xs-12">
+        <span class="text-muted" id="pg-total-n"><?php echo(h($devedores)); ?> pessoa(s) devendo</span>
+        <?php
+          // Total que ignora linha quebrada em silêncio é pior que total nenhum: quem
+          // olha para ele acha que está vendo a dívida do núcleo inteira.
+          if ($sem_saldo) { ?>
+        <br><span class="text-danger"><?php echo(h($sem_saldo)); ?> cestante(s) fora desta soma — o extrato deles não pôde ser calculado.</span>
+        <?php } ?>
+      </div>
+    </div></div>
+  </div>
 
   <p class="small text-muted">
-    Saldo negativo: o cestante deve. Saldo positivo: tem a receber.
+    O saldo é o de <?php echo(h($dt_ref_br)); ?>, ao fim do dia: entregas e pagamentos até ali.
+    "Pagou" já vem com o que a pessoa devia nesse dia; mude se ela pagou outro valor.
+    Enter registra a linha e passa para a próxima.
+    Quem registrou pode desfazer nos primeiros <?php echo(h(MINUTOS_PARA_DESFAZER)); ?> minutos;
+    depois disso, corrige-se com um ajuste.
     <?php
       // a mesma frase do extrato do cestante, e pela mesma regra: some no dia da carga
       if (!abertura_lancada()) {
     ?>Não inclui o saldo de abertura, que ainda está na planilha.<?php } ?>
   </p>
 
-
-
-</form>
-
 <script type="text/javascript">
-	$(function() {
-		$(".data").datepicker({
-			format: 'dd/mm/yyyy',
-			language: 'pt-BR',
-			autoclose: true
-		});
-	});
+  $(function () {
+    var DATA_REF = <?php echo(json_encode($dt_ref_curta)); ?>;
+
+    $(".data").datepicker({ format: 'dd/mm/yyyy', language: 'pt-BR', autoclose: true });
+
+    // Trocar a data do topo remonta a lista: o saldo de cada pessoa depende dela.
+    $("#dt").on("changeDate", function () { this.form.submit(); });
+
+    // O DESTINO REPETE A ÚLTIMA ESCOLHA deste núcleo, guardada no navegador. Guardar
+    // pode falhar (janela anônima, armazenamento bloqueado): aí vale o padrão da tela.
+    var chave = "pg_destino_" + <?php echo(json_encode($um_so ? "avulso" : (string)$nuc_id)); ?>;
+    function lembra(v) { try { window.localStorage.setItem(chave, v); } catch (e) {} }
+    function lembrado() { try { return window.localStorage.getItem(chave); } catch (e) { return null; } }
+
+    function aplicaDestino(v, todas) {
+      if (!v || !/^\d+$/.test(v)) return;
+      $(".pg-linha").not(".pg-feito").each(function () {
+        var s = $(this).find(".pg-destino");
+        // linha em que a pessoa já escolheu outro destino não é sobrescrita
+        if (!todas && s.data("mexido")) return;
+        if (s.find('option[value="' + v + '"]').length) s.val(v);
+      });
+    }
+    aplicaDestino(lembrado(), true);
+    $(document).on("change", ".pg-destino", function () { $(this).data("mexido", true); });
+
+    // O valor inteiro fica selecionado ao entrar no campo: digitar substitui o sugerido.
+    $(document).on("focus", ".pg-valor", function () {
+      var campo = this;
+      setTimeout(function () { campo.select(); }, 0);
+    });
+
+    // "+": data, comprovante e descrição, só para quem precisa.
+    $(document).on("click", ".pg-mais", function () {
+      var f = $(this).closest(".pg-linha"), det = f.find(".pg-detalhes"), abrir = det.prop("hidden");
+      det.prop("hidden", !abrir);
+      $(this).attr("aria-expanded", abrir ? "true" : "false")
+             .find(".glyphicon").toggleClass("glyphicon-plus", !abrir).toggleClass("glyphicon-minus", abrir);
+      if (abrir) det.find("input").first().focus();
+    });
+
+    // Busca pelo nome, sem acento e sem caixa, e o filtro de quem deve.
+    function semAcento(s) {
+      return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    }
+    function filtra() {
+      var q = semAcento($("#pg-busca").val()), so = $("#pg-so-devem").prop("checked");
+      $(".pg-linha").each(function () {
+        var f = $(this);
+        var mostra = (!q || semAcento(f.attr("data-nome")).indexOf(q) !== -1)
+                  && (!so || f.attr("data-deve") === "1" || f.hasClass("pg-feito"));
+        f.toggle(mostra);
+      });
+    }
+    $("#pg-busca").on("input", filtra);
+    $("#pg-so-devem").on("change", filtra);
+
+    // Quantos e quanto nesta sessão de digitação, para conferir contra a planilha.
+    var feitos = 0, soma = 0;
+    function moeda(v) { return v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function conta(n, v) {
+      feitos += n; soma = Math.round((soma + v) * 100) / 100;
+      $("#pg-contador").text(feitos ? ("registrados agora: " + feitos + " · R$ " + moeda(soma)) : "");
+    }
+
+    // O total em aberto acompanha o que se registra e o que se desfaz: um total parado
+    // depois de três pagamentos diria que ninguém pagou nada. Linha sem saldo calculado
+    // continua fora da soma, como no servidor.
+    function recalculaTotal() {
+      var total = 0, n = 0;
+      $(".pg-linha").each(function () {
+        var s = parseFloat($(this).attr("data-saldo"));
+        if (!isNaN(s) && s < -0.005) { total += -s; n++; }
+      });
+      $("#pg-total-valor").text("R$ " + moeda(Math.round(total * 100) / 100));
+      $("#pg-total-n").text(n + " pessoa(s) devendo");
+    }
+    function guardaSaldo(f, r) {
+      f.attr("data-saldo", (r.saldo === null || r.saldo === undefined) ? "" : String(r.saldo));
+      recalculaTotal();
+    }
+
+    function retorno(f, texto, classe) {
+      f.find(".pg-retorno").attr("class", "pg-retorno " + (classe || "")).text(texto || "");
+    }
+
+    function proxima(f) {
+      var prox = f.nextAll(".pg-linha:visible").not(".pg-feito").first();
+      if (prox.length) prox.find(".pg-valor").focus();
+    }
+
+    // O que foi gravado, dito na própria linha: nome, valor, destino e data. Montado
+    // com .text(), nunca com HTML: nome de cestante é texto digitado por gente.
+    function marcaFeito(f, r) {
+      f.addClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
+      f.children(".row").prop("hidden", true);
+      var caixa = f.find(".pg-retorno").attr("class", "pg-retorno pg-confirmacao").empty();
+      $("<i>").addClass("glyphicon glyphicon-ok text-success").attr("aria-hidden", "true").appendTo(caixa);
+      caixa.append(" ");
+      $("<strong>").text(f.find(".pg-nome a").first().text()).appendTo(caixa);
+      caixa.append(document.createTextNode(": registrado R$ " + r.valor_txt + " para " + r.destino_txt
+        + ", em " + r.dt_txt + ". Saldo em " + (r.saldo_dt || DATA_REF) + ": " + r.saldo_txt + ". "));
+      var desfazer = $("<button>").attr("type", "button").addClass("btn btn-link btn-sm pg-desfazer")
+        .attr("data-tra", r.tra_id).attr("data-valor", r.valor).text("Desfazer");
+      caixa.append(desfazer);
+      // Some um pouco antes do prazo do servidor: clicar no último segundo e ouvir
+      // "passou do prazo" é pior do que não ver o botão.
+      setTimeout(function () { desfazer.remove(); }, Math.max(0, r.desfazer_em - 10) * 1000);
+    }
+
+    // REGISTRAR: um Enter no valor, ou o botão.
+    $(document).on("submit", ".pg-linha", function (ev) {
+      ev.preventDefault();
+      envia($(this), false);
+    });
+
+    function envia(f, confirmar) {
+      var botao = f.find(".pg-registrar");
+      if (botao.prop("disabled")) return;   // dois Enter seguidos não registram duas vezes
+      botao.prop("disabled", true).text("Registrando…");
+      retorno(f, "", "");
+
+      $.ajax({
+        url: "conta_pagamentos.php", type: "POST", dataType: "json",
+        data: f.serialize() + "&formato=json" + (confirmar ? "&confirmar_repetido=1" : "")
+      }).done(function (r) {
+        botao.prop("disabled", false).text("Registrar");
+        if (r && r.repetido) {
+          if (window.confirm(r.mensagem)) envia(f, true);
+          else f.find(".pg-valor").focus();
+          return;
+        }
+        if (!r || !r.ok) {
+          retorno(f, (r && r.mensagem) || "Não registrado.", "text-danger");
+          f.find(".pg-valor").focus();
+          return;
+        }
+        var destino = f.find(".pg-destino").val();
+        lembra(destino);
+        aplicaDestino(destino, false);
+        marcaFeito(f, r);
+        guardaSaldo(f, r);
+        conta(1, r.valor);
+        proxima(f);
+      }).fail(function () {
+        // A resposta não chegou, e isso não quer dizer que nada foi gravado.
+        botao.prop("disabled", false).text("Registrar");
+        retorno(f, "Não deu para confirmar o registro: a conexão caiu ou a sessão expirou. "
+          + "Recarregue a página e confira o saldo desta pessoa antes de registrar de novo.", "text-danger");
+      });
+    }
+
+    // DESFAZER: só nos primeiros minutos, e o servidor confere de novo.
+    $(document).on("click", ".pg-desfazer", function () {
+      var b = $(this), f = b.closest(".pg-linha");
+      if (b.prop("disabled")) return;
+      b.prop("disabled", true).text("Desfazendo…");
+
+      var dados = f.find("input[name=action], input[name=nuc_id], input[name=usr_id], input[name=dt]").serialize()
+                + "&o_que=desfazer&formato=json&tra_id=" + encodeURIComponent(b.attr("data-tra"));
+
+      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
+        .done(function (r) {
+          if (!r || !r.ok) {
+            b.remove();
+            f.find(".pg-retorno").append($("<span>").addClass("text-danger")
+              .text(" " + ((r && r.mensagem) || "Não foi possível desfazer.")));
+            return;
+          }
+          f.removeClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
+          f.find(".pg-saldo").text(r.saldo_txt).toggleClass("text-danger", !!r.deve);
+          f.children(".row").first().prop("hidden", false);
+          f.find(".pg-mais").attr("aria-expanded", "false")
+           .find(".glyphicon").addClass("glyphicon-plus").removeClass("glyphicon-minus");
+          retorno(f, "Pagamento desfeito: nada ficou registrado nesta linha.", "text-muted");
+          guardaSaldo(f, r);
+          conta(-1, -parseFloat(b.attr("data-valor")));
+          f.find(".pg-valor").focus();
+        })
+        .fail(function () {
+          b.prop("disabled", false).text("Desfazer");
+          f.find(".pg-retorno").append($("<span>").addClass("text-danger")
+            .text(" Não deu para confirmar. Recarregue a página e confira o saldo."));
+        });
+    });
+  });
 </script>
 
 <?php } ?>

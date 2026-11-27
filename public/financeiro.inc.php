@@ -1468,8 +1468,12 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 // forjado, que é a propriedade cara deste bloco. Artefato benigno preferido a risco na
 // fronteira.
 //
+// A DESCRIÇÃO ($historico) é o texto que o cestante lê no extrato. Sem ela, "pagamento",
+// como sempre foi. É cortada no tamanho da coluna (varchar 200) por CARACTERE, e não por
+// byte: cortar por byte partiria um acento ao meio.
+//
 // Devolve o tra_id, ou null — e no null nenhuma perna é gravada.
-function registra_pagamento($usr_id, $dt, $valor, $con_destino, $comprovante, $obs)
+function registra_pagamento($usr_id, $dt, $valor, $con_destino, $comprovante, $obs, $historico = null)
 {
 	// pg_destino[0][] entrega ARRAY onde se espera escalar, e no PHP 8 `isset($a[$k])`
 	// com $k array é TypeError — a tela cairia inteira por causa de um nome de campo
@@ -1483,8 +1487,12 @@ function registra_pagamento($usr_id, $dt, $valor, $con_destino, $comprovante, $o
 	$con_cestante = conta_do_cestante($usr_id, true);
 	if (!$con_cestante) return null;
 
+	$historico = (is_string($historico) || is_int($historico)) ? trim((string)$historico) : '';
+	if ($historico === '') $historico = 'pagamento';
+	$historico = mb_substr($historico, 0, 200, 'UTF-8');
+
 	return lanca_transacao($dt, 'pagamento', $con_destino, $con_cestante, $valor,
-		'pagamento', array('comprovante' => $comprovante, 'obs' => $obs));
+		$historico, array('comprovante' => $comprovante, 'obs' => $obs));
 }
 
 
@@ -1554,14 +1562,10 @@ function linhas_de_pagamento($campos)
 		$valor = formata_numero_para_mysql($txt);
 		if (!is_numeric($valor) || (float)$valor <= 0) { $ignoradas++; continue; }
 
-		// '30/02/2026' PARSEIA e escorrega para 02/03 sem devolver false — por isso a
-		// conferência olha os avisos, e não só o retorno. Sem ela, quem digitasse uma
-		// data impossível veria o pagamento gravado em outro dia, calado.
-		// date_get_last_errors() devolve false quando não há nada a relatar (PHP 8.2+),
-		// daí o is_array().
-		$data = date_create_from_format('d/m/Y', trim((string)$bruto['dt']));
-		$erros = date_get_last_errors();
-		if (!$data || (is_array($erros) && ($erros['warning_count'] > 0 || $erros['error_count'] > 0)))
+		// Data impossível não pode escorregar para outro dia, calada: quem confere é
+		// data_digitada().
+		$data = data_digitada($bruto['dt']);
+		if ($data === null)
 		{
 			$ignoradas++;
 			continue;
@@ -1571,16 +1575,220 @@ function linhas_de_pagamento($campos)
 		if (isset($campos['pg_comprovante'][$i]) && is_string($campos['pg_comprovante'][$i]))
 			$comprovante = trim($campos['pg_comprovante'][$i]);
 
+		// A descrição é opcional e não recusa a linha: o que não for texto vira vazio, e
+		// vazio vira "pagamento" em registra_pagamento(). O is_array() vem antes porque,
+		// num texto solto, $campos['pg_descricao'][$i] leria uma LETRA do texto.
+		$descricao = '';
+		if (isset($campos['pg_descricao']) && is_array($campos['pg_descricao'])
+		    && isset($campos['pg_descricao'][$i]) && is_string($campos['pg_descricao'][$i]))
+			$descricao = trim($campos['pg_descricao'][$i]);
+
 		$linhas[] = array(
 			'usr'         => $bruto['usr'],
-			'dt'          => date_format($data, 'Y-m-d'),
+			'dt'          => $data,
 			'valor'       => (float)$valor,
 			'destino'     => $bruto['destino'],
 			'comprovante' => $comprovante,
+			'descricao'   => $descricao,
 		);
 	}
 
 	return array('linhas' => $linhas, 'ignoradas' => $ignoradas);
+}
+
+
+// A DATA COMO A REDE DIGITA, dd/mm/aaaa, virando a do banco.
+//
+// Mora aqui porque duas portas leem data digitada — o lote de pagamentos e a data
+// escolhida no topo da tela de pagamentos —, e as duas precisam da mesma recusa.
+// '30/02/2026' PARSEIA e escorrega para 02/03 sem devolver false: por isso a conferência
+// olha os avisos, e não só o retorno. date_get_last_errors() devolve false quando não há
+// nada a relatar (PHP 8.2+), daí o is_array().
+//
+// O ANO TEM QUATRO DÍGITOS, e a forma é conferida antes: 'Y' aceita '26', e um
+// '05/09/26' gravaria o pagamento no ano 0026, que nenhuma tela mostraria perto de
+// setembro de 2026.
+//
+// CONTRATO: 'Y-m-d', ou null quando o texto não é uma data que exista.
+function data_digitada($txt)
+{
+	if (!is_string($txt) && !is_int($txt)) return null;
+	$txt = trim((string)$txt);
+	if (!preg_match('#^\d{1,2}/\d{1,2}/\d{4}$#', $txt)) return null;
+
+	$data  = date_create_from_format('!d/m/Y', $txt);
+	$erros = date_get_last_errors();
+	if (!$data || (is_array($erros) && ($erros['warning_count'] > 0 || $erros['error_count'] > 0)))
+		return null;
+
+	return date_format($data, 'Y-m-d');
+}
+
+
+// O SALDO NUM DIA DO PASSADO, a partir do extrato que a tela já tem na mão.
+//
+// É o que a tela de pagamentos mostra e o valor que ela sugere: quanto a pessoa devia ao
+// fim do dia escolhido. Sem isso, quem registra hoje os pagamentos de setembro veria o
+// saldo de hoje — que já soma as entregas de outubro e novembro —, e o valor sugerido
+// cobraria o que ainda não tinha acontecido.
+//
+// O DIA INTEIRO CONTA. O débito derivado vem datado pela entrega e o pagamento pela data
+// digitada, mas há lançamento com hora, e o que entrou às 15h do dia 8 é do dia 8. Por
+// isso a comparação é pelos dez primeiros caracteres da data.
+//
+// SOMA, e não o acumulado da última linha antes da data: a soma não depende de o extrato
+// vir ordenado.
+//
+// CONTRATO: float; null quando o extrato não veio (a consulta não rodou — virar zero
+// diria que a pessoa está em dia) ou quando a data não é 'Y-m-d'.
+function saldo_na_data($extrato, $dt)
+{
+	if (!is_array($extrato)) return null;
+	if (!is_string($dt) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dt)) return null;
+
+	$saldo = 0.0;
+	foreach ($extrato as $linha)
+	{
+		if (!isset($linha['dt'], $linha['valor'])) continue;
+		if (substr((string)$linha['dt'], 0, 10) > $dt) continue;
+		$saldo += (float)$linha['valor'];
+	}
+
+	return round($saldo, 2);
+}
+
+
+// O ÚLTIMO PAGAMENTO, e não o último lançamento. Com as chamadas fechadas, o débito
+// congelado também é linha gravada, e "último: entrega de 12/09" responderia outra
+// pergunta. A tela mostra este embaixo do nome, para quem registra ver antes de digitar
+// que aquele pagamento talvez já esteja lá.
+//
+// CONTRATO: a linha do extrato, ou null quando não há pagamento ou o extrato não veio.
+function ultimo_pagamento($extrato)
+{
+	if (!is_array($extrato)) return null;
+
+	$ultimo = null;
+	foreach ($extrato as $linha)
+	{
+		if (!isset($linha['tipo'], $linha['dt']) || $linha['tipo'] !== 'pagamento') continue;
+		if ($ultimo === null || (string)$linha['dt'] >= (string)$ultimo['dt']) $ultimo = $linha;
+	}
+
+	return $ultimo;
+}
+
+
+// JÁ HÁ UM PAGAMENTO IGUAL? Mesmo cestante, mesmo dia, mesmo valor.
+//
+// A tela registra com um Enter, e duas pessoas recuperando o mesmo mês — ou a mesma
+// pessoa depois de recarregar a página — lançariam o mesmo pagamento duas vezes. A
+// pergunta é só a do caso inequívoco, dia e valor iguais: uma janela de dias pegaria
+// quem paga o mesmo valor toda semana.
+//
+// NÃO RECUSA NADA. Devolve a suspeita, e quem decide é a pessoa, na tela. Só o TIPO
+// pagamento conta: crédito por ajuste soma do mesmo lado na conta do cestante, e não é
+// o mesmo fato.
+//
+// CONTRATO: bool; null quando a consulta não roda.
+function pagamento_repetido($usr_id, $dt, $valor)
+{
+	if (!is_string($usr_id) && !is_int($usr_id)) return false;
+	if (!ctype_digit((string)$usr_id) || (int)$usr_id <= 0) return false;
+	if (!is_string($dt) || !preg_match('/^\d{4}-\d{2}-\d{2}/', $dt)) return false;
+	$valor = round((float)$valor, 2);
+	if ($valor <= 0) return false;
+
+	$dia = substr($dt, 0, 10);
+
+	// a perna do cestante num pagamento é +valor: ele passa a dever menos
+	$sql = "SELECT 1 FROM transacoes t ";
+	$sql.= "JOIN lancamentos l ON l.lan_tra = t.tra_id ";
+	$sql.= "JOIN contas c ON c.con_id = l.lan_con AND c.con_tipo = 'cestante' ";
+	$sql.= "WHERE c.con_usr = " . prep_para_bd((int)$usr_id) . " AND t.tra_tipo = 'pagamento' ";
+	$sql.= "AND t.tra_dt >= " . prep_para_bd($dia . " 00:00:00") . " ";
+	$sql.= "AND t.tra_dt <= " . prep_para_bd($dia . " 23:59:59") . " ";
+	$sql.= "AND ABS(l.lan_valor - " . prep_para_bd($valor) . ") < 0.005 ";
+	$sql.= "LIMIT 1";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	return (bool)mysqli_fetch_array($res, MYSQLI_NUM);
+}
+
+
+// Quanto tempo depois de registrar o pagamento ainda pode ser desfeito.
+if (!defined('MINUTOS_PARA_DESFAZER')) define('MINUTOS_PARA_DESFAZER', 5);
+
+
+// DESFAZ UM PAGAMENTO RECÉM-REGISTRADO, por quem o registrou, nos primeiros minutos.
+//
+// A regra do módulo é que dinheiro lançado não se reescreve: corrige-se com ajuste, que
+// aparece. Esta é a exceção, decidida pela coordenação junto com a tela de registro
+// rápido. Com um Enter registrando, a linha errada vira dano em um segundo, e o remédio
+// de sempre — um ajuste no cestante e outro no destino — deixaria quatro linhas onde
+// houve um engano de digitação. Nos primeiros minutos ninguém leu aquele saldo ainda;
+// depois deles, vale a regra de sempre.
+//
+// SÓ QUEM REGISTROU, pelo carimbo tra_usr_registro. Outra pessoa da equipe que apagasse o
+// lançamento estaria corrigindo o trabalho alheio sem deixar rastro.
+//
+// O RELÓGIO É O DO BANCO, que carimbou tra_dt_registro. Comparar com o time() do PHP
+// misturaria dois relógios, e minutos de diferença entre eles abririam ou fechariam a
+// janela errado.
+//
+// A CONTA DO CESTANTE FICA, mesmo que tenha nascido neste pagamento: conta vazia soma
+// zero, pelo mesmo motivo descrito em registra_pagamento().
+//
+// CONTRATO: true quando desfez; false quando não pôde — não é pagamento, não foi esta
+// pessoa, passou do prazo, já tinha sido desfeito, ou a gravação falhou (e aí nada muda).
+function desfaz_pagamento($tra_id)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return false;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return false;
+	$tra_id = (int)$tra_id;
+
+	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null;
+	if (!is_string($usr) && !is_int($usr)) return false;
+	if (!ctype_digit((string)$usr) || (int)$usr <= 0) return false;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	// A conferência e a remoção na MESMA transação: entre uma e outra, nada pode mudar
+	// o que foi conferido.
+	$sql = "SELECT t.tra_id FROM transacoes t ";
+	$sql.= "WHERE t.tra_id = " . prep_para_bd($tra_id) . " AND t.tra_tipo = 'pagamento' ";
+	$sql.= "AND t.tra_usr_registro = " . prep_para_bd((int)$usr) . " ";
+	$sql.= "AND t.tra_dt_registro >= NOW() - INTERVAL " . (int)MINUTOS_PARA_DESFAZER . " MINUTE";
+	$res = executa_sql($sql);
+	$ok  = ($res && mysqli_fetch_array($res, MYSQLI_NUM));
+
+	// EXATAMENTE DUAS PERNAS, o invariante do módulo: apagar uma transação de três
+	// deixaria a soma do razão fora de zero.
+	if ($ok)
+	{
+		$res = executa_sql("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . prep_para_bd($tra_id));
+		$rw  = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+		$ok  = ($rw && (int)$rw[0] === 2);
+	}
+
+	if ($ok)
+		$ok = executa_sql("DELETE FROM lancamentos WHERE lan_tra = " . prep_para_bd($tra_id)) === true
+		   && mysqli_affected_rows($conn_link) === 2;
+	if ($ok)
+		$ok = executa_sql("DELETE FROM transacoes WHERE tra_id = " . prep_para_bd($tra_id)) === true
+		   && mysqli_affected_rows($conn_link) === 1;
+
+	if ($nossa)
+	{
+		if ($ok) mysqli_commit($conn_link); else mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return (bool)$ok;
 }
 
 

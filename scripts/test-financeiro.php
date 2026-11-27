@@ -4385,6 +4385,172 @@ $usr_arq = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_
 verifica("cestante arquivado nao casa",
     casa_cestante_por_nome($nuc_ab0, 'saiu') === null);
 
+echo "\npagamento rapido: data digitada, saldo na data, repeticao, descricao e desfazer\n";
+// ---------------------------------------------------------------------------
+// A tela de pagamentos passou a registrar linha a linha, sem recarregar, com o valor ja
+// preenchido com o que a pessoa devia na data escolhida no topo. Cada peca nova mora no
+// modulo para ter alavanca aqui: a tela so junta.
+
+$sessao_usr_pr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null;
+$_SESSION['usr.id'] = $usr_t;   // quem digita; o cestante e outra pessoa
+
+// ---- data digitada ----
+verifica("data digitada vira data do banco, com ou sem zero a esquerda",
+    data_digitada('05/09/2026') === '2026-09-05' && data_digitada(' 5/9/2026 ') === '2026-09-05',
+    var_export(data_digitada(' 5/9/2026 '), true));
+verifica("data impossivel nao escorrega para o mes seguinte",
+    data_digitada('30/02/2026') === null && data_digitada('31/09/2026') === null);
+// ano de dois digitos parseava como ano 26 e gravava pagamento no ano 0026
+verifica("o que nao e data inteira nao vira data",
+    data_digitada('') === null && data_digitada('ontem') === null
+ && data_digitada('2026-09-05') === null && data_digitada('05/09/26') === null
+ && data_digitada(array('05/09/2026')) === null);
+
+// ---- saldo na data ----
+// Fora de ordem de proposito: a soma nao pode depender de o extrato vir ordenado.
+$ext_pr = array(
+    array('dt' => '2026-09-12 00:00:00', 'valor' => -40.00, 'saldo' => -40.00),
+    array('dt' => '2026-09-05 00:00:00', 'valor' => -87.50, 'saldo' => -87.50),
+    array('dt' => '2026-09-08 15:30:00', 'valor' =>  87.50, 'saldo' =>   0.00),
+);
+verifica("o saldo na data conta o dia inteiro, inclusive o que entrou a tarde",
+    saldo_na_data($ext_pr, '2026-09-08') === 0.0,
+    var_export(saldo_na_data($ext_pr, '2026-09-08'), true));
+verifica("o que vem depois da data nao entra",
+    saldo_na_data($ext_pr, '2026-09-07') === -87.5 && saldo_na_data($ext_pr, '2026-09-11') === 0.0);
+verifica("antes da primeira linha o saldo e zero, e depois da ultima e o saldo final",
+    saldo_na_data($ext_pr, '2026-09-01') === 0.0 && saldo_na_data($ext_pr, '2026-12-31') === -40.0);
+verifica("extrato vazio e saldo zero",
+    saldo_na_data(array(), '2026-09-08') === 0.0);
+// null e "a consulta nao rodou": virar zero diria que a pessoa esta em dia
+verifica("extrato que nao veio nao vira zero, nem data que nao e do banco",
+    saldo_na_data(null, '2026-09-08') === null && saldo_na_data($ext_pr, '08/09/2026') === null);
+
+// ---- ultimo pagamento ----
+// Com as chamadas fechadas, debito congelado tambem e linha gravada: o ultimo
+// LANCAMENTO responderia outra pergunta.
+$ext_ult = array(
+    array('dt' => '2026-09-05 00:00:00', 'valor' => -87.50, 'tipo' => '',               'situacao' => 'derivado'),
+    array('dt' => '2026-09-06 00:00:00', 'valor' =>  87.50, 'tipo' => 'pagamento',      'situacao' => 'gravado'),
+    array('dt' => '2026-09-12 00:00:00', 'valor' => -40.00, 'tipo' => 'debito_entrega', 'situacao' => 'gravado'),
+    array('dt' => '2026-09-13 00:00:00', 'valor' =>   5.00, 'tipo' => 'ajuste',         'situacao' => 'gravado'),
+);
+$ult_pr = ultimo_pagamento($ext_ult);
+verifica("o ultimo pagamento e o ultimo do tipo pagamento, e nao o ultimo lancamento",
+    is_array($ult_pr) && $ult_pr['dt'] === '2026-09-06 00:00:00', json_encode($ult_pr));
+verifica("sem pagamento nenhum, nada; e extrato que nao veio tambem nada",
+    ultimo_pagamento(array_slice($ext_ult, 2)) === null && ultimo_pagamento(null) === null);
+
+// ---- fixture: dois cestantes sem historia, e o caixa do nucleo de teste como destino ----
+$usr_pr  = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Cestante do pagamento rapido','rapido','rapido@teste.local','x','0'," . (int)$nuc_ab . ")");
+$usr_pr2 = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Outro cestante rapido','rapido2','rapido2@teste.local','x','0'," . (int)$nuc_ab . ")");
+$destinos_pr = contas_de_destino();
+verifica("o caixa do nucleo de teste e destino valido (pre-condicao do bloco)",
+    is_array($destinos_pr) && isset($destinos_pr[$con_ab]));
+
+// ---- repeticao ----
+$tra_pr1 = registra_pagamento($usr_pr, '2026-09-05', 87.50, $con_ab, '', '');
+verifica("mesmo cestante, mesmo dia e mesmo valor parece repeticao",
+    $tra_pr1 !== null && pagamento_repetido($usr_pr, '2026-09-05', 87.50) === true);
+verifica("valor diferente nao parece",
+    pagamento_repetido($usr_pr, '2026-09-05', 80.00) === false);
+verifica("dia diferente nao parece",
+    pagamento_repetido($usr_pr, '2026-09-06', 87.50) === false);
+verifica("outro cestante nao parece, nem quem nunca teve conta",
+    pagamento_repetido($usr_pr2, '2026-09-05', 87.50) === false);
+// credito por ajuste soma do mesmo lado que pagamento: so o TIPO separa os dois
+lanca_ajuste(conta_do_cestante($usr_pr2, true), '2026-09-05', 87.50, 'credito de teste');
+verifica("ajuste com o mesmo valor no mesmo dia nao conta como pagamento repetido",
+    pagamento_repetido($usr_pr2, '2026-09-05', 87.50) === false);
+verifica("id ou data que nao servem nao viram suspeita",
+    pagamento_repetido('abc', '2026-09-05', 87.50) === false
+ && pagamento_repetido(array($usr_pr), '2026-09-05', 87.50) === false
+ && pagamento_repetido($usr_pr, '05/09/2026', 87.50) === false);
+
+// ---- descricao ----
+$tra_pr_d = registra_pagamento($usr_pr, '2026-09-19', 10.00, $con_ab, '', '', '  entrega de 19/09 ');
+verifica("a descricao digitada vira o historico, sem os espacos das pontas",
+    valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_pr_d) === 'entrega de 19/09',
+    var_export(valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_pr_d), true));
+$tra_pr_b = registra_pagamento($usr_pr, '2026-09-19', 11.00, $con_ab, '', '', '   ');
+$tra_pr_s = registra_pagamento($usr_pr, '2026-09-19', 12.00, $con_ab, '', '');
+$tra_pr_a = registra_pagamento($usr_pr, '2026-09-19', 13.00, $con_ab, '', '', array('x'));
+verifica("descricao em branco, ausente ou que nao e texto continua 'pagamento'",
+    valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_pr_b) === 'pagamento'
+ && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_pr_s) === 'pagamento'
+ && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_pr_a) === 'pagamento');
+$tra_pr_l = registra_pagamento($usr_pr, '2026-09-19', 14.00, $con_ab, '', '', str_repeat('ção ', 80));
+$hist_l   = (string)valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$tra_pr_l);
+verifica("descricao longa cabe na coluna sem partir acento ao meio",
+    $tra_pr_l !== null && mb_strlen($hist_l, 'UTF-8') <= 200 && mb_check_encoding($hist_l, 'UTF-8')
+ && mb_substr($hist_l, 0, 4, 'UTF-8') === 'ção ',
+    mb_strlen($hist_l, 'UTF-8') . " caracteres");
+
+// ---- linhas_de_pagamento le a descricao ----
+$form_pr = array('pg_usr' => array($usr_pr), 'pg_dt' => array('05/09/2026'),
+                 'pg_valor' => array('87,50'), 'pg_destino' => array((string)$con_ab));
+$sem_desc = linhas_de_pagamento($form_pr);
+$form_pr['pg_descricao'] = array('  entrega 05/09 ');
+$com_desc = linhas_de_pagamento($form_pr);
+$form_pr['pg_descricao'] = array(array('x'));
+$desc_arr = linhas_de_pagamento($form_pr);
+$form_pr['pg_descricao'] = 'texto solto';
+$desc_str = linhas_de_pagamento($form_pr);
+verifica("a descricao do formulario chega limpa na linha, e vazia quando nao vem",
+    isset($com_desc['linhas'][0]['descricao'], $sem_desc['linhas'][0]['descricao'])
+ && $com_desc['linhas'][0]['descricao'] === 'entrega 05/09' && $sem_desc['linhas'][0]['descricao'] === '',
+    json_encode(array($com_desc, $sem_desc)));
+verifica("descricao que chega como array, ou como texto solto, nao derruba a linha",
+    count($desc_arr['linhas']) === 1 && $desc_arr['linhas'][0]['descricao'] === '' && $desc_arr['ignoradas'] === 0
+ && count($desc_str['linhas']) === 1 && $desc_str['linhas'][0]['descricao'] === '',
+    json_encode(array($desc_arr, $desc_str)));
+
+// ---- desfazer ----
+$con_pr         = conta_do_cestante($usr_pr);
+$saldo_pr_antes = saldo_da_conta($con_pr);
+$caixa_pr_antes = saldo_da_conta($con_ab);
+$tra_pr_x = registra_pagamento($usr_pr, '2026-09-26', 40.00, $con_ab, '', '');
+
+$_SESSION['usr.id'] = $usr_pr2;
+verifica("so quem registrou desfaz",
+    $tra_pr_x !== null && desfaz_pagamento($tra_pr_x) === false
+ && (int)valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . (int)$tra_pr_x) === 2);
+unset($_SESSION['usr.id']);
+verifica("sem sessao ninguem desfaz", desfaz_pagamento($tra_pr_x) === false);
+$_SESSION['usr.id'] = $usr_t;
+
+verifica("quem registrou desfaz nos primeiros minutos, e o pagamento some inteiro",
+    desfaz_pagamento($tra_pr_x) === true
+ && (int)valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = " . (int)$tra_pr_x) === 0
+ && (int)valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . (int)$tra_pr_x) === 0);
+verifica("e os dois saldos voltam ao que eram",
+    round(saldo_da_conta($con_pr) - $saldo_pr_antes, 2) == 0.00
+ && round(saldo_da_conta($con_ab) - $caixa_pr_antes, 2) == 0.00,
+    "cestante " . (saldo_da_conta($con_pr) - $saldo_pr_antes) . " · caixa " . (saldo_da_conta($con_ab) - $caixa_pr_antes));
+verifica("desfazer de novo o mesmo pagamento nao faz nada", desfaz_pagamento($tra_pr_x) === false);
+
+// O relogio e o do banco, que carimba tra_dt_registro: o do PHP pode estar adiantado.
+$tra_pr_4 = registra_pagamento($usr_pr, '2026-09-26', 41.00, $con_ab, '', '');
+executa_sql("UPDATE transacoes SET tra_dt_registro = NOW() - INTERVAL 4 MINUTE WHERE tra_id = " . (int)$tra_pr_4);
+$tra_pr_6 = registra_pagamento($usr_pr, '2026-09-26', 42.00, $con_ab, '', '');
+executa_sql("UPDATE transacoes SET tra_dt_registro = NOW() - INTERVAL 6 MINUTE WHERE tra_id = " . (int)$tra_pr_6);
+verifica("com quatro minutos ainda desfaz; com seis, nao, e o pagamento fica",
+    desfaz_pagamento($tra_pr_4) === true && desfaz_pagamento($tra_pr_6) === false
+ && (int)valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . (int)$tra_pr_6) === 2);
+
+$tra_pr_aj = lanca_ajuste($con_pr, '2026-09-26', 5.00, 'ajuste nao se desfaz por aqui');
+verifica("so pagamento se desfaz: ajuste recem-lancado continua",
+    $tra_pr_aj !== null && desfaz_pagamento($tra_pr_aj) === false
+ && (int)valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . (int)$tra_pr_aj) === 2);
+verifica("id que nao e id nao desfaz nada",
+    desfaz_pagamento('abc') === false && desfaz_pagamento(array($tra_pr1)) === false
+ && desfaz_pagamento(0) === false && desfaz_pagamento(-1) === false && desfaz_pagamento(99999999) === false);
+
+if ($sessao_usr_pr === null) unset($_SESSION['usr.id']);
+else                         $_SESSION['usr.id'] = $sessao_usr_pr;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
