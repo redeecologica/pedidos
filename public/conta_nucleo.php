@@ -362,7 +362,8 @@
     if (el) el.style.display = sim ? '' : 'none';
   }
 
-  var rotulo = document.getElementById('rotulo_favorecido');
+  var rotulo     = document.getElementById('rotulo_favorecido');
+  var favorecido = document.getElementById('mv_favorecido');
 
   function ajusta() {
     var v = tipo.value;
@@ -374,6 +375,13 @@
     mostra('bloco_produtor',    v === 'pagamento_produtor');
 
     if (rotulo) rotulo.innerHTML = (v === 'receita') ? 'De quem veio' : 'Quem recebeu';
+
+    // O EXEMPLO DO CAMPO ACOMPANHA O RÓTULO. "Motorista, loja" é de quem recebe numa
+    // despesa; numa receita o campo pergunta de onde o dinheiro veio, e um exemplo de
+    // despesa ali faz a pessoa duvidar de que escolheu o tipo certo.
+    if (favorecido) favorecido.placeholder = (v === 'receita')
+      ? 'nome de quem doou, do banco do rendimento…'
+      : 'nome do motorista, da loja…';
   }
 
   tipo.onchange = ajusta;
