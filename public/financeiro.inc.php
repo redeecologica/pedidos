@@ -4456,3 +4456,128 @@ function posicao_dos_produtores($de, $ate)
 }
 
 
+
+
+// O EXTRATO DE UM PRODUTOR: cada entrega (o que a Rede passou a lhe dever) e cada
+// pagamento (quem pagou), em ordem de data, com o saldo corrido.
+//
+// A Pagar Produtores mostra só os totais, e para conferir um pagamento que não bate — um
+// valor a mais, uma entrega paga junto com outra — é preciso ver as linhas. As DUAS
+// metades seguem as regras de posicao_dos_produtores(), e o teste confere que os totais
+// fecham com ela:
+//   entrega    chaprod_recebido_confirmado × prod_valor_compra, por chamada, só produto
+//              disponível e só a versão do produto válida na data da entrega. É DERIVADO,
+//              como na tela de totais: corrigir a confirmação do recebimento muda a linha.
+//   pagamento  o que caiu na conta do produtor, venha de onde vier — conta da Rede, caixa
+//              de núcleo ou cestante que pagou direto. Quem pagou é a outra perna.
+//
+// O SINAL É O DE QUEM DEVE: entrega soma (a Rede passa a dever mais), pagamento subtrai, e
+// o saldo é quanto a Rede ainda deve. Negativo é adiantado.
+//
+// $de é o início, 'Y-m-d'; sem ele, a data de corte. O que o produtor tinha a receber antes
+// dela não foi carregado, e por isso pagamento de entrega anterior aparece como adiantado.
+//
+// CONTRATO: array('produtor', 'nome_completo', 'linhas', 'a_receber', 'pago', 'saldo'), ou
+// null quando o id não é de produtor que exista, a data não serve, ou uma consulta não roda.
+function extrato_do_produtor($forn_id, $de = null)
+{
+	if (!is_string($forn_id) && !is_int($forn_id)) return null;
+	if (!ctype_digit((string)$forn_id) || (int)$forn_id <= 0) return null;
+	$forn_id = (int)$forn_id;
+
+	if ($de === null) $de = substr(DATA_CORTE_FINANCEIRO, 0, 10);
+	if (!is_string($de) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $de)) return null;
+	$desde = $de . " 00:00:00";
+
+	$res = executa_sql("SELECT forn_nome_curto, forn_nome_completo FROM fornecedores WHERE forn_id = "
+	     . prep_para_bd($forn_id));
+	if (!$res) return null;
+	$f = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$f) return null;
+
+	$linhas = array();
+
+	// ---- entregas: o que a Rede passou a dever, por chamada ----
+	$sql = "SELECT c.cha_id, c.cha_dt_entrega dt, pt.prodt_nome tipo, ";
+	$sql.= "SUM(cp.chaprod_recebido_confirmado * p.prod_valor_compra) v ";
+	$sql.= "FROM chamadaprodutos cp ";
+	$sql.= "JOIN chamadas c   ON c.cha_id = cp.chaprod_cha ";
+	$sql.= "JOIN produtos p   ON p.prod_id = cp.chaprod_prod ";
+	$sql.= "  AND p.prod_ini_validade <= c.cha_dt_entrega AND p.prod_fim_validade >= c.cha_dt_entrega ";
+	$sql.= "LEFT JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt ";
+	$sql.= "WHERE p.prod_forn = " . prep_para_bd($forn_id) . " AND cp.chaprod_disponibilidade <> '0' ";
+	$sql.= "AND c.cha_dt_entrega >= " . prep_para_bd($desde) . " ";
+	$sql.= "GROUP BY c.cha_id, c.cha_dt_entrega, pt.prodt_nome";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$v = ($r['v'] === null) ? 0.0 : round((float)$r['v'], 2);
+		if ($v < 0.005) continue;   // chamada em que nada dele foi confirmado não é entrega
+
+		$tipo = trim((string)$r['tipo']);
+		$linhas[] = array(
+			'dt' => (string)$r['dt'], 'ordem' => 0, 'tra_id' => 0,
+			'tipo' => 'entrega', 'cha' => (int)$r['cha_id'],
+			'descricao' => ($tipo === '') ? 'entrega' : 'entrega de ' . $tipo,
+			'quem' => '', 'comprovante' => '', 'valor' => $v,
+		);
+	}
+
+	// ---- pagamentos: o que caiu na conta dele, e quem pagou ----
+	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_historico, t.tra_comprovante, l.lan_valor, ";
+	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, ";
+	$sql.= "n.nuc_nome_curto, f2.forn_nome_curto, u.usr_nome_curto ";
+	$sql.= "FROM contas c ";
+	$sql.= "JOIN lancamentos l  ON l.lan_con = c.con_id ";
+	$sql.= "JOIN transacoes t   ON t.tra_id = l.lan_tra ";
+	$sql.= "LEFT JOIN lancamentos l2 ON l2.lan_tra = t.tra_id AND l2.lan_con <> l.lan_con ";
+	$sql.= "LEFT JOIN contas co ON co.con_id = l2.lan_con ";
+	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = co.con_nuc ";
+	$sql.= "LEFT JOIN fornecedores f2 ON f2.forn_id = co.con_forn ";
+	$sql.= "LEFT JOIN usuarios u ON u.usr_id = co.con_usr ";
+	$sql.= "WHERE c.con_tipo = 'produtor' AND c.con_forn = " . prep_para_bd($forn_id) . " ";
+	$sql.= "AND t.tra_dt >= " . prep_para_bd($desde) . " ";
+	$sql.= "ORDER BY t.tra_dt, t.tra_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$linhas[] = array(
+			'dt' => (string)$r['tra_dt'], 'ordem' => 1, 'tra_id' => (int)$r['tra_id'],
+			'tipo' => (string)$r['tra_tipo'], 'cha' => null,
+			'descricao' => trim((string)$r['tra_historico']),
+			'quem' => rotulo_de_contraparte($r),
+			'comprovante' => trim((string)$r['tra_comprovante']),
+			'valor' => round((float)$r['lan_valor'], 2),
+		);
+
+	// Pela data; no mesmo dia, a entrega antes do pagamento, e os pagamentos na ordem em
+	// que foram gravados.
+	usort($linhas, function ($a, $b) {
+		$da = substr($a['dt'], 0, 10); $db = substr($b['dt'], 0, 10);
+		if ($da !== $db) return strcmp($da, $db);
+		if ($a['ordem'] !== $b['ordem']) return $a['ordem'] - $b['ordem'];
+		return $a['tra_id'] - $b['tra_id'];
+	});
+
+	$saldo = 0.0; $a_receber = 0.0; $pago = 0.0;
+	foreach ($linhas as $i => $l)
+	{
+		$saldo = round($saldo + $l['valor'], 2);
+		if ($l['valor'] > 0) $a_receber = round($a_receber + $l['valor'], 2);
+		else                 $pago      = round($pago - $l['valor'], 2);
+		$linhas[$i]['saldo'] = $saldo;
+		unset($linhas[$i]['ordem']);
+	}
+
+	return array(
+		'produtor'      => trim((string)$f['forn_nome_curto']),
+		'nome_completo' => trim((string)$f['forn_nome_completo']),
+		'linhas'        => $linhas,
+		'a_receber'     => $a_receber,
+		'pago'          => $pago,
+		'saldo'         => $saldo,
+	);
+}

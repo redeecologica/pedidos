@@ -210,7 +210,11 @@
     ?>
     <tr class="linha-produtor<?php echo($em_pagamento ? ' info' : ($f['arquivado'] ? ' text-muted' : '')); ?>" data-forn="<?php echo(h($f['forn_id'])); ?>">
       <td>
-        <?php echo(h($f['nome'])); ?>
+        <?php
+          // O nome abre o extrato do produtor: cada entrega e cada pagamento, com o saldo.
+          // Esta tela mostra só os totais, e é nas linhas que se acha o pagamento que não bate.
+        ?>
+        <a href="conta_produtor.php?forn_id=<?php echo(h($f['forn_id'])); ?>" title="ver entregas e pagamentos deste produtor"><?php echo(h($f['nome'])); ?></a>
         <?php if ($f['arquivado']) { ?>&nbsp;<span class="label label-default">arquivado</span><?php } ?>
         <?php if (!empty($f['so_pendencia'])) { ?>
         <br><small class="text-muted">sem movimento no mês &mdash; está aqui pelo acumulado</small>

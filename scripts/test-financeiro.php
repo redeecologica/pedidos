@@ -4691,6 +4691,86 @@ verifica("o extrato so abre conta de caixa da Rede",
 if ($sessao_usr_cr === null) unset($_SESSION['usr.id']);
 else                         $_SESSION['usr.id'] = $sessao_usr_cr;
 
+echo "\nextrato do produtor: entregas e pagamentos, com saldo corrido\n";
+// ---------------------------------------------------------------------------
+// A Pagar Produtores so mostra totais. O extrato abre um produtor: cada entrega (o que a
+// Rede passou a dever) e cada pagamento (quem pagou), em ordem de data, com o saldo. Tem
+// de fechar com posicao_dos_produtores(), que e o numero da tela de totais.
+
+$sessao_usr_ex = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null;
+$_SESSION['usr.id'] = $usr_t;
+
+$forn_ex = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1, 'prodextrato', 'Produtor do extrato', 0)");
+$con_ex  = cria_conta('produtor', array('con_forn' => $forn_ex));
+$p_ex1   = (int)valor_escalar("SELECT MAX(prod_id) FROM produtos") + 1;
+$p_ex2   = $p_ex1 + 1;
+foreach (array(array($p_ex1, 'Mel do extrato', 20.00), array($p_ex2, 'Cera do extrato', 5.50)) as $px)
+    insere("INSERT INTO produtos (prod_id, prod_prodt, prod_forn, prod_nome, prod_unidade, prod_valor_compra,
+              prod_valor_venda, prod_valor_venda_margem, prod_ini_validade, prod_fim_validade, prod_multiplo_venda)
+            VALUES (" . (int)$px[0] . ", 1, " . (int)$forn_ex . ", '" . $px[1] . "', 'un', " . $px[2] . ", "
+            . ($px[2] + 2) . ", " . ($px[2] + 4) . ", '2026-01-01 00:00:00', '2026-12-31 23:59:59', 1)");
+
+$cha_ex1 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (1, '2026-09-05 10:00:00', '2026-08-25 00:00:00', '2026-09-01 00:00:00', 0.10, '2026-09-09 23:59:00')");
+$cha_ex2 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (1, '2026-09-12 10:00:00', '2026-09-01 00:00:00', '2026-09-08 00:00:00', 0.10, '2026-09-16 23:59:00')");
+$cha_ex0 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (1, '2026-08-08 10:00:00', '2026-07-28 00:00:00', '2026-08-04 00:00:00', 0.10, '2026-08-12 23:59:00')");
+// 05/09: 3 x 20,00 + 2 x 5,50 = 71,00. 12/09: 1,5 x 20,00 = 30,00, mais um produto indisponivel
+// com quantidade, que nao conta. 08/08: fica antes do inicio pedido ao extrato.
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade, chaprod_recebido_confirmado) VALUES ($cha_ex1, $p_ex1, 2, 3)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade, chaprod_recebido_confirmado) VALUES ($cha_ex1, $p_ex2, 2, 2)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade, chaprod_recebido_confirmado) VALUES ($cha_ex2, $p_ex1, 2, 1.5)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade, chaprod_recebido_confirmado) VALUES ($cha_ex2, $p_ex2, 0, 4)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade, chaprod_recebido_confirmado) VALUES ($cha_ex0, $p_ex1, 2, 7)");
+
+$pg_ex1 = lanca_pagamento_a_produtor_da_rede('2026-09-10', $con_ex, 71.00, $cr_a, 'entrega de 05/09');
+$pg_ex2 = lanca_movimento_nucleo($nuc_ab, 'pagamento_produtor', '2026-09-20', 10.00, $con_ex);
+verifica("pre-condicao: os dois pagamentos ao produtor de teste foram gravados",
+    $pg_ex1 !== null && $pg_ex2 !== null, var_export(array($pg_ex1, $pg_ex2), true));
+
+$ext_ex = extrato_do_produtor($forn_ex, '2026-09-01');
+verifica("o extrato traz entregas e pagamentos em ordem de data, com o saldo corrido",
+    is_array($ext_ex) && count($ext_ex['linhas']) === 4
+ && $ext_ex['linhas'][0]['tipo'] === 'entrega' && $ext_ex['linhas'][0]['valor'] == 71.00 && $ext_ex['linhas'][0]['saldo'] == 71.00
+ && $ext_ex['linhas'][1]['tipo'] === 'pagamento_produtor' && $ext_ex['linhas'][1]['valor'] == -71.00 && $ext_ex['linhas'][1]['saldo'] == 0.00
+ && $ext_ex['linhas'][2]['tipo'] === 'entrega' && $ext_ex['linhas'][2]['valor'] == 30.00
+ && $ext_ex['linhas'][3]['valor'] == -10.00 && $ext_ex['linhas'][3]['saldo'] == 20.00,
+    json_encode($ext_ex));
+verifica("os totais sao o que ele entregou, o que recebeu e o que falta",
+    is_array($ext_ex) && $ext_ex['a_receber'] == 101.00 && $ext_ex['pago'] == 81.00 && $ext_ex['saldo'] == 20.00);
+verifica("a entrega diz de que chamada veio, e o pagamento diz quem pagou",
+    is_array($ext_ex) && (int)$ext_ex['linhas'][0]['cha'] === (int)$cha_ex1
+ && $ext_ex['linhas'][1]['quem'] === 'Conta Rede A teste'
+ && $ext_ex['linhas'][3]['quem'] === 'Núcleo nucabertura',
+    is_array($ext_ex) ? json_encode(array($ext_ex['linhas'][1]['quem'], $ext_ex['linhas'][3]['quem'])) : 'null');
+
+// O mesmo numero da tela de totais, pelo mesmo caminho: se um dia uma das duas mudar de
+// regra (o que conta como entregue, o que conta como pago), esta asserção acusa.
+$pos_ex = null;
+foreach ((array)posicao_dos_produtores('2026-09-01 00:00:00', '2200-01-01 00:00:00') as $x)
+    if ((int)$x['forn_id'] === (int)$forn_ex) $pos_ex = $x;
+verifica("o extrato fecha com a posicao do produtor em A Pagar Produtores",
+    $pos_ex !== null && is_array($ext_ex)
+ && round($pos_ex['a_receber'], 2) == $ext_ex['a_receber'] && round($pos_ex['pago'], 2) == $ext_ex['pago'],
+    json_encode($pos_ex));
+
+$ext_ex_tudo = extrato_do_produtor($forn_ex, '2026-08-01');
+verifica("o inicio pedido decide o que entra: com agosto, a entrega de 08/08 aparece",
+    is_array($ext_ex_tudo) && count($ext_ex_tudo['linhas']) === 5 && $ext_ex_tudo['a_receber'] == 241.00);
+verifica("produtor que nao existe, ou id que nao e id, nao tem extrato",
+    extrato_do_produtor(99999999, '2026-09-01') === null && extrato_do_produtor('abc', '2026-09-01') === null
+ && extrato_do_produtor(array($forn_ex), '2026-09-01') === null && extrato_do_produtor($forn_ex, '01/09/2026') === null);
+$forn_vazio = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1, 'prodvazio', 'Produtor sem nada', 0)");
+$ext_vazio = extrato_do_produtor($forn_vazio, '2026-09-01');
+verifica("produtor sem entrega nem pagamento tem extrato vazio, com zeros",
+    is_array($ext_vazio) && count($ext_vazio['linhas']) === 0 && $ext_vazio['saldo'] == 0.0);
+
+if ($sessao_usr_ex === null) unset($_SESSION['usr.id']);
+else                         $_SESSION['usr.id'] = $sessao_usr_ex;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
