@@ -466,9 +466,12 @@
       // largura do conteúdo, e o .row de dentro alinha as colunas com as das pessoas.
     ?>
     <div class="pg-cabecalho hidden-xs"><div class="row">
-      <div class="col-sm-3">Cestante</div>
+      <div class="col-sm-2">Cestante</div>
       <div class="col-sm-2 text-right">Saldo em <?php echo(h($dt_ref_curta)); ?></div>
-      <div class="col-sm-2 text-right">Pagou</div>
+      <div class="col-sm-3"><div class="row">
+        <div class="col-xs-6 text-right">Pagou</div>
+        <div class="col-xs-6">Quando</div>
+      </div></div>
       <div class="col-sm-3">Para</div>
       <div class="col-sm-2"></div>
     </div></div>
@@ -511,7 +514,7 @@
       <input type="hidden" name="pg_usr[]" value="<?php echo(h($u)); ?>" />
 
       <div class="row">
-        <div class="col-sm-3 col-xs-7 pg-nome">
+        <div class="col-sm-2 col-xs-7 pg-nome">
           <a href="conta_cestante.php?usr_id=<?php echo(h($u)); ?>"><?php echo(h($nome)); ?></a>
           <?php if ($ult_pg !== null) { ?>
           <br><small class="text-muted">pagou R$ <?php echo(h(formata_moeda($ult_pg['valor']))); ?> em <?php echo(h(date('d/m', strtotime($ult_pg['dt'])))); ?></small>
@@ -529,36 +532,44 @@
           // esta quebra o campo de valor flutuaria para o lado dele em vez de descer.
         ?>
         <div class="clearfix visible-xs-block"></div>
-        <div class="col-sm-2 col-xs-4">
-          <input type="text" name="pg_valor[]" class="form-control input-sm pg-valor" inputmode="decimal"
-                 value="<?php echo(h($sugerido)); ?>" placeholder="0,00"
-                 aria-label="valor pago por <?php echo(h($nome)); ?>" />
-        </div>
-        <div class="col-sm-3 col-xs-8">
+        <?php
+          // VALOR E QUANDO dividem uma coluna, lado a lado: o destino precisa da largura
+          // inteira, porque o que distingue as contas e os produtores vem no fim do nome.
+          // Quando começa com a data do topo (hoje, se ninguém mudou) e se troca aqui
+          // mesmo, sem abrir nada.
+        ?>
+        <div class="col-sm-3 col-xs-12"><div class="row">
+          <div class="col-xs-6">
+            <input type="text" name="pg_valor[]" class="form-control input-sm pg-valor" inputmode="decimal"
+                   value="<?php echo(h($sugerido)); ?>" placeholder="0,00"
+                   aria-label="valor pago por <?php echo(h($nome)); ?>" />
+          </div>
+          <div class="col-xs-6">
+            <input type="text" name="pg_dt[]" class="form-control input-sm data pg-quando"
+                   value="<?php echo(h($dt_ref_br)); ?>"
+                   aria-label="quando <?php echo(h($nome)); ?> pagou" />
+          </div>
+        </div></div>
+        <div class="col-sm-3 col-xs-7">
           <select name="pg_destino[]" class="form-control input-sm pg-destino"
                   aria-label="para onde foi o dinheiro de <?php echo(h($nome)); ?>"><?php echo($opcoes_destino); ?></select>
         </div>
-        <div class="col-sm-2 col-xs-12 text-right pg-acoes">
+        <div class="col-sm-2 col-xs-5 text-right pg-acoes">
           <button type="submit" class="btn btn-success btn-sm pg-registrar">Registrar</button>
           <button type="button" class="btn btn-default btn-sm pg-mais" aria-expanded="false"
-                  aria-controls="det-<?php echo(h($u)); ?>" title="data, comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-plus" aria-hidden="true"></i><span class="sr-only">mais detalhes</span></button>
+                  aria-controls="det-<?php echo(h($u)); ?>" title="comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-chevron-down" aria-hidden="true"></i><span class="sr-only">comprovante e descrição</span></button>
         </div>
       </div>
 
       <?php
-        // Os detalhes ficam fechados, mas são enviados mesmo assim: a data do pagamento
-        // é a do topo até alguém trocá-la aqui.
+        // Comprovante e descrição ficam fechados até a seta, mas vão no envio mesmo assim.
       ?>
       <div class="row pg-detalhes" id="det-<?php echo(h($u)); ?>" hidden>
-        <div class="col-sm-3">
-          <label for="pg-dt-<?php echo(h($u)); ?>" class="small">Data do pagamento</label>
-          <input type="text" id="pg-dt-<?php echo(h($u)); ?>" name="pg_dt[]" class="form-control input-sm data" value="<?php echo(h($dt_ref_br)); ?>" />
-        </div>
-        <div class="col-sm-5">
+        <div class="col-sm-6">
           <label for="pg-comp-<?php echo(h($u)); ?>" class="small">Comprovante</label>
           <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
         </div>
-        <div class="col-sm-4">
+        <div class="col-sm-6">
           <label for="pg-desc-<?php echo(h($u)); ?>" class="small">Descrição no extrato</label>
           <input type="text" id="pg-desc-<?php echo(h($u)); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento" />
         </div>
@@ -637,17 +648,18 @@
     $(document).on("change", ".pg-destino", function () { $(this).data("mexido", true); });
 
     // O valor inteiro fica selecionado ao entrar no campo: digitar substitui o sugerido.
-    $(document).on("focus", ".pg-valor", function () {
+    // Vale para a data também.
+    $(document).on("focus", ".pg-valor, .pg-quando", function () {
       var campo = this;
       setTimeout(function () { campo.select(); }, 0);
     });
 
-    // "+": data, comprovante e descrição, só para quem precisa.
+    // A seta: comprovante e descrição, só para quem precisa. Para baixo abre, para cima fecha.
     $(document).on("click", ".pg-mais", function () {
       var f = $(this).closest(".pg-linha"), det = f.find(".pg-detalhes"), abrir = det.prop("hidden");
       det.prop("hidden", !abrir);
       $(this).attr("aria-expanded", abrir ? "true" : "false")
-             .find(".glyphicon").toggleClass("glyphicon-plus", !abrir).toggleClass("glyphicon-minus", abrir);
+             .find(".glyphicon").toggleClass("glyphicon-chevron-down", !abrir).toggleClass("glyphicon-chevron-up", abrir);
       if (abrir) det.find("input").first().focus();
     });
 
@@ -845,7 +857,7 @@
           trava(f, false);
           f.children(".row").first().prop("hidden", false);
           f.find(".pg-mais").attr("aria-expanded", "false")
-           .find(".glyphicon").addClass("glyphicon-plus").removeClass("glyphicon-minus");
+           .find(".glyphicon").addClass("glyphicon-chevron-down").removeClass("glyphicon-chevron-up");
           retorno(f, "Pagamento desfeito: nada ficou registrado nesta linha.", "text-muted");
           guardaSaldo(f, r);
           conta(-1, -parseFloat(b.attr("data-valor")));
