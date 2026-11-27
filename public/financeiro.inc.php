@@ -684,6 +684,18 @@ function rotulo_de_contraparte($row)
 }
 
 
+// O TEXTO DE UMA ENTREGA no extrato do cestante: o tipo da chamada e a data, como o
+// núcleo fala dela — "entrega Frescos de 05/09". Num lugar só porque o débito derivado e
+// o congelado têm de dizer a mesma coisa. Tipo em branco não deixa espaço solto.
+function rotulo_da_entrega($tipo, $dt)
+{
+	$tipo = trim((string)$tipo);
+	$t    = ($dt === null || $dt === '') ? false : strtotime((string)$dt);
+
+	return 'entrega' . ($tipo === '' ? '' : ' ' . $tipo) . ($t ? ' de ' . date('d/m', $t) : '');
+}
+
+
 // Extrato do cestante: uma lista só, com o débito que ainda é DERIVADO da entrega
 // e o lançamento que já está GRAVADO no razão, em ordem de data e com o saldo
 // somado linha a linha.
@@ -740,7 +752,8 @@ function extrato_do_cestante($usr_id)
 	// corrige a descrição tem de poder conferir se o destino está certo antes de
 	// decidir se o caso é de ajuste.
 	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_cha, t.tra_historico, t.tra_comprovante, t.tra_dt_alteracao, l.lan_valor, ";
-	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, n.nuc_nome_curto, f.forn_nome_curto ";
+	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, n.nuc_nome_curto, f.forn_nome_curto, ";
+	$sql.= "ch.cha_dt_entrega cha_dt, ptc.prodt_nome cha_tipo ";
 	$sql.= "FROM contas c ";
 	$sql.= "JOIN lancamentos l ON l.lan_con = c.con_id ";
 	$sql.= "JOIN transacoes t ON t.tra_id = l.lan_tra ";
@@ -748,6 +761,8 @@ function extrato_do_cestante($usr_id)
 	$sql.= "LEFT JOIN contas co       ON co.con_id  = l2.lan_con ";
 	$sql.= "LEFT JOIN nucleos n       ON n.nuc_id   = co.con_nuc ";
 	$sql.= "LEFT JOIN fornecedores f  ON f.forn_id  = co.con_forn ";
+	$sql.= "LEFT JOIN chamadas ch     ON ch.cha_id  = t.tra_cha ";
+	$sql.= "LEFT JOIN produtotipos ptc ON ptc.prodt_id = ch.cha_prodt ";
 	$sql.= "WHERE c.con_usr = " . prep_para_bd($usr_id) . " ";
 	$sql.= "ORDER BY t.tra_dt, t.tra_id";
 
@@ -769,7 +784,14 @@ function extrato_do_cestante($usr_id)
 			// tra_historico é NULLABLE, e o lado derivado sempre monta uma string: sem o
 			// cast, o mesmo campo sairia com dois tipos diferentes na mesma lista e quem
 			// descobriria seria a tela.
-			'historico' => (string)$row['tra_historico'],
+			//
+			// O DÉBITO CONGELADO diz o mesmo que o derivado dizia, montado pela chamada: no
+			// banco ele guarda só "entrega". Congelar não pode mudar o nome da linha, e
+			// descrição que alguém corrigiu pelo lápis fica como foi escrita.
+			'historico' => ($row['tra_tipo'] === 'debito_entrega' && $row['tra_cha'] !== null
+			                && trim((string)$row['tra_historico']) === 'entrega')
+			               ? rotulo_da_entrega($row['cha_tipo'], $row['cha_dt'])
+			               : (string)$row['tra_historico'],
 			'valor'     => (float)$row['lan_valor'],
 			'situacao'  => 'gravado',
 			// linha já lançada não tem nada pendente de fechamento
@@ -812,7 +834,7 @@ function extrato_do_cestante($usr_id)
 
 		$linhas[] = array(
 			'dt'        => $d['cha_dt_entrega'],
-			'historico' => ($nome === '') ? 'entrega' : 'entrega ' . $nome,
+			'historico' => rotulo_da_entrega($nome, $d['cha_dt_entrega']),
 			'valor'     => -$d['valor'],
 			'situacao'  => 'derivado',
 			'tra_id'    => null,

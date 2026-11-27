@@ -742,10 +742,11 @@ verifica("entrega entra negativa e pagamento entra positivo",
     "derivadas = " . json_encode(array_map(function($l){ return $l['valor']; }, $derivadas))
         . " · gravadas = " . json_encode(array_map(function($l){ return $l['valor']; }, $gravadas)));
 
-// O histórico da linha derivada nomeia o tipo de produto da chamada. O caso do
-// nome em branco está no fim deste bloco.
-verifica("a linha derivada e rotulada com o tipo de produto da chamada",
-    count($derivadas) === 2 && $derivadas[0]['historico'] === 'entrega ' . $prodt_nome_1,
+// O histórico da linha derivada nomeia o tipo de produto e a data da entrega:
+// "entrega Frescos de 05/09". O caso do nome em branco está no fim deste bloco.
+verifica("a linha derivada diz o tipo de produto e a data da entrega",
+    count($derivadas) === 2
+ && $derivadas[0]['historico'] === 'entrega ' . $prodt_nome_1 . ' de ' . date('d/m', strtotime($derivadas[0]['dt'])),
     count($derivadas) ? var_export($derivadas[0]['historico'], true) : 'sem linha derivada');
 
 // O saldo é acumulado NA ORDEM EM QUE AS LINHAS SAEM, e conferido linha a linha —
@@ -976,12 +977,13 @@ $ext_sem_nome = extrato_do_cestante($usr_t);
 executa_sql("UPDATE produtotipos SET prodt_nome = " . prep_para_bd((string)$prodt_nome_antes)
             . " WHERE prodt_id = 1");
 
-$hist_sem_nome = null;
+$hist_sem_nome = null; $dt_sem_nome = null;
 foreach ((is_array($ext_sem_nome) ? $ext_sem_nome : array()) as $l)
-    if ($l['situacao'] === 'derivado') { $hist_sem_nome = $l['historico']; break; }
+    if ($l['situacao'] === 'derivado') { $hist_sem_nome = $l['historico']; $dt_sem_nome = $l['dt']; break; }
 
-verifica("tipo de produto sem nome nao vira 'entrega ' com espaco solto",
-    $hist_sem_nome === 'entrega', var_export($hist_sem_nome, true));
+verifica("tipo de produto sem nome nao deixa espaco solto: fica so a data",
+    $dt_sem_nome !== null && $hist_sem_nome === 'entrega de ' . date('d/m', strtotime($dt_sem_nome)),
+    var_export($hist_sem_nome, true));
 
 verifica("o nome do tipo de produto foi devolvido ao original",
     valor_escalar("SELECT prodt_nome FROM produtotipos WHERE prodt_id = 1") === $prodt_nome_antes,
@@ -4057,6 +4059,22 @@ verifica("as pernas sao cestante -105 e Rede +105",
 
 verifica("e a chamada fica gravada na transacao, para o extrato dizer de onde veio",
     valor_escalar("SELECT tra_cha FROM transacoes WHERE tra_id = " . (int)$tra_m) == $cha_mat);
+
+// O DÉBITO CONGELADO diz a mesma coisa que o derivado dizia: o tipo e a data da entrega.
+// No banco ele guarda só "entrega"; o extrato monta o texto pela chamada. Descrição que
+// alguém corrigiu pelo lápis fica como foi escrita.
+$rot_esperado = 'entrega ' . valor_escalar("SELECT pt.prodt_nome FROM chamadas c JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt WHERE c.cha_id = " . (int)$cha_mat)
+              . ' de ' . date('d/m', strtotime(valor_escalar("SELECT cha_dt_entrega FROM chamadas WHERE cha_id = " . (int)$cha_mat)));
+$hist_mat = null;
+foreach ((array)extrato_do_cestante($usr_assoc) as $l) if ($l['tra_id'] === (int)$tra_m) $hist_mat = $l['historico'];
+verifica("o debito congelado aparece no extrato com o tipo e a data da entrega",
+    $hist_mat === $rot_esperado, var_export(array($hist_mat, $rot_esperado), true));
+edita_descricao_transacao($tra_m, 'entrega com troca de produto', '');
+$hist_mat2 = null;
+foreach ((array)extrato_do_cestante($usr_assoc) as $l) if ($l['tra_id'] === (int)$tra_m) $hist_mat2 = $l['historico'];
+verifica("descricao corrigida pelo lapis continua como foi escrita",
+    $hist_mat2 === 'entrega com troca de produto', var_export($hist_mat2, true));
+edita_descricao_transacao($tra_m, 'entrega', '');
 
 // A MESMA CONTA das duas maneiras: o valor materializado tem de bater com o que o debito
 // derivado dizia. Se as duas regras divergirem, e aqui que aparece.
