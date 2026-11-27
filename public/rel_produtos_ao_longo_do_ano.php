@@ -60,11 +60,11 @@
         <div class="form-group">            
   				
                  <label class="control-label" for="cha_dt_ini">Data entrega min: </label>            
-                   <input type="text" name="cha_dt_ini" required="required" value="<?php echo($cha_dt_ini); ?>"  class="form-control"/>                    
+                   <input type="text" name="cha_dt_ini" required="required" value="<?php echo($cha_dt_ini); ?>"  class="form-control data"/>                    
                  
                  &nbsp;&nbsp
                  <label class="control-label" for="cha_dt_fim">máx: </label>            
-                   <input type="text" name="cha_dt_fim" required="required" value="<?php echo($cha_dt_fim); ?>"  class="form-control"/>   
+                   <input type="text" name="cha_dt_fim" required="required" value="<?php echo($cha_dt_fim); ?>"  class="form-control data"/>   
          </div> 
          
       

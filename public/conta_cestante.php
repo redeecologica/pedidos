@@ -378,7 +378,7 @@
     <input type="hidden" name="usr_id" value="<?php echo(h($usr_id)); ?>" />
     <div class="form-group">
       <label for="aj_dt">Data</label>
-      <input type="text" class="form-control" id="aj_dt" name="aj_dt" size="10" value="<?php echo(h(date('d/m/Y'))); ?>" />
+      <input type="text" class="form-control data" id="aj_dt" name="aj_dt" size="10" value="<?php echo(h(date('d/m/Y'))); ?>" />
     </div>
     <div class="form-group">
       <label for="aj_sentido">O que muda</label>

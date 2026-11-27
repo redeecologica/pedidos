@@ -13,7 +13,18 @@
      
    
   <?php require_once("registro_visita.inc.php"); ?>
-  
+
+  <script type="text/javascript">
+    // TODO CAMPO DE DATA GANHA O CALENDÁRIO, em todas as telas: basta a classe "data".
+    // Antes cada tela ligava o seu, e várias nasciam sem — o campo tinha a classe e nenhum
+    // calendário. Tela que já liga o seu não muda: o plugin ignora um segundo pedido no mesmo
+    // campo, e quem ligou primeiro fica com as opções que escolheu.
+    $(function () {
+      if ($.fn.datepicker)
+        $("input.data").datepicker({ format: "dd/mm/yyyy", language: "pt-BR", autoclose: true });
+    });
+  </script>
+
   
   
   </body>

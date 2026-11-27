@@ -368,7 +368,8 @@
 <?php } ?>
 
 <script type="text/javascript">
-	// A classe .data não vira calendário sozinha: cada tela liga o seu, e esta nascia sem.
+	// O rodapé (footer.inc.php) já liga o calendário em todo campo .data; esta chamada repete
+	// as mesmas opções e não muda nada — o plugin ignora o segundo pedido no mesmo campo.
 	$(function() {
 		$(".data").datepicker({
 			format: 'dd/mm/yyyy',

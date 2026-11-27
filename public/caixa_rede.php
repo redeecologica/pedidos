@@ -105,7 +105,7 @@
               <input type="hidden" name="aj_form" value="1" />
               <input type="hidden" name="aj_con" value="<?php echo(h($c['con_id'])); ?>" />
               <div class="form-group">
-                <input type="text" class="form-control input-sm" name="aj_dt" size="10"
+                <input type="text" class="form-control input-sm data" name="aj_dt" size="10"
                        value="<?php echo(h(date('d/m/Y'))); ?>" title="data" />
               </div>
               <div class="form-group">
