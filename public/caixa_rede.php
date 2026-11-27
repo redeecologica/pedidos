@@ -264,7 +264,7 @@
   <thead>
     <tr>
       <th rowspan="2">Mês</th>
-      <th colspan="4" class="text-center">O que a Rede gerou de próprio</th>
+      <th colspan="5" class="text-center">O que a Rede gerou de próprio</th>
       <th colspan="2" class="text-center">O que custou</th>
       <th rowspan="2" class="text-right">Resultado</th>
     </tr>
@@ -272,7 +272,8 @@
       <th class="text-right">Associação</th>
       <th class="text-right">Taxa</th>
       <th class="text-right">Margem</th>
-      <th class="text-right">Outras</th>
+      <th class="text-right" title="receitas lançadas nos caixas dos núcleos">Outras</th>
+      <th class="text-right" title="rendimento e outras receitas lançadas nas contas da Rede">Receitas da Rede</th>
       <th class="text-right">Nos núcleos</th>
       <th class="text-right">Da Rede</th>
     </tr>
@@ -296,6 +297,7 @@
       <td class="text-right"><?php echo(h(formata_moeda($x['taxa']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['margem_nao_associado'] + $x['margem_produto']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['outras']))); ?></td>
+      <td class="text-right"><?php echo(h(formata_moeda($x['receitas_rede']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['despesas_nucleos']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['despesas_rede']))); ?></td>
       <?php
@@ -309,7 +311,7 @@
     </tr>
   <?php }
     if (!$algum) { ?>
-    <tr><td colspan="8" class="text-muted">
+    <tr><td colspan="9" class="text-muted">
       <?php if ($pulados_corte >= 12) { ?>
         Todo o ano de <?php echo(h($ano)); ?> é anterior ao início da contabilidade
         (<?php echo(h(date('m/Y', strtotime($des['corte'])))); ?>), e por isso não há
@@ -325,6 +327,7 @@
       <th class="text-right"><?php echo(h(formata_moeda($a['taxa']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['margem_nao_associado'] + $a['margem_produto']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['outras']))); ?></th>
+      <th class="text-right"><?php echo(h(formata_moeda($a['receitas_rede']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['despesas_nucleos']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['despesas_rede']))); ?></th>
       <th class="text-right"><strong class="<?php echo($a['resultado'] < -0.005 ? 'text-danger' : ($a['resultado'] > 0.005 ? 'text-success' : '')); ?>">
@@ -353,9 +356,10 @@
   <?php } ?>
   <br><strong>Sobrou com a Rede</strong> no ano:
   <strong><?php echo(h(formata_moeda($des['ano_total']['sobra']))); ?></strong> —
-  a parte das despesas centrais que não foi carimbada em núcleo nenhum. É também a
-  distância entre este resultado e a soma dos resultados dos núcleos: os dois só fecham
-  quando ela é zero. Centavos aqui são a sobra da divisão; um valor alto quer dizer que
+  a parte das despesas centrais que não foi carimbada em núcleo nenhum. Junto com as
+  <strong>receitas da Rede</strong> (rendimento das contas da Rede, que ficam com ela e não vão para
+  os núcleos), é a distância entre este resultado e a soma dos resultados dos núcleos: este
+  resultado é a soma dos núcleos, menos a sobra, mais as receitas da Rede. Centavos aqui são a sobra da divisão; um valor alto quer dizer que
   alguma despesa ficou sem rateio.
 </p>
 

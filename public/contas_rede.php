@@ -1,0 +1,373 @@
+<?php
+  require  "common.inc.php";
+  require_once(__DIR__ . "/financeiro.inc.php");
+
+  verifica_seguranca();
+
+  // Dinheiro da Rede: a mesma audiência das outras telas do grupo. A trava do módulo não
+  // passa por verifica_seguranca(), que valida qualquer chamada de PAP_ADM sem olhar o
+  // parâmetro (common.inc.php:103-110).
+  if (!pode_ver_financas_da_rede())
+  {
+      adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
+      redireciona(PAGINAPRINCIPAL);
+      exit();
+  }
+
+  // AS CONTAS QUE GUARDAM DINHEIRO, na ordem em que foram criadas: a conta 1 antes da 2.
+  // Pelo nome, a ordem dependeria do nome de quem é titular de cada conta, e "conta 1"
+  // poderia deixar de ser a primeira.
+  $contas = contas_de_caixa_da_rede();
+  if (is_array($contas)) ksort($contas);
+
+  // valor digitado como 1.234,56 vira float; vazio ou texto viram 0
+  function valor_da_tela($txt)
+  {
+      $txt = (is_string($txt) || is_int($txt)) ? trim((string)$txt) : "";
+      if ($txt === "") return 0.0;
+      if (strpos($txt, ',') !== false) $txt = str_replace('.', '', $txt);
+      $txt = str_replace(',', '.', $txt);
+      return is_numeric($txt) ? (float)$txt : 0.0;
+  }
+
+  function campo_cr($nome)
+  {
+      $v = isset($_POST[$nome]) ? $_POST[$nome] : "";
+      return (is_string($v) || is_int($v)) ? trim((string)$v) : "";
+  }
+
+  $con = conta_de_caixa_da_rede_valida(request_get("con", ""), $contas);
+  if ($con === null && is_array($contas) && count($contas)) { $ids = array_keys($contas); $con = $ids[0]; }
+
+  $mes = (int)request_get("mes", date('n'));
+  $ano = (int)request_get("ano", date('Y'));
+  if ($mes < 1 || $mes > 12)      $mes = (int)date('n');
+  if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
+
+  // ---- GRAVAÇÃO: só por POST, e os campos só do corpo do POST ----
+  $e_post = (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST');
+  if ($e_post && request_get("action", "") == ACAO_SALVAR)
+  {
+      $o_que = campo_cr("o_que");
+      $dt    = data_digitada(campo_cr("dt"));
+      $valor = valor_da_tela(campo_cr("valor"));
+      $hist  = campo_cr("historico");
+      $comp  = campo_cr("comprovante");
+      $corte = date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO));
+
+      // A função recusa calada; a tela diz o motivo. As mesmas conferências, na mesma
+      // ordem, só para escolher a frase — quem decide continua sendo a função.
+      $erro = "";
+      if ($dt === null || !data_aceita_para_pagamento($dt))
+          $erro = "Data inválida: use dd/mm/aaaa, de $corte até hoje.";
+      else if ($valor <= 0)
+          $erro = "Digite o valor.";
+
+      $tra = null; $volta_con = $con;
+      if ($erro === "" && $o_que === "transferencia")
+      {
+          $de   = conta_de_caixa_da_rede_valida(campo_cr("de"), $contas);
+          $para = conta_de_caixa_da_rede_valida(campo_cr("para"), $contas);
+          if ($de === null || $para === null) $erro = "Escolha de qual conta saiu e para qual foi.";
+          else if ($de === $para)              $erro = "A transferência precisa ser entre duas contas diferentes.";
+          else
+          {
+              $tra = lanca_transferencia_da_rede($dt, $de, $para, $valor, $hist, $comp);
+              $volta_con = $de;
+              if ($tra) adiciona_mensagem_status(MSG_TIPO_SUCESSO,
+                  "Transferência registrada: R$ " . formata_moeda($valor) . " de " . $contas[$de]
+                  . " para " . $contas[$para] . ", em " . date('d/m/Y', strtotime($dt)) . ".");
+          }
+      }
+      else if ($erro === "" && $o_que === "receita")
+      {
+          $na = conta_de_caixa_da_rede_valida(campo_cr("conta"), $contas);
+          if ($na === null) $erro = "Escolha em qual conta o dinheiro entrou.";
+          else
+          {
+              $tra = lanca_receita_da_rede($dt, $na, $valor, $hist, $comp);
+              $volta_con = $na;
+              if ($tra) adiciona_mensagem_status(MSG_TIPO_SUCESSO,
+                  "Receita registrada: R$ " . formata_moeda($valor) . " em " . $contas[$na]
+                  . ", em " . date('d/m/Y', strtotime($dt)) . ".");
+          }
+      }
+      else if ($erro === "") $erro = "Não foi possível registrar.";
+
+      if ($erro !== "")          adiciona_mensagem_status(MSG_TIPO_ERRO, "Não registrado. " . $erro);
+      else if (!$tra)            adiciona_mensagem_status(MSG_TIPO_ERRO, "Não foi possível registrar. Confira os campos e tente de novo.");
+
+      // POST-redirect-GET. Gravou: volta para a conta e o MÊS do lançamento — quem registra
+      // um rendimento de setembro quer ver a linha aparecer, e não o mês de hoje. Não gravou:
+      // volta para onde a pessoa estava, com a mensagem do que faltou.
+      $gravou    = ($erro === "" && $tra);
+      if (!$gravou) $volta_con = $con;
+      $volta_ano = $gravou ? (int)substr($dt, 0, 4) : $ano;
+      $volta_mes = $gravou ? (int)substr($dt, 5, 2) : $mes;
+      redireciona("contas_rede.php?con=" . urlencode($volta_con) . "&ano=" . $volta_ano . "&mes=" . $volta_mes);
+      exit();
+  }
+
+  top();
+  abas_financeiras('rede', 'contas');
+
+  $nome_mes = array(1=>'janeiro',2=>'fevereiro',3=>'março',4=>'abril',5=>'maio',6=>'junho',
+                    7=>'julho',8=>'agosto',9=>'setembro',10=>'outubro',11=>'novembro',12=>'dezembro');
+
+  $de_mes  = sprintf('%04d-%02d-01', $ano, $mes);
+  $ate_mes = ($mes == 12) ? sprintf('%04d-01-01', $ano + 1) : sprintf('%04d-%02d-01', $ano, $mes + 1);
+  $ext     = ($con === null) ? null : extrato_da_conta_da_rede($con, $de_mes, $ate_mes);
+
+  $vespera = date('d/m/Y', strtotime($de_mes . ' -1 day'));
+  $ultimo  = date('d/m/Y', strtotime($ate_mes . ' -1 day'));
+
+  // A DATA DOS FORMULÁRIOS começa no mês que se está olhando: num mês que já passou, o
+  // último dia dele (a recuperação de setembro registra coisas de setembro); no mês de
+  // hoje, ou depois, hoje.
+  $dt_form = (strtotime($ate_mes) <= strtotime(date('Y-m-d'))) ? $ultimo : date('d/m/Y');
+
+  // O tipo de cada linha, no vocabulário da tela.
+  $rotulo_tipo = array(
+      'abertura'           => 'saldo de abertura',
+      'pagamento'          => 'pagamento de cestante',
+      'repasse'            => 'repasse do núcleo',
+      'pagamento_produtor' => 'pagamento a produtor',
+      'despesa_rede'       => 'despesa da Rede',
+      'receita_rede'       => 'receita da Rede',
+      'transferencia_rede' => 'transferência',
+      'ajuste'             => 'ajuste',
+  );
+  $areas = categorias_de_despesa_da_rede();
+?>
+
+<style>
+  .cr-tabela td, .cr-tabela th, .cr-saldos td { font-variant-numeric: tabular-nums; }
+  .cr-forms .panel-body .form-group { margin-bottom: 8px; }
+</style>
+
+<legend>Contas da Rede</legend>
+
+<?php if (!is_array($contas) || !count($contas)) { ?>
+
+  <div class="alert alert-<?php echo(is_array($contas) ? 'warning' : 'danger'); ?>">
+    <?php if (!is_array($contas)) { ?>
+      <strong>Não foi possível carregar as contas da Rede.</strong> Tente de novo daqui a alguns minutos.
+    <?php } else { ?>
+      <strong>Nenhuma conta da Rede cadastrada.</strong>
+    <?php } ?>
+  </div>
+
+<?php } else { ?>
+
+  <ul class="nav nav-pills hidden-print" style="margin-bottom:10px;">
+  <?php foreach ($contas as $cid => $cnome) { ?>
+    <li<?php echo($cid === $con ? ' class="active"' : ''); ?>>
+      <a href="contas_rede.php?con=<?php echo(h($cid)); ?>&amp;ano=<?php echo(h($ano)); ?>&amp;mes=<?php echo(h($mes)); ?>"><?php echo(h($cnome)); ?></a>
+    </li>
+  <?php } ?>
+  </ul>
+
+  <form class="form-inline hidden-print" method="get" action="contas_rede.php" style="margin-bottom:12px;">
+    <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
+    <div class="form-group">
+      <label for="mes">Mês</label>&nbsp;
+      <select name="mes" id="mes" class="form-control input-sm" onchange="this.form.submit();">
+        <?php for ($m = 1; $m <= 12; $m++) { ?>
+        <option value="<?php echo($m); ?>"<?php echo($m === $mes ? ' selected' : ''); ?>><?php echo(h($nome_mes[$m])); ?></option>
+        <?php } ?>
+      </select>
+      <select name="ano" class="form-control input-sm" onchange="this.form.submit();" aria-label="ano">
+        <?php for ($a = (int)date('Y') + 1; $a >= 2026; $a--) { ?>
+        <option value="<?php echo($a); ?>"<?php echo($a === $ano ? ' selected' : ''); ?>><?php echo($a); ?></option>
+        <?php } ?>
+      </select>
+    </div>
+  </form>
+
+  <?php if ($ext === null) { ?>
+
+  <div class="alert alert-danger">
+    <strong>Não foi possível montar o extrato desta conta.</strong> Tente de novo daqui a alguns minutos.
+  </div>
+
+  <?php } else { ?>
+
+  <table class="table table-condensed cr-saldos" style="width:auto;">
+    <tbody>
+      <tr><td>Saldo em <?php echo(h($vespera)); ?></td><td class="text-right">R$ <?php echo(h(formata_moeda($ext['saldo_inicial']))); ?></td></tr>
+      <tr>
+        <th>Saldo em <?php echo(h($ultimo)); ?></th>
+        <th class="text-right">R$ <?php echo(h(formata_moeda($ext['saldo_final']))); ?></th>
+      </tr>
+    </tbody>
+  </table>
+  <p class="small text-muted">
+    O saldo do fim do mês é o que se compara com o extrato do banco. As contas são pessoais:
+    a diferença entre o banco e este número tem de ser a mesma em todo fim de mês. Se ela
+    mudou, faltou registrar alguma linha da Rede, ou entrou uma linha pessoal.
+  </p>
+
+  <table class="table table-striped table-bordered table-condensed cr-tabela">
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>O que foi</th>
+        <th>De / para</th>
+        <th class="text-right">Entrou</th>
+        <th class="text-right">Saiu</th>
+        <th class="text-right">Saldo</th>
+      </tr>
+    </thead>
+    <tbody>
+    <?php foreach ($ext['linhas'] as $l) {
+        $tipo = isset($rotulo_tipo[$l['tipo']]) ? $rotulo_tipo[$l['tipo']] : $l['tipo'];
+        // A outra ponta só diz algo quando é gente, núcleo, produtor ou a outra conta. Na
+        // despesa a outra perna é o Resultado: ali o que informa é a área. Na receita, no
+        // ajuste e na abertura, não há de quem.
+        if ($l['tipo'] === 'despesa_rede')
+            $outra = isset($areas[$l['categoria']]) ? 'área: ' . $areas[$l['categoria']] : '';
+        else if (in_array($l['tipo'], array('receita_rede', 'ajuste', 'abertura'), true))
+            $outra = '';
+        else if ($l['tipo'] === 'transferencia_rede')
+            $outra = ($l['valor'] > 0 ? 'de ' : 'para ') . $l['contraparte'];
+        else
+            $outra = $l['contraparte'];
+        $link = comprovante_como_link($l['comprovante']);
+    ?>
+      <tr>
+        <td><?php echo(h(date('d/m/Y', strtotime($l['dt'])))); ?></td>
+        <td>
+          <?php echo(h($tipo)); ?>
+          <?php
+            // A descrição padrão da transferência repete o tipo; só a digitada informa.
+            if ($l['historico'] !== '' && $l['historico'] !== $tipo
+                && !($l['tipo'] === 'transferencia_rede' && $l['historico'] === 'transferência entre contas da Rede')) { ?>
+            <br><small class="text-muted"><?php echo(h($l['historico'])); ?></small>
+          <?php } ?>
+          <?php if ($link !== '') { ?>
+            <br><small><a href="<?php echo(h($link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
+          <?php } else if ($l['comprovante'] !== '') { ?>
+            <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($l['comprovante'])); ?></small>
+          <?php } ?>
+        </td>
+        <td><?php echo(h($outra)); ?></td>
+        <td class="text-right"><?php echo($l['valor'] > 0 ? h(formata_moeda($l['valor'])) : ''); ?></td>
+        <td class="text-right"><?php echo($l['valor'] < 0 ? h(formata_moeda(-$l['valor'])) : ''); ?></td>
+        <td class="text-right"><?php echo(h(formata_moeda($l['saldo']))); ?></td>
+      </tr>
+    <?php } ?>
+    <?php if (!count($ext['linhas'])) { ?>
+      <tr><td colspan="6" class="text-muted">Nenhum lançamento nesta conta em <?php echo(h($nome_mes[$mes] . ' de ' . $ano)); ?>.</td></tr>
+    <?php } ?>
+    </tbody>
+  </table>
+
+  <?php } ?>
+
+  <?php
+    // OS DOIS LANÇAMENTOS QUE SÓ EXISTEM AQUI. Ficam gravados: transferência errada se
+    // desfaz com outra de volta, e receita errada se corrige com ajuste, no Caixa da Rede.
+    $outras = $contas; unset($outras[$con]);
+    $para_padrao = count($outras) ? array_keys($outras)[0] : null;
+  ?>
+  <div class="row cr-forms hidden-print">
+    <div class="col-sm-6">
+      <div class="panel panel-default">
+        <div class="panel-heading"><strong>Transferência entre as contas da Rede</strong></div>
+        <div class="panel-body">
+          <form method="post" action="contas_rede.php">
+            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+            <input type="hidden" name="o_que" value="transferencia" />
+            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
+            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="tr_de">Saiu de</label>
+                <select id="tr_de" name="de" class="form-control input-sm">
+                  <?php foreach ($contas as $cid => $cnome) { ?>
+                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                  <?php } ?>
+                </select>
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="tr_para">Entrou em</label>
+                <select id="tr_para" name="para" class="form-control input-sm">
+                  <?php foreach ($contas as $cid => $cnome) { ?>
+                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $para_padrao ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                  <?php } ?>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="tr_dt">Data</label>
+                <input type="text" id="tr_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="tr_valor">Valor</label>
+                <input type="text" id="tr_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="tr_hist">Descrição <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="tr_hist" name="historico" class="form-control input-sm" maxlength="200" placeholder="transferência entre contas da Rede" />
+            </div>
+            <div class="form-group">
+              <label for="tr_comp">Comprovante <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="tr_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+            </div>
+            <button type="submit" class="btn btn-success btn-sm">Registrar transferência</button>
+            <p class="small text-muted" style="margin-top:8px;">Fica gravada. Errou? Registre uma transferência de volta.</p>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-sm-6">
+      <div class="panel panel-default">
+        <div class="panel-heading"><strong>Receita da Rede</strong> <small class="text-muted">(rendimento, juros)</small></div>
+        <div class="panel-body">
+          <form method="post" action="contas_rede.php">
+            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+            <input type="hidden" name="o_que" value="receita" />
+            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
+            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+            <div class="form-group">
+              <label for="rc_conta">Entrou em</label>
+              <select id="rc_conta" name="conta" class="form-control input-sm">
+                <?php foreach ($contas as $cid => $cnome) { ?>
+                <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                <?php } ?>
+              </select>
+            </div>
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="rc_dt">Data</label>
+                <input type="text" id="rc_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="rc_valor">Valor</label>
+                <input type="text" id="rc_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="rc_hist">Descrição <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="rc_hist" name="historico" class="form-control input-sm" maxlength="200" placeholder="rendimento" />
+            </div>
+            <div class="form-group">
+              <label for="rc_comp">Comprovante <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="rc_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+            </div>
+            <button type="submit" class="btn btn-success btn-sm">Registrar receita</button>
+            <p class="small text-muted" style="margin-top:8px;">Entra no resultado da Rede, numa linha própria, e não é rateada. Fica gravada; errou, corrija com um ajuste no Caixa da Rede.</p>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<?php } ?>
+
+<?php footer(); ?>

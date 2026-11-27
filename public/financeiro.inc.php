@@ -4048,6 +4048,9 @@ function abas_financeiras_do_grupo($grupo)
 		$abas['produtores'] = array('contas_produtores.php',  'A Pagar Produtores', 'glyphicon-briefcase');
 		$abas['despesas']   = array('despesas_rede.php',      'Despesas da Rede',   'glyphicon-globe');
 		$abas['quotas']     = array('quotas_rateio.php',      'Quotas de rateio',   'glyphicon-equalizer');
+		// O extrato de cada conta, onde se confere o banco no fim do mês, e os dois
+		// lançamentos que só existem ali: transferência entre as contas e receita da Rede.
+		$abas['contas']     = array('contas_rede.php',        'Contas da Rede',     'glyphicon-transfer');
 		$abas['caixa']      = array('caixa_rede.php',         'Caixa da Rede',      'glyphicon-briefcase');
 	}
 
