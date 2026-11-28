@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS `chamadas` (
   `cha_dt_max` datetime DEFAULT NULL,
   `cha_taxa_percentual` DECIMAL(4,2) NOT NULL DEFAULT '0', 
   `cha_dt_prazo_contabil` DATETIME DEFAULT NULL,
+  `cha_aplica_taxa_nucleo` TINYINT(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'copia do tipo na criacao: 1 = o acrescimo do nucleo vale',
   PRIMARY KEY (`cha_id`),
   KEY `fk_chamada_tipo_idx` (`cha_prodt`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
@@ -207,6 +208,27 @@ CREATE TABLE IF NOT EXISTS `nucleos` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `nucleotaxas`
+--
+-- O acrescimo de cada nucleo sobre a taxa da chamada, uma linha por mudanca. Vale para as
+-- chamadas com cha_dt_min a partir de nuctx_vigencia; empate na vigencia, vale a de maior
+-- nuctx_id. As linhas nunca se editam nem se apagam. Ver bd/migracao-taxa-do-nucleo.sql.
+--
+
+CREATE TABLE IF NOT EXISTS `nucleotaxas` (
+  `nuctx_id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `nuctx_nuc` mediumint(6) unsigned NOT NULL,
+  `nuctx_percentual` decimal(4,2) NOT NULL COMMENT 'fracao, como cha_taxa_percentual: 0.02 = 2%',
+  `nuctx_vigencia` datetime NOT NULL,
+  `nuctx_usr` mediumint(6) unsigned NOT NULL,
+  `nuctx_dt_registro` datetime NOT NULL,
+  PRIMARY KEY (`nuctx_id`),
+  KEY `nuctx_nuc_vigencia` (`nuctx_nuc`,`nuctx_vigencia`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `papeis`
 --
 
@@ -249,6 +271,7 @@ CREATE TABLE IF NOT EXISTS `pedidos` (
   `ped_dt_envio` timestamp NULL DEFAULT NULL COMMENT 'primeiro envio do pedido; NULL = nunca enviado',
   `ped_dt_lembrete` timestamp NULL DEFAULT NULL COMMENT 'ultimo lembrete de pedido nao enviado',
   PRIMARY KEY (`ped_id`),
+  UNIQUE KEY `ped_usr` (`ped_usr`,`ped_cha`),
   KEY `fk_pedido_usuario_idx` (`ped_usr`),
   KEY `fk_pedido_nucleo_idx` (`ped_nuc`),
   KEY `fk_pedido_chamada_idx` (`ped_cha`)
@@ -360,6 +383,7 @@ CREATE TABLE IF NOT EXISTS `produtotipos` (
   `prodt_nome` varchar(50) NOT NULL,
   `prodt_mutirao` TINYINT( 2 ) UNSIGNED NOT NULL DEFAULT '0',
   `prodt_taxa_percentual_padrao` DECIMAL(4,2) NOT NULL DEFAULT '0', 
+  `prodt_aplica_taxa_nucleo` TINYINT(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT '1 = a chamada deste tipo leva o acrescimo do nucleo',
   PRIMARY KEY (`prodt_id`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
 
