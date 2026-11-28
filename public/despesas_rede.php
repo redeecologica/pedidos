@@ -99,10 +99,13 @@
               : edita_despesa_da_rede(campo("tra_id"), $data,
                     campo("categoria"), $valor, campo("origem"), campo("historico"), $sugerido);
 
+          // Data que não se lê tem recusa própria: a de baixo manda lançar ajuste, e quem
+          // só digitou 31/02 ou o ano com dois dígitos faria um ajuste à toa.
           adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
               $ok ? "Despesa corrigida, e o rateio refeito com o valor novo."
-                  : "Não foi possível corrigir. Despesa de mais de um mês atrás não muda"
-                  . " mais — para corrigi-la, lance um ajuste.");
+                  : (!$data ? "Não foi possível corrigir. Confira a data (dd/mm/aaaa)."
+                            : "Não foi possível corrigir. Despesa de mais de um mês atrás não muda"
+                            . " mais — para corrigi-la, lance um ajuste."));
       }
       else if ($o_que === "repetir")
       {
