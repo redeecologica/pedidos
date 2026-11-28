@@ -15,6 +15,11 @@
 // vias juntas redeclarariam as funções e derrubariam a página.
 require_once(__DIR__ . "/balanco.inc.php");
 
+// A taxa do núcleo (o acréscimo de cada núcleo sobre a taxa da chamada) também mora fora:
+// as telas antigas de pedido e de entrega a carregam sem o módulo, e o débito daqui usa a
+// mesma regra que elas.
+require_once(__DIR__ . "/taxa_nucleo.inc.php");
+
 
 // Grava uma transação com as duas pernas. A conta debitada recebe -valor, a
 // creditada +valor, de modo que toda transação soma zero.

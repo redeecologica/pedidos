@@ -4797,6 +4797,76 @@ verifica("produtor sem entrega nem pagamento tem extrato vazio, com zeros",
 if ($sessao_usr_ex === null) unset($_SESSION['usr.id']);
 else                         $_SESSION['usr.id'] = $sessao_usr_ex;
 
+// ===========================================================================
+// TAXA DO NÚCLEO. As seções entram aqui, em ordem, todas ANTES do rollback.
+// ===========================================================================
+echo "\ntaxa do nucleo: regra e valores\n";
+
+$v = valores_da_taxa(1.30, array('rede' => 0.05, 'nucleo' => 0.02));
+verifica("R$ 1,30 a 5% + 2%: total 0,09, Rede 0,07, nucleo 0,02",
+    $v['total'] == 0.09 && $v['rede'] == 0.07 && $v['nucleo'] == 0.02, json_encode($v));
+$v0 = valores_da_taxa(1.30, array('rede' => 0.05, 'nucleo' => 0.0));
+verifica("sem acrescimo, a conta de hoje",
+    $v0['total'] == round(1.30 * 0.05, 2) && $v0['nucleo'] == 0.0, json_encode($v0));
+$vp = valores_da_taxa(0.10, array('rede' => 0.05, 'nucleo' => 0.02));
+verifica("base pequena: 0,01 / 0,01 / 0,00, nunca negativo",
+    $vp['total'] == 0.01 && $vp['rede'] == 0.01 && $vp['nucleo'] == 0.0, json_encode($vp));
+
+$linhas = array(
+    array('id' => 5, 'vigencia' => '2027-03-01 10:00:00', 'percentual' => 0.02),
+    array('id' => 9, 'vigencia' => '2027-05-01 00:00:00', 'percentual' => 0.03),
+    array('id' => 7, 'vigencia' => '2027-05-01 00:00:00', 'percentual' => 0.04),
+);
+verifica("um segundo antes da vigencia: nenhuma", linha_em_vigor($linhas, '2027-03-01 09:59:59') === null);
+$na_exata = linha_em_vigor($linhas, '2027-03-01 10:00:00');
+verifica("na vigencia exata, vale", is_array($na_exata) && $na_exata['id'] === 5, json_encode($na_exata));
+$no_empate = linha_em_vigor($linhas, '2027-06-01 00:00:00');
+verifica("empate na vigencia: vale a de maior id", is_array($no_empate) && $no_empate['id'] === 9, json_encode($no_empate));
+$hist = array(101 => $linhas);
+verifica("outro nucleo nao herda", taxa_no_historico($hist, 102, '2027-06-01 00:00:00') === 0.0);
+
+$cha = array('cha_taxa_percentual' => '0.05', 'cha_aplica_taxa_nucleo' => '1', 'cha_dt_min' => '2027-03-15 08:00:00');
+verifica("associado, chamada que aplica: 5% + 2%",
+    taxas_do_pedido($cha, 101, '1', $hist) == array('rede' => 0.05, 'nucleo' => 0.02),
+    json_encode(taxas_do_pedido($cha, 101, '1', $hist)));
+foreach (array('0', 0, false, '', null) as $nao)
+    verifica("nao associado (" . var_export($nao, true) . "): nada",
+        taxas_do_pedido($cha, 101, $nao, $hist) == array('rede' => 0.0, 'nucleo' => 0.0));
+foreach (array('1', 1, true) as $sim)
+    verifica("associado (" . var_export($sim, true) . "): paga",
+        taxas_do_pedido($cha, 101, $sim, $hist)['nucleo'] == 0.02);
+verifica("chamada que nao aplica: so a da chamada",
+    taxas_do_pedido(array_merge($cha, array('cha_aplica_taxa_nucleo' => '0')), 101, '1', $hist)
+        == array('rede' => 0.05, 'nucleo' => 0.0));
+verifica("vale a abertura: chamada aberta antes da mudanca fica sem acrescimo",
+    taxas_do_pedido(array_merge($cha, array('cha_dt_min' => '2027-02-28 08:00:00')), 101, '1', $hist)['nucleo'] === 0.0);
+verifica("o percentual inteiro da fracao", percentual_inteiro(0.07) === 7 && percentual_inteiro('0.05') === 5);
+
+// O histórico lido do banco: por núcleo, em vigência crescente, percentual numérico.
+$nuc_hist = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive)
+    VALUES ('nuchist', 'Nucleo do historico', 0)");
+$id_h1 = insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_hist, 0.03, '2027-02-01 00:00:00', 1, NOW())");
+$id_h0 = insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_hist, 0.02, '2027-01-01 00:00:00', 1, NOW())");
+$hist_bd = historico_de_taxas_dos_nucleos();
+$do_nuc  = (is_array($hist_bd) && isset($hist_bd[(int)$nuc_hist])) ? $hist_bd[(int)$nuc_hist] : null;
+verifica("o historico vem do banco por nucleo, em vigencia crescente, com percentual numerico",
+    is_array($do_nuc) && count($do_nuc) === 2
+    && $do_nuc[0]['id'] === (int)$id_h0 && $do_nuc[0]['percentual'] === 0.02
+    && $do_nuc[1]['id'] === (int)$id_h1 && $do_nuc[1]['vigencia'] === '2027-02-01 00:00:00',
+    json_encode($do_nuc));
+verifica("e a regra resolve sobre ele",
+    is_array($hist_bd) && taxa_no_historico($hist_bd, $nuc_hist, '2027-01-15 00:00:00') === 0.02);
+
+// CONTRATO do módulo: consulta recusada é null, e não um histórico vazio — vazio diria
+// "nenhum núcleo tem acréscimo", e a tela cobraria a menos sem avisar ninguém.
+executa_sql("CREATE TEMPORARY TABLE nucleotaxas (
+    nuctx_id int(10) unsigned NOT NULL, nuctx_nuc mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");
+$hist_sem_bd = historico_de_taxas_dos_nucleos();
+executa_sql("DROP TEMPORARY TABLE nucleotaxas");
+verifica("historico de consulta recusada e null, e nao vazio", $hist_sem_bd === null, var_export($hist_sem_bd, true));
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
