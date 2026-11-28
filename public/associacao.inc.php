@@ -1,11 +1,19 @@
 <?php
 // O PEDIDO DE ASSOCIAÇÃO de cada mês: um pedido por associado ativo, com o item que
-// corresponde ao tipo de associação dele e ao tipo do núcleo dele. Mora aqui, e não na
-// página, para ter teste (scripts/test-pedido.php); a página "Gerar Pedidos" só escolhe a
-// chamada e mostra o resultado de cada passo.
+// corresponde ao tipo de associação dele e ao tipo do núcleo dele, e com a ENTREGA JÁ IGUAL AO
+// PEDIDO (entregue 1). Quem cuida da entrega só muda as exceções: o núcleo que cobra mais
+// (1,25 na integral e 1,40 na meia), zero para quem não paga, troca de produto. Entrega vazia
+// não cobra, e digitar item por item deixava gente sem cobrança por esquecimento.
 //
-// Rodar de novo na mesma chamada não cria nada em dobro: ON DUPLICATE KEY repõe o pedido
-// fechado e a quantidade 1.
+// Mora aqui, e não na página, para ter teste (scripts/test-pedido.php); a página "Gerar
+// Pedidos" só escolhe a chamada e mostra o resultado de cada passo.
+//
+// RODAR DE NOVO na mesma chamada:
+//   - não duplica: um pedido por associado e um item por produto, pelas chaves da tabela;
+//   - repõe o pedido fechado e a quantidade 1 em quem já tinha;
+//   - NÃO mexe na entrega de item que já existia, digitada ou vazia; só item novo sai com 1;
+//   - não tira item de tipo antigo: quem trocou de tipo ou de núcleo fica com os dois, e a
+//     entrega do antigo tem de ir a 0 na mão.
 //
 // CONTRATO: lista dos passos, na ordem em que rodaram, cada um com 'rotulo', 'ok' e
 // 'afetados'; null quando a chamada não é um número. Um passo que falha não interrompe os
@@ -34,8 +42,8 @@ function gera_pedidos_associacao($cha_id)
 			ped_fechado = 1";
 
 	$labels[]="Incluindo produto associação integral para cestantes núcleo semanal";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1544', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1544', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -48,8 +56,8 @@ function gera_pedidos_associacao($cha_id)
 			pedprod_quantidade = 1";
 			
 	$labels[]="Incluindo produto associação integral para cestantes núcleo mensal";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1549', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1549', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -63,8 +71,8 @@ function gera_pedidos_associacao($cha_id)
 		
 		
 	$labels[]="Incluindo produto associação integral para cestantes núcleo quizenal";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1547', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1547', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -78,8 +86,8 @@ function gera_pedidos_associacao($cha_id)
 			
 			
 	$labels[]="Incluindo produto meia-associação para cestantes núcleo semanal";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1546', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1546', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -95,8 +103,8 @@ function gera_pedidos_associacao($cha_id)
 	// entrega punha na mão todo mês. Não existe meia associação mensal: a meia mensal leva a
 	// integral mensal, que é o que já se cobrava (decisão da coordenação em 28/11/2026).
 	$labels[]="Incluindo produto meia-associação para cestantes núcleo quinzenal";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '3974', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '3974', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -109,8 +117,8 @@ function gera_pedidos_associacao($cha_id)
 			pedprod_quantidade = 1";
 
 	$labels[]="Incluindo produto associação integral mensal para cestantes meia-associação de núcleo mensal";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1549', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1549', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -123,8 +131,8 @@ function gera_pedidos_associacao($cha_id)
 			pedprod_quantidade = 1";
 
 	$labels[]="Incluindo produto associação integral para cestantes núcleo popular";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1548', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1548', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -138,8 +146,8 @@ function gera_pedidos_associacao($cha_id)
 			pedprod_quantidade = 1";				
 			
 	$labels[]="Incluindo produto associação produtor popular para produtores cestantes de núcleo popular";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1553', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1553', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -154,8 +162,8 @@ function gera_pedidos_associacao($cha_id)
 		
 		
 	$labels[]="Incluindo produto associação produtor para produtores padrão (não popular)";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1550', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1550', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id
@@ -169,8 +177,8 @@ function gera_pedidos_associacao($cha_id)
 			pedprod_quantidade = 1";				
 			
 	$labels[]="Incluindo produto associação isenta para cestantes isentos";
-	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-			SELECT ped_id, '1551', '1'
+	$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+			SELECT ped_id, '1551', '1', '1'
 			FROM pedidos
 			left join usuarios on usr_id = ped_usr
 			left join nucleos on usr_nuc=nuc_id

@@ -393,6 +393,54 @@ if ($tem_gerador)
         $itens($usr_is) === array(1544 => 1.0), json_encode($itens($usr_is)));
     verifica("chamada que não é número não gera nada",
         gera_pedidos_associacao('abc') === null && gera_pedidos_associacao('') === null);
+
+    // A ENTREGA JÁ SAI IGUAL AO PEDIDO: quem cuida da entrega só muda as exceções (1,25 e 1,40
+    // onde o núcleo cobra mais, zero para quem não paga, troca de produto). Entrega vazia não
+    // cobra, e o esquecimento deixava gente sem cobrança.
+    $entregas = function ($usr) use ($cha_assoc) {
+        $out = array();
+        $res = executa_sql("SELECT pp.pedprod_prod, pp.pedprod_entregue FROM pedidoprodutos pp
+                              JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                             WHERE p.ped_cha = $cha_assoc AND p.ped_usr = $usr");
+        while ($res && ($l = mysqli_fetch_row($res))) $out[(int)$l[0]] = ($l[1] === null) ? null : (float)$l[1];
+        return $out;
+    };
+    verifica("a entrega de cada item gerado já sai igual ao pedido",
+        $entregas($usr_mq) === array(3974 => 1.0) && $entregas($usr_mm) === array(1549 => 1.0)
+        && $entregas($usr_ms) === array(1546 => 1.0) && $entregas($usr_is) === array(1544 => 1.0),
+        json_encode(array($entregas($usr_mq), $entregas($usr_mm), $entregas($usr_ms), $entregas($usr_is))));
+
+    // GERAR DE NOVO não mexe na entrega de item que já existia: nem na digitada (1,25; 0) nem
+    // na vazia. Só item novo, como o de quem virou associado depois, sai com 1.
+    $muda_entrega = function ($usr, $prod, $valor) use ($cha_assoc) {
+        executa_sql("UPDATE pedidoprodutos pp JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                        SET pp.pedprod_entregue = $valor
+                      WHERE p.ped_cha = $cha_assoc AND p.ped_usr = $usr AND pp.pedprod_prod = $prod");
+    };
+    $muda_entrega($usr_is, 1544, '1.25');
+    $muda_entrega($usr_ms, 1546, '0');
+    $muda_entrega($usr_mm, 1549, 'NULL');
+    $usr_iq = $associado('iq', $nuc_do_tipo('Quinzenal'), $asso('Integral'));
+    $conta_itens = function () use ($cha_assoc) {
+        return (int)valor_escalar("SELECT COUNT(*) FROM pedidoprodutos pp JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                                    WHERE p.ped_cha = $cha_assoc");
+    };
+    $n_itens_antes = $conta_itens();
+
+    $resultado2 = gera_pedidos_associacao($cha_assoc);
+    $falhou2 = array();
+    foreach ((array)$resultado2 as $r) if (empty($r['ok'])) $falhou2[] = $r['rotulo'];
+    verifica("gerar de novo roda todas as regras sem erro",
+        is_array($resultado2) && count($resultado2) > 0 && !count($falhou2), implode(' | ', $falhou2));
+    verifica("gerar de novo não mexe na entrega digitada nem na vazia",
+        $entregas($usr_is) === array(1544 => 1.25) && $entregas($usr_ms) === array(1546 => 0.0)
+        && $entregas($usr_mm) === array(1549 => null) && $entregas($usr_mq) === array(3974 => 1.0),
+        json_encode(array($entregas($usr_is), $entregas($usr_ms), $entregas($usr_mm), $entregas($usr_mq))));
+    verifica("quem virou associado depois sai com a entrega igual ao pedido",
+        $itens($usr_iq) === array(1547 => 1.0) && $entregas($usr_iq) === array(1547 => 1.0),
+        json_encode(array($itens($usr_iq), $entregas($usr_iq))));
+    verifica("gerar de novo só acrescenta o item de quem virou associado depois",
+        $conta_itens() === $n_itens_antes + 1, $n_itens_antes . ' -> ' . $conta_itens());
 }
 
 mysqli_rollback($conn_link);
