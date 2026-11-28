@@ -235,7 +235,7 @@
                        <option value="1"<?php echo(((int)$cha_aplica_taxa_nucleo === 1) ? " selected" : ""); ?>>Sim</option>
                    </select>
                   </div>
-            	  <span class="help-block">Sim: o acréscimo de cada núcleo se soma à taxa acima nos pedidos dos associados daquele núcleo. Vem do tipo de chamada.</span>
+            	  <span class="help-block">Sim: o acréscimo de cada núcleo se soma à taxa acima nos pedidos dos associados daquele núcleo. Vem preenchido pelo tipo de chamada. Padrão: Não para Associação e Campanha, Sim para os outros tipos.</span>
             </div>
 
 

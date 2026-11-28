@@ -170,7 +170,7 @@
                         <option value="1"<?php echo(((int)$prodt_aplica_taxa_nucleo === 1)?" selected" : ""); ?>>Sim</option>
                     </select>
                   </div>
-                  <span class="help-block">Sim: nas chamadas deste tipo, o acréscimo de cada núcleo se soma à taxa. A chamada copia este valor quando é criada.</span>
+                  <span class="help-block">Sim: nas chamadas deste tipo, o acréscimo de cada núcleo se soma à taxa. A chamada copia este valor quando é criada. Padrão: Não para Associação e Campanha, Sim para os outros tipos. Tipo novo começa em Não.</span>
             </div>
             
               <div class="form-group">
