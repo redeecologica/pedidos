@@ -697,6 +697,45 @@ verifica("e o cobrado alem do preco de venda soma as duas",
     is_array($rec_tx) && round($rec_tx['alem_da_venda'], 2) == 25.00,
     json_encode($rec_tx));
 
+// TAXA DO NÚCLEO: o acréscimo de cada núcleo, separado da taxa da Rede. Dois associados em
+// núcleos com +2% e +3%: 20 a 10 (200) e 7 a 10 (70). A Rede fica com a conta de hoje
+// (10,00 + 3,50); os núcleos, com o que a taxa inteira passa dela (14,00 − 10,00 e
+// 5,60 − 3,50).
+$cha_txn = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_aplica_taxa_nucleo)
+    VALUES (1,'2026-08-08 23:59:59','2026-07-28 00:00:00','2026-08-04 23:59:59',0.05,1)");
+executa_sql("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade)
+    VALUES (" . (int)$cha_txn . "," . (int)$prod_est_id . ",1)");
+executa_sql("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES (" . (int)$nuc_cf1 . ", 0.02, '2026-07-01 00:00:00', 1, NOW())");
+executa_sql("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES (" . (int)$nuc_cf2 . ", 0.03, '2026-07-01 00:00:00', 1, NOW())");
+$ped_txn1 = insere("INSERT INTO pedidos (ped_cha, ped_usr, ped_nuc, ped_fechado, ped_usr_associado)
+    VALUES (" . (int)$cha_txn . "," . (int)$usr_cf1 . "," . (int)$nuc_cf1 . ",1,'1')");
+executa_sql("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+    VALUES (" . (int)$ped_txn1 . "," . (int)$prod_est_id . ",20,20)");
+$ped_txn2 = insere("INSERT INTO pedidos (ped_cha, ped_usr, ped_nuc, ped_fechado, ped_usr_associado)
+    VALUES (" . (int)$cha_txn . "," . (int)$usr_cf2 . "," . (int)$nuc_cf2 . ",1,'1')");
+executa_sql("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+    VALUES (" . (int)$ped_txn2 . "," . (int)$prod_est_id . ",7,7)");
+
+$rec_txn = balanco_da_chamada($cha_txn);
+$rec_txn = (is_array($rec_txn) && isset($rec_txn['receita'])) ? $rec_txn['receita'] : null;
+verifica("a taxa da Rede segue a conta de hoje, com acrescimo ou sem",
+    is_array($rec_txn) && round($rec_txn['taxa'], 2) == 13.50, json_encode($rec_txn));
+verifica("a taxa dos nucleos e o que a taxa inteira passa da da Rede, pedido a pedido",
+    is_array($rec_txn) && isset($rec_txn['taxa_nucleos']) && round($rec_txn['taxa_nucleos'], 2) == 6.10,
+    json_encode($rec_txn));
+verifica("o cobrado alem da venda soma a taxa dos nucleos",
+    is_array($rec_txn) && round($rec_txn['alem_da_venda'], 2) == 19.60, json_encode($rec_txn));
+
+executa_sql("UPDATE chamadas SET cha_aplica_taxa_nucleo = 0 WHERE cha_id = " . (int)$cha_txn);
+$rec_txn0 = balanco_da_chamada($cha_txn);
+$rec_txn0 = (is_array($rec_txn0) && isset($rec_txn0['receita'])) ? $rec_txn0['receita'] : null;
+verifica("chamada que nao aplica: sem taxa dos nucleos, e a da Rede igual",
+    is_array($rec_txn0) && isset($rec_txn0['taxa_nucleos']) && $rec_txn0['taxa_nucleos'] === 0.0
+    && round($rec_txn0['taxa'], 2) == 13.50,
+    json_encode($rec_txn0));
+
 // A RECEITA NAO ENTRA NA CONTA. A mesma chamada sem taxa tem de devolver o mesmo
 // confirmado e o mesmo nao cobrado: se a taxa um dia vazar para a conta, e aqui que
 // aparece.

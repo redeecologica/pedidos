@@ -25,6 +25,10 @@
 //
 // O aviso de "funcionalidade em teste" fica na própria tela, ao lado do seletor de
 // chamada, onde quem for usar já está olhando.
+//
+// A ARRECADAÇÃO EM TAXAS separa a taxa da Rede do acréscimo de cada núcleo, com a mesma
+// regra do débito do cestante — que mora em taxa_nucleo.inc.php, e só lá.
+require_once(__DIR__ . "/taxa_nucleo.inc.php");
 
 
 // A barra de abas de ENTREGAS, com o Balanço no fim quando quem olha o alcança.
@@ -149,7 +153,8 @@ function compara_nome_de_nucleo($a, $b)
 // CONTRATO: array, ou null quando a chamada não existe ou a consulta não roda.
 function balanco_da_chamada($cha_id)
 {
-	$res = executa_sql("SELECT c.cha_id, c.cha_dt_entrega, c.cha_taxa_percentual, pt.prodt_nome, pt.prodt_mutirao "
+	$res = executa_sql("SELECT c.cha_id, c.cha_dt_entrega, c.cha_taxa_percentual, c.cha_dt_min, c.cha_aplica_taxa_nucleo, "
+	     . "pt.prodt_nome, pt.prodt_mutirao "
 	     . "FROM chamadas c "
 	     . "JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt "
 	     . "WHERE c.cha_id = " . prep_para_bd($cha_id));
@@ -350,7 +355,7 @@ function balanco_da_chamada($cha_id)
 	// tem de dizer o que os cestantes de fato pagam.
 	$taxa_pct = ($cha['cha_taxa_percentual'] === null) ? 0.0 : (float)$cha['cha_taxa_percentual'];
 
-	$sql = "SELECT ped.ped_id, ped.ped_usr_associado assoc, ";
+	$sql = "SELECT ped.ped_id, ped.ped_usr_associado assoc, ped.ped_nuc, ";
 	$sql.= "SUM(p.prod_valor_venda * pp.pedprod_entregue) venda, ";
 	$sql.= "SUM(p.prod_valor_venda_margem * pp.pedprod_entregue) com_margem ";
 	$sql.= "FROM pedidos ped ";
@@ -361,12 +366,19 @@ function balanco_da_chamada($cha_id)
 	$sql.= "  AND p.prod_ini_validade <= c.cha_dt_entrega AND p.prod_fim_validade >= c.cha_dt_entrega ";
 	$sql.= "WHERE ped.ped_cha = " . prep_para_bd($id) . " AND ped.ped_fechado = 1 ";
 	$sql.= "AND cp.chaprod_disponibilidade <> '0' AND pp.pedprod_entregue > 0 ";
-	$sql.= "GROUP BY ped.ped_id, ped.ped_usr_associado";
+	$sql.= "GROUP BY ped.ped_id, ped.ped_usr_associado, ped.ped_nuc";
 
 	$res = executa_sql($sql);
 	if (!$res) return null;
 
+	// O ACRÉSCIMO DE CADA NÚCLEO sai da mesma conta do débito (valores_da_taxa): a taxa
+	// inteira arredonda uma vez por pedido, a da Rede fica com a conta de hoje e o núcleo
+	// com a diferença. Sem histórico legível, nada de número: null, como o resto da função.
+	$historico = historico_de_taxas_dos_nucleos();
+	if ($historico === null) return null;
+
 	$taxa = 0.0;
+	$taxa_nucleos = 0.0;
 	$nao_associados = 0.0;
 	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
 	{
@@ -376,7 +388,11 @@ function balanco_da_chamada($cha_id)
 			// não associado abaixo do de associado, e a tela troca a palavra
 			$nao_associados += round((float)$r['com_margem'], 2) - $venda;
 		else
-			$taxa += round($venda * $taxa_pct, 2);
+		{
+			$v = valores_da_taxa($venda, taxas_do_pedido($cha, $r['ped_nuc'], $r['assoc'], $historico));
+			$taxa          += $v['rede'];
+			$taxa_nucleos += $v['nucleo'];
+		}
 	}
 
 	return array(
@@ -408,8 +424,10 @@ function balanco_da_chamada($cha_id)
 		'receita'     => array(
 			'taxa_percentual' => $taxa_pct,
 			'taxa'            => round($taxa, 2),
+			// o acréscimo dos núcleos, separado: é receita deles, e não da Rede
+			'taxa_nucleos'    => round($taxa_nucleos, 2),
 			'nao_associados'  => round($nao_associados, 2),
-			'alem_da_venda'   => round($taxa + $nao_associados, 2),
+			'alem_da_venda'   => round($taxa + $taxa_nucleos + $nao_associados, 2),
 		),
 	);
 }

@@ -494,6 +494,8 @@
       $rec       = $conf['receita'];
       $tem_taxa  = ($rec['taxa_percentual'] > 0.00001);
       $tem_nao_a = (abs($rec['nao_associados']) > 0.005);
+      // o acréscimo dos núcleos só aparece quando existe: sem ele a tabela fica como era
+      $tem_tx_nuc = (isset($rec['taxa_nucleos']) && $rec['taxa_nucleos'] > 0.005);
       $pct_taxa  = formata_numero_de_mysql(round($rec['taxa_percentual'] * 100, 2));
     ?>
     <p class="small" style="margin:16px 0 4px;"><strong>Arrecadação em taxas nesta chamada</strong><br>
@@ -508,6 +510,13 @@
         </tr>
         <?php } else { ?>
         <tr><td class="small text-muted" colspan="2">sem taxa nesta chamada</td></tr>
+        <?php } ?>
+        <?php if ($tem_tx_nuc) { ?>
+        <tr>
+          <td class="small">taxa dos núcleos
+            <span class="text-muted">&mdash; acréscimo de cada núcleo, sobre o entregue a associados</span></td>
+          <td class="text-right small"><?php echo(h(formata_moeda($rec['taxa_nucleos']))); ?></td>
+        </tr>
         <?php } ?>
         <?php if ($tem_nao_a) { ?>
         <tr>
