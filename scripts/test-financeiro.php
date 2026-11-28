@@ -885,6 +885,96 @@ verifica("no empate de data a derivada vem antes da gravada",
     "sequencia em $dt_entrega_velha = " . json_encode($seq));
 
 
+// NO MESMO DIA, A ENTREGA ANTES DO PAGAMENTO. Em produção a entrega leva a hora de
+// cha_dt_entrega, gravada às 23:59:59, e o pagamento leva a data do fato, às 00:00.
+// Ordenando por data e hora, o pagamento do dia da entrega saía primeiro, e o saldo
+// corrido mostrava um crédito que nunca existiu (retorno da equipe em 28/11/2026). As
+// horas aqui imitam as de produção de propósito: com hora igual, o desempate que já
+// existia bastava e o teste passaria pelo motivo errado. Cestante próprio, para não
+// mexer nas contagens do $usr_t.
+$md_usr = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Teste Mesmo Dia','tmesmodia','teste-mesmo-dia@dev.local','x','0',1)");
+$md_con = conta_do_cestante($md_usr, true);
+
+// 01/06: entrega ainda a confirmar (derivada) e um pagamento no mesmo dia.
+$md_cha_der = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (1, '2014-06-01 23:59:59', '2014-05-20 10:00:00', '2014-05-28 10:00:00', 0.10, '2014-07-01 10:00:00')");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($md_cha_der, 1, 2)");
+$md_ped = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+    VALUES ($md_usr, 1, 1, $md_cha_der, '1')");
+insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+    VALUES ($md_ped, 1, 5, 2)");
+$md_pag5 = lanca_transacao('2014-06-01 00:00:00', 'pagamento', $con_rede, $md_con, 5.00, 'md pagamento 5');
+
+// 07/06: pagamentos e um ajuste registrados ANTES das entregas, que é o caso de quem
+// lança o pagamento e só depois fecha a chamada. Duas chamadas no mesmo dia, como Secos
+// e Frescos de 12/09; os débitos congelados não precisam de pedido, porque o que se
+// confere aqui é a ordem, e o rótulo sai da chamada.
+$md_cha_c1 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (1, '2014-06-07 23:59:59', '2014-05-27 10:00:00', '2014-06-04 10:00:00', 0.10, '2014-07-07 10:00:00')");
+$md_cha_c2 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (2, '2014-06-07 23:59:59', '2014-05-27 10:00:00', '2014-06-04 10:00:00', 0.10, '2014-07-07 10:00:00')");
+$md_pag30 = lanca_transacao('2014-06-07 00:00:00', 'pagamento', $con_rede, $md_con, 30.00, 'md pagamento 30');
+$md_aju   = lanca_transacao('2014-06-07 00:00:00', 'ajuste',    $con_rede, $md_con,  1.00, 'md ajuste 1');
+$md_pag20 = lanca_transacao('2014-06-07 00:00:00', 'pagamento', $con_rede, $md_con, 20.00, 'md pagamento 20');
+$md_deb45 = lanca_transacao('2014-06-07 23:59:59', 'debito_entrega', $md_con, $con_rede, 45.00, 'entrega',
+                            array('cha' => $md_cha_c1));
+$md_deb7  = lanca_transacao('2014-06-07 23:59:59', 'debito_entrega', $md_con, $con_rede,  7.00, 'entrega',
+                            array('cha' => $md_cha_c2));
+
+$md_ext = extrato_do_cestante($md_usr);
+$md_ext = is_array($md_ext) ? $md_ext : array();
+
+$md_dia1 = array(); $md_dia7 = array();
+$md_saldo_fim1 = null; $md_saldo_deb45 = null; $md_ultima7 = null;
+foreach ($md_ext as $l)
+{
+    $dia = substr($l['dt'], 0, 10);
+    if ($dia === '2014-06-01') { $md_dia1[] = $l['situacao']; $md_saldo_fim1 = $l['saldo']; }
+    if ($dia === '2014-06-07')
+    {
+        $md_dia7[] = (int)$l['tra_id'];
+        $md_ultima7 = $l;
+        if ((int)$l['tra_id'] === (int)$md_deb45) $md_saldo_deb45 = $l['saldo'];
+    }
+}
+
+verifica("no mesmo dia, a entrega a confirmar vem antes do pagamento",
+    count($md_dia1) === 2 && $md_dia1 === array('derivado', 'gravado'),
+    "01/06 = " . json_encode($md_dia1));
+
+$md_esperado7 = array((int)$md_deb45, (int)$md_deb7, (int)$md_pag30, (int)$md_aju, (int)$md_pag20);
+verifica("no mesmo dia, as entregas congeladas vêm antes, mesmo registradas depois",
+    $md_dia7 === $md_esperado7,
+    "07/06 = " . json_encode($md_dia7) . " · esperado = " . json_encode($md_esperado7));
+
+// −45 −7 +30 +1 +20 = −1: o fim do dia é o mesmo nas duas ordens. O que muda é o meio,
+// e por isso a linha da entrega é conferida junto com a última.
+verifica("o saldo da entrega é o de antes do dia menos ela, e o do último pagamento é o do fim do dia",
+    $md_saldo_fim1 !== null && $md_saldo_deb45 !== null && $md_ultima7 !== null
+    && abs($md_saldo_deb45 - round($md_saldo_fim1 - 45.00, 2)) < 0.005
+    && abs($md_ultima7['saldo'] - round($md_saldo_fim1 - 1.00, 2)) < 0.005,
+    "fim de 01/06 = " . var_export($md_saldo_fim1, true)
+        . " · entrega de 45 = " . var_export($md_saldo_deb45, true)
+        . " · última de 07/06 = " . var_export($md_ultima7 ? $md_ultima7['saldo'] : null, true));
+
+$md_acum = 0.0;
+$md_bate = (count($md_ext) === 7);
+foreach ($md_ext as $l)
+{
+    $md_acum = round($md_acum + $l['valor'], 2);
+    if (abs($l['saldo'] - $md_acum) > 0.005) $md_bate = false;
+}
+verifica("o saldo de cada linha continua sendo a soma de tudo até ela",
+    $md_bate, "linhas = " . count($md_ext) . " · " . json_encode(array_map(function($l){
+        return array('dt' => $l['dt'], 'valor' => $l['valor'], 'saldo' => $l['saldo']); }, $md_ext)));
+
+$md_ult = ultimo_pagamento($md_ext);
+verifica("o último pagamento continua o último registrado",
+    $md_ult !== null && (int)$md_ult['tra_id'] === (int)$md_pag20,
+    "último = " . var_export($md_ult ? $md_ult['tra_id'] : null, true) . " · esperado = " . $md_pag20);
+
+
 // Consulta que NÃO RODA não pode virar extrato vazio: vazio diria ao cestante que
 // ele está quite. São DUAS consultas, e cada uma tem a sua alavanca.
 //

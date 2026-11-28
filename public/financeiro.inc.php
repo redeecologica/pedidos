@@ -874,17 +874,30 @@ function extrato_do_cestante($usr_id)
 
 	$linhas = array_merge($linhas, $gravadas);
 
-	// Ordena por data. No empate entre situações diferentes a derivada vem antes da
-	// gravada, que é a leitura natural: a entrega acontece, depois o pagamento.
+	// Ordena pelo DIA, e no mesmo dia a entrega vem antes de todo o resto: a entrega
+	// acontece, depois o pagamento. É a regra de extrato_do_produtor().
 	//
-	// Empate entre linhas da MESMA situação devolve 0, de propósito. usort é estável
-	// desde o PHP 8.0, então o empate preserva a ordem de inserção — que para as
-	// gravadas é o `ORDER BY t.tra_dt, t.tra_id` da consulta acima. Devolver 1 aqui
+	// Por que o dia, e não a data e hora: a entrega, congelada ou a confirmar, leva a hora
+	// de cha_dt_entrega, que é gravada às 23:59:59; o pagamento leva a data do fato, às
+	// 00:00. Pela hora, o pagamento feito no dia da entrega saía primeiro, e o saldo
+	// corrido mostrava um crédito que nunca existiu (retorno da equipe em 28/11/2026).
+	//
+	// Dentro de cada grupo do dia fica a ordem de antes: data e hora; no empate exato, a
+	// derivada antes da gravada; e empate entre linhas da MESMA situação devolve 0, de
+	// propósito. usort é estável desde o PHP 8.0, então o empate preserva a ordem de
+	// inserção — que para as gravadas é o `ORDER BY t.tra_dt, t.tra_id` da consulta
+	// acima, ou seja, os pagamentos do dia na ordem em que foram registrados. Devolver 1
 	// diria que cada uma das duas linhas é maior que a outra: comparador não
-	// antissimétrico, que o PHP não confere e que embaralha justamente a ordem que o
-	// SQL acabou de estabelecer. E o empate exato acontece de verdade —
-	// cha_dt_entrega e tra_dt são os dois datetime.
+	// antissimétrico, que o PHP não confere e que embaralha justamente a ordem que o SQL
+	// acabou de estabelecer.
 	usort($linhas, function($a, $b) {
+		$dia_a = substr($a['dt'], 0, 10); $dia_b = substr($b['dt'], 0, 10);
+		if ($dia_a !== $dia_b) return ($dia_a < $dia_b) ? -1 : 1;
+
+		$entrega_a = ($a['situacao'] === 'derivado' || $a['tipo'] === 'debito_entrega') ? 0 : 1;
+		$entrega_b = ($b['situacao'] === 'derivado' || $b['tipo'] === 'debito_entrega') ? 0 : 1;
+		if ($entrega_a !== $entrega_b) return $entrega_a - $entrega_b;
+
 		if ($a['dt'] !== $b['dt'])             return ($a['dt'] < $b['dt']) ? -1 : 1;
 		if ($a['situacao'] === $b['situacao']) return 0;
 		return ($a['situacao'] === 'derivado') ? -1 : 1;
