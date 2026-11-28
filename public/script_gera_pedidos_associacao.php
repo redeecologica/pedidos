@@ -30,7 +30,13 @@
 			$out_message .="<hr>";
 		}
 		
-		if($tudo_ok) 
+		if ($passos === null)
+		{
+			// o gerador recusa chamada que não existe ou cujo prazo de registro já passou
+			adiciona_mensagem_status(MSG_TIPO_ERRO, "Não foi possível gerar: confira se a chamada existe"
+				. " e se o prazo de registro da entrega ainda não passou.");
+		}
+		else if($tudo_ok) 
 		{			
 			adiciona_mensagem_status(MSG_TIPO_SUCESSO,"Pedidos gerados com sucesso.");
 		 }

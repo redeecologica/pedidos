@@ -11,18 +11,30 @@
 // RODAR DE NOVO na mesma chamada:
 //   - não duplica: um pedido por associado e um item por produto, pelas chaves da tabela;
 //   - repõe o pedido fechado e a quantidade 1 em quem já tinha;
-//   - NÃO mexe na entrega de item que já existia, digitada ou vazia; só item novo sai com 1;
-//   - não tira item de tipo antigo: quem trocou de tipo ou de núcleo fica com os dois, e a
-//     entrega do antigo tem de ir a 0 na mão.
+//   - NÃO mexe na entrega de item que já existia, digitada ou vazia; só LINHA nova sai com 1;
+//   - não tira item de tipo antigo: quem trocou de tipo ou de núcleo fica com os dois. E a
+//     tela de entrega, ao gravar, cria a linha de todos os produtos da chamada, vazias: para
+//     quem já teve a entrega gravada, o item do tipo novo já existe vazio e continua vazio.
+//     Nesse caso, conferir os dois itens da pessoa (o antigo a 0, o novo com a quantidade).
+//
+// PRAZO VENCIDO NÃO GERA: com a entrega já preenchida, gerar numa chamada antiga ou já
+// fechada criaria cobrança num mês fechado, que a tela de entrega não deixa mais corrigir.
 //
 // CONTRATO: lista dos passos, na ordem em que rodaram, cada um com 'rotulo', 'ok' e
-// 'afetados'; null quando a chamada não é um número. Um passo que falha não interrompe os
-// outros, como sempre foi na página.
+// 'afetados'; null quando a chamada não é um número, não existe ou já passou do prazo de
+// registro da entrega (chamada sem prazo gera). Um passo que falha não interrompe os outros,
+// como sempre foi na página.
 function gera_pedidos_associacao($cha_id)
 {
 	if (!is_string($cha_id) && !is_int($cha_id)) return null;
 	if (!ctype_digit((string)$cha_id) || (int)$cha_id <= 0) return null;
 	$cha = prep_para_bd($cha_id);
+
+	$res = executa_sql("SELECT (cha_dt_prazo_contabil IS NOT NULL AND cha_dt_prazo_contabil <= NOW()) vencido
+	                      FROM chamadas WHERE cha_id = " . $cha);
+	if (!$res) return null;
+	$ch = mysqli_fetch_assoc($res);
+	if (!$ch || (int)$ch['vencido'] === 1) return null;
 
 	$sqls = array();
 	$labels = array();

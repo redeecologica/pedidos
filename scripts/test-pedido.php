@@ -441,6 +441,23 @@ if ($tem_gerador)
         json_encode(array($itens($usr_iq), $entregas($usr_iq))));
     verifica("gerar de novo só acrescenta o item de quem virou associado depois",
         $conta_itens() === $n_itens_antes + 1, $n_itens_antes . ' -> ' . $conta_itens());
+
+    // PRAZO VENCIDO NÃO GERA. Com a entrega preenchida, gerar numa chamada antiga ou já
+    // fechada criaria cobrança num mês fechado, que a tela de entrega não deixa mais corrigir
+    // (ela recusa gravar depois do prazo). Chamada sem prazo continua gerando.
+    $cha_vencida = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES ($prodt_assoc, NOW() - INTERVAL 20 DAY, NOW() - INTERVAL 30 DAY, NOW() - INTERVAL 25 DAY, 0, NOW() - INTERVAL 1 DAY)");
+    verifica("chamada com o prazo vencido não gera pedido nenhum",
+        gera_pedidos_associacao($cha_vencida) === null
+        && (int)valor_escalar("SELECT COUNT(*) FROM pedidos WHERE ped_cha = $cha_vencida") === 0,
+        "pedidos criados: " . valor_escalar("SELECT COUNT(*) FROM pedidos WHERE ped_cha = $cha_vencida"));
+    $cha_sem_prazo = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES ($prodt_assoc, NOW() + INTERVAL 10 DAY, NOW(), NOW() + INTERVAL 5 DAY, 0, NULL)");
+    $resultado_sem_prazo = gera_pedidos_associacao($cha_sem_prazo);
+    verifica("chamada sem prazo continua gerando",
+        is_array($resultado_sem_prazo) && $itens($usr_is) !== array()
+        && (int)valor_escalar("SELECT COUNT(*) FROM pedidos WHERE ped_cha = $cha_sem_prazo AND ped_usr = $usr_is") === 1);
+    verifica("chamada que não existe não gera nada", gera_pedidos_associacao(999999999) === null);
 }
 
 mysqli_rollback($conn_link);
