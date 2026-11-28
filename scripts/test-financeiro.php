@@ -5116,6 +5116,31 @@ verifica("base pequena: a linha do nucleo aparece com 0,00", count($l3) === 2 &&
 verifica("Campanha (0%): uma linha de 0%, como hoje",
     linhas_da_taxa(50.00, array('rede' => 0.0, 'nucleo' => 0.0)) == array(array('texto' => "taxa de 0% para associado", 'valor' => 0.0)));
 
+// ---------------------------------------------------------------------------
+echo "\ntaxa do nucleo: historico ilegivel e null em todo consumidor de dinheiro\n";
+// ---------------------------------------------------------------------------
+// CONTRATO do módulo: sem o histórico, nenhuma conta de dinheiro sai — null, e a tela
+// mostra erro. Um consumidor que perdesse o seu `if ($historico === null)` cobraria sem o
+// acréscimo, calado. A sombra tira nuctx_percentual, e a leitura do histórico é recusada;
+// as outras consultas de cada função rodam normalmente.
+executa_sql("CREATE TEMPORARY TABLE nucleotaxas (
+    nuctx_id int(10) unsigned NOT NULL, nuctx_nuc mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");
+$sombra_deb  = debitos_derivados($usr_t);
+$sombra_mat  = debitos_a_materializar($cha_eq);
+$sombra_nuc  = resultado_do_nucleo($nuc_e2, $ano_eq, $mes_eq);
+$sombra_rede = resultado_da_rede($ano_eq);
+$sombra_bal  = balanco_da_chamada($cha_eq);
+executa_sql("DROP TEMPORARY TABLE nucleotaxas");
+verifica("historico ilegivel: o debito derivado e null", $sombra_deb === null, gettype($sombra_deb));
+verifica("historico ilegivel: a previa do fechamento e null", $sombra_mat === null, gettype($sombra_mat));
+verifica("historico ilegivel: o equilibrio do nucleo e null", $sombra_nuc === null, gettype($sombra_nuc));
+verifica("historico ilegivel: o resultado da Rede e null", $sombra_rede === null, gettype($sombra_rede));
+verifica("historico ilegivel: a Conferencia em R\$ e null", $sombra_bal === null, gettype($sombra_bal));
+verifica("e com o historico de volta, as cinco respondem",
+    is_array(debitos_derivados($usr_t)) && is_array(debitos_a_materializar($cha_eq))
+    && is_array(resultado_do_nucleo($nuc_e2, $ano_eq, $mes_eq)) && is_array(resultado_da_rede($ano_eq))
+    && is_array(balanco_da_chamada($cha_eq)));
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
