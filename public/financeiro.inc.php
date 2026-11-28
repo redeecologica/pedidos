@@ -2967,6 +2967,56 @@ function rateios_do_nucleo($nuc_id, $de, $ate)
 }
 
 
+// A parte do núcleo na taxa, somada pedido a pedido, por mês de entrega — a linha "taxa do
+// núcleo" do equilíbrio e a "taxa dos núcleos" do resultado da Rede.
+//
+// POR PEDIDO, e não somando tudo e aplicando o percentual no fim: o débito do cestante
+// arredonda por pedido (valores_da_taxa), e a soma do equilíbrio tem de ser a soma do que
+// os cestantes devem. Os filtros são os mesmos da receita: pedido fechado, produto
+// disponível, preço na janela da entrega. Só entram pedido de associado e chamada que
+// aplica o acréscimo; o resto vale zero e não precisa vir.
+//
+// $nucs vazio devolve array() sem consultar — é o atalho de quem não tem histórico.
+//
+// CONTRATO: array(mes => valor), ou null quando a consulta não roda.
+function soma_do_acrescimo_dos_nucleos($nucs, $de, $ate, $historico)
+{
+	if (count($nucs) === 0) return array();
+
+	$lista = array();
+	foreach ($nucs as $n) $lista[] = prep_para_bd((int)$n);
+
+	$sql = "SELECT p.ped_id, p.ped_nuc, p.ped_usr_associado, MONTH(c.cha_dt_entrega) m, ";
+	$sql.= "c.cha_taxa_percentual, c.cha_aplica_taxa_nucleo, c.cha_dt_min, ";
+	$sql.= "SUM(pr.prod_valor_venda * pp.pedprod_entregue) venda ";
+	$sql.= "FROM pedidos p ";
+	$sql.= "JOIN pedidoprodutos pp  ON pp.pedprod_ped = p.ped_id ";
+	$sql.= "JOIN chamadas c         ON c.cha_id = p.ped_cha ";
+	$sql.= "JOIN chamadaprodutos cp ON cp.chaprod_cha = p.ped_cha AND cp.chaprod_prod = pp.pedprod_prod ";
+	$sql.= "JOIN produtos pr        ON pr.prod_id = pp.pedprod_prod ";
+	$sql.= "WHERE p.ped_nuc IN (" . implode(',', $lista) . ") AND p.ped_fechado = 1 ";
+	$sql.= "AND p.ped_usr_associado <> '0' AND c.cha_aplica_taxa_nucleo = 1 ";
+	$sql.= "AND cp.chaprod_disponibilidade <> '0' ";
+	$sql.= "AND pr.prod_ini_validade <= c.cha_dt_entrega AND pr.prod_fim_validade >= c.cha_dt_entrega ";
+	$sql.= "AND c.cha_dt_entrega >= " . prep_para_bd($de) . " AND c.cha_dt_entrega < " . prep_para_bd($ate) . " ";
+	$sql.= "GROUP BY p.ped_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$por_mes = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$v = valores_da_taxa(round((float)$r['venda'], 2),
+			taxas_do_pedido($r, $r['ped_nuc'], $r['ped_usr_associado'], $historico));
+		$m = (int)$r['m'];
+		$por_mes[$m] = round((isset($por_mes[$m]) ? $por_mes[$m] : 0.0) + $v['nucleo'], 2);
+	}
+
+	return $por_mes;
+}
+
+
 // Resultado mensal do núcleo — o "ponto de equilíbrio" da planilha. Responde a única
 // pergunta que o caixa não responde: este núcleo se paga?
 //
@@ -2975,6 +3025,8 @@ function rateios_do_nucleo($nuc_id, $de, $ate)
 //
 //   associação          a anuidade, que entra como chamada de tipo Associação
 //   taxa                o percentual da chamada sobre o pedido do associado
+//   taxa do núcleo      o acréscimo que o próprio núcleo põe sobre a taxa da chamada
+//                       (taxa_nucleo.inc.php) — receita dele, para fechar o equilíbrio
 //   margem não assoc.   prod_valor_venda_margem menos a compra, para quem não é sócio
 //   margem no produto   venda menos compra; quase sempre zero, porque a Rede repassa a custo
 //
@@ -3034,9 +3086,21 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 	$row = mysqli_fetch_array($res, MYSQLI_ASSOC);
 
 	$v = function ($x) { return ($x === null) ? 0.0 : round((float)$x, 2); };
+
+	// ---- o acréscimo do núcleo: receita DELE, que a taxa da Rede não inclui ----
+	// Sem histórico para este núcleo a consulta nem roda: é o caso de quase todos, e o
+	// equilíbrio de hoje não fica mais lento por causa de quem não usa o acréscimo.
+	$historico = historico_de_taxas_dos_nucleos();
+	if ($historico === null) return null;
+	$acrescimo = isset($historico[(int)$nuc_id])
+	           ? soma_do_acrescimo_dos_nucleos(array((int)$nuc_id), $de, $ate, $historico)
+	           : array();
+	if ($acrescimo === null) return null;
+
 	$receita = array(
 		'associacao'           => $v($row ? $row['associacao'] : null),
 		'taxa'                 => $v($row ? $row['taxa'] : null),
+		'taxa_nucleo'          => round(array_sum($acrescimo), 2),
 		'margem_nao_associado' => $v($row ? $row['margem_nao_assoc'] : null),
 		'margem_produto'       => $v($row ? $row['margem_produto'] : null),
 		// doação, rendimento de conta: receita do PRÓPRIO núcleo, por decisão do time.
@@ -4206,7 +4270,7 @@ function resultado_da_rede($ano)
 	$zeros = array();
 	for ($m = 1; $m <= 12; $m++)
 		$zeros[$m] = array(
-			'associacao' => 0.0, 'taxa' => 0.0, 'margem_nao_associado' => 0.0,
+			'associacao' => 0.0, 'taxa' => 0.0, 'taxa_nucleos' => 0.0, 'margem_nao_associado' => 0.0,
 			'margem_produto' => 0.0, 'outras' => 0.0, 'receitas_rede' => 0.0, 'receita' => 0.0,
 			'despesas_nucleos' => 0.0, 'despesas_rede' => 0.0, 'custo' => 0.0,
 			'rateado' => 0.0, 'sobra' => 0.0, 'resultado' => 0.0,
@@ -4250,6 +4314,18 @@ function resultado_da_rede($ano)
 		$mes[$m]['margem_nao_associado'] = $v($r['margem_na']);
 		$mes[$m]['margem_produto']       = $v($r['margem_a']);
 	}
+
+	// ---- o acréscimo dos núcleos: receita deles, na linha própria e DENTRO do total ----
+	// O resultado da Rede é a operação inteira, e já conta as despesas e as outras receitas
+	// dos núcleos. Fora do total, a conferência (soma dos núcleos − sobra + receitas da Rede)
+	// deixaria de fechar no primeiro núcleo com acréscimo. Só os núcleos com histórico entram
+	// na consulta; sem nenhum, ela nem roda.
+	$historico = historico_de_taxas_dos_nucleos();
+	if ($historico === null) return null;
+	$acrescimo = soma_do_acrescimo_dos_nucleos(array_keys($historico), $de, $ate, $historico);
+	if ($acrescimo === null) return null;
+	foreach ($acrescimo as $m => $valor)
+		if (isset($mes[$m])) $mes[$m]['taxa_nucleos'] = round($valor, 2);
 
 	// ---- despesas e outras receitas lançadas nos caixas dos núcleos ----
 	$sql = "SELECT MONTH(t.tra_dt) m, t.tra_tipo tipo, SUM(ABS(l.lan_valor)) v ";
@@ -4320,7 +4396,7 @@ function resultado_da_rede($ano)
 	unset($ano_tot['antes_do_corte']);
 	foreach ($mes as $m => $x)
 	{
-		$mes[$m]['receita'] = round($x['associacao'] + $x['taxa'] + $x['margem_nao_associado']
+		$mes[$m]['receita'] = round($x['associacao'] + $x['taxa'] + $x['taxa_nucleos'] + $x['margem_nao_associado']
 		                          + $x['margem_produto'] + $x['outras'] + $x['receitas_rede'], 2);
 		$mes[$m]['custo']   = round($x['despesas_nucleos'] + $x['despesas_rede'], 2);
 		$mes[$m]['sobra']   = round($x['despesas_rede'] - $x['rateado'], 2);

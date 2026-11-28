@@ -264,13 +264,14 @@
   <thead>
     <tr>
       <th rowspan="2">Mês</th>
-      <th colspan="5" class="text-center">O que a Rede gerou de próprio</th>
+      <th colspan="6" class="text-center">O que a Rede gerou de próprio</th>
       <th colspan="2" class="text-center">O que custou</th>
       <th rowspan="2" class="text-right">Resultado</th>
     </tr>
     <tr>
       <th class="text-right">Associação</th>
       <th class="text-right">Taxa</th>
+      <th class="text-right" title="acréscimo de cada núcleo sobre a taxa da chamada">Taxa dos núcleos</th>
       <th class="text-right">Margem</th>
       <th class="text-right" title="receitas lançadas nos caixas dos núcleos">Outras</th>
       <th class="text-right" title="rendimento e outras receitas lançadas nas contas da Rede">Receitas da Rede</th>
@@ -295,6 +296,7 @@
       <td><?php echo(h($nome_mes[$m])); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['associacao']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['taxa']))); ?></td>
+      <td class="text-right"><?php echo(h(formata_moeda($x['taxa_nucleos']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['margem_nao_associado'] + $x['margem_produto']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['outras']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['receitas_rede']))); ?></td>
@@ -311,7 +313,7 @@
     </tr>
   <?php }
     if (!$algum) { ?>
-    <tr><td colspan="9" class="text-muted">
+    <tr><td colspan="10" class="text-muted">
       <?php if ($pulados_corte >= 12) { ?>
         Todo o ano de <?php echo(h($ano)); ?> é anterior ao início da contabilidade
         (<?php echo(h(date('m/Y', strtotime($des['corte'])))); ?>), e por isso não há
@@ -325,6 +327,7 @@
       <th>o ano</th>
       <th class="text-right"><?php echo(h(formata_moeda($a['associacao']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['taxa']))); ?></th>
+      <th class="text-right"><?php echo(h(formata_moeda($a['taxa_nucleos']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['margem_nao_associado'] + $a['margem_produto']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['outras']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['receitas_rede']))); ?></th>

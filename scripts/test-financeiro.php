@@ -5027,6 +5027,75 @@ verifica("o debito congelado grava o total com o acrescimo",
     is_array($mat_dc) && $mat_dc['lancados'] === 1 && round((float)$congelado_dc, 2) == round($e_tx + $x_tx['total'], 2),
     var_export($mat_dc, true) . " congelado=" . var_export($congelado_dc, true));
 
+// ---------------------------------------------------------------------------
+echo "\ntaxa do nucleo: equilibrio e Rede\n";
+// ---------------------------------------------------------------------------
+// O mês da entrega vem do banco. A Rede se mede pela DIFERENÇA antes e depois do fixture:
+// a cópia de produção pode ter acréscimos de verdade no mesmo mês, e as seções de cima
+// também deixaram pedidos com acréscimo nele.
+$ano_eq = (int)valor_escalar("SELECT YEAR(NOW() - INTERVAL 3 DAY)");
+$mes_eq = (int)valor_escalar("SELECT MONTH(NOW() - INTERVAL 3 DAY)");
+$rr_antes_eq = resultado_da_rede($ano_eq);
+
+$nuc_e2 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuce2', 'Nucleo eq +2', 0)");
+$nuc_e4 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuce4', 'Nucleo eq +4', 0)");
+$nuc_e0 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuce0', 'Nucleo eq sem', 0)");
+insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_e2, 0.02, NOW() - INTERVAL 20 DAY, 1, NOW())");
+insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_e4, 0.04, NOW() - INTERVAL 20 DAY, 1, NOW())");
+
+$usr_eq = array();
+foreach (array('a', 'b', 'c', 'd') as $s)
+    $usr_eq[$s] = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+        VALUES ('Teste Eq $s', 'teq$s', 'teq$s@dev.local', 'x', '0', 1)");
+
+$cha_eq = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil, cha_aplica_taxa_nucleo)
+    VALUES (1, NOW() - INTERVAL 3 DAY, NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 5 DAY, 0.05, NOW() + INTERVAL 5 DAY, 1)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_eq, 1, 2)");
+foreach (array(array('a', 1, $nuc_e2, 3), array('b', 1, $nuc_e4, 5), array('c', 0, $nuc_e2, 4), array('d', 1, $nuc_e0, 1)) as $p)
+{
+    list($s, $assoc, $nuc_p, $qtd) = $p;
+    $ped_eq = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+        VALUES (" . (int)$usr_eq[$s] . ", $assoc, $nuc_p, $cha_eq, '1')");
+    insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+        VALUES ($ped_eq, 1, $qtd, $qtd)");
+}
+
+$n2_eq = valores_da_taxa(round(3 * $preco_hoje, 2), array('rede' => 0.05, 'nucleo' => 0.02));
+$n4_eq = valores_da_taxa(round(5 * $preco_hoje, 2), array('rede' => 0.05, 'nucleo' => 0.04));
+
+$r_e2 = resultado_do_nucleo($nuc_e2, $ano_eq, $mes_eq);
+$rec_e2 = is_array($r_e2) ? $r_e2['receita'] : null;
+verifica("equilibrio: a linha nova soma a parte do nucleo, pedido a pedido",
+    is_array($rec_e2) && isset($rec_e2['taxa_nucleo']) && $rec_e2['taxa_nucleo'] == $n2_eq['nucleo'],
+    json_encode($rec_e2) . " esperado " . $n2_eq['nucleo']);
+verifica("a linha da taxa da Rede segue a conta de hoje",
+    is_array($rec_e2) && $rec_e2['taxa'] == round(3 * $preco_hoje * 0.05, 2), json_encode($rec_e2));
+$soma_e2 = 0.0;
+if (is_array($rec_e2)) foreach ($rec_e2 as $k => $val) if ($k !== 'total') $soma_e2 += $val;
+verifica("o total da receita inclui a linha nova",
+    is_array($rec_e2) && isset($rec_e2['taxa_nucleo']) && $rec_e2['total'] == round($soma_e2, 2), json_encode($rec_e2));
+$r_e0 = resultado_do_nucleo($nuc_e0, $ano_eq, $mes_eq);
+verifica("nucleo sem historico: linha zero",
+    is_array($r_e0) && isset($r_e0['receita']['taxa_nucleo']) && $r_e0['receita']['taxa_nucleo'] === 0.0,
+    is_array($r_e0) ? json_encode($r_e0['receita']) : var_export($r_e0, true));
+
+$rr_eq = resultado_da_rede($ano_eq);
+$m_eq  = (is_array($rr_eq) && isset($rr_eq['meses'][$mes_eq])) ? $rr_eq['meses'][$mes_eq] : null;
+$m_ant = (is_array($rr_antes_eq) && isset($rr_antes_eq['meses'][$mes_eq])) ? $rr_antes_eq['meses'][$mes_eq] : null;
+verifica("Rede: a linha dos nucleos cresce exatamente pela soma das linhas dos nucleos novos",
+    is_array($m_eq) && is_array($m_ant) && isset($m_eq['taxa_nucleos'], $m_ant['taxa_nucleos'])
+    && round($m_eq['taxa_nucleos'] - $m_ant['taxa_nucleos'], 2) == round($n2_eq['nucleo'] + $n4_eq['nucleo'], 2),
+    json_encode($m_eq));
+verifica("Rede: a receita do mes conta a linha nova",
+    is_array($m_eq) && isset($m_eq['taxa_nucleos'])
+    && $m_eq['receita'] == round($m_eq['associacao'] + $m_eq['taxa'] + $m_eq['margem_nao_associado']
+        + $m_eq['margem_produto'] + $m_eq['outras'] + $m_eq['receitas_rede'] + $m_eq['taxa_nucleos'], 2),
+    json_encode($m_eq));
+verifica("Rede: o total do ano tambem traz a linha",
+    is_array($rr_eq) && isset($rr_eq['ano_total']['taxa_nucleos']));
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

@@ -127,6 +127,7 @@
           $rotulos_receita = array(
               'associacao'           => 'associação',
               'taxa'                 => 'taxa sobre pedidos de associados',
+              'taxa_nucleo'          => 'taxa do núcleo sobre pedidos de associados',
               'margem_nao_associado' => 'margem de não associados',
               'margem_produto'       => 'margem no produto',
               'outras'               => 'doações e outras receitas do núcleo',
