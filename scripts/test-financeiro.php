@@ -4944,6 +4944,89 @@ verifica("nucleo inexistente e recusado", registra_taxa_do_nucleo(99999999, '2',
 
 $_SESSION = $sessao_antes_tx;
 
+// ---------------------------------------------------------------------------
+echo "\ntaxa do nucleo: debito\n";
+// ---------------------------------------------------------------------------
+// Núcleos próprios da seção, com o acréscimo começando antes da abertura da chamada.
+$nuc_d2 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucd2', 'Nucleo +2', 0)");
+$nuc_d4 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucd4', 'Nucleo +4', 0)");
+insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_d2, 0.02, NOW() - INTERVAL 20 DAY, 1, NOW())");
+insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_d4, 0.04, NOW() - INTERVAL 20 DAY, 1, NOW())");
+
+$cha_dn = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil, cha_aplica_taxa_nucleo)
+    VALUES (1, NOW() - INTERVAL 3 DAY, NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 5 DAY, 0.05, NOW() + INTERVAL 5 DAY, 1)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_dn, 1, 2)");
+$ped_dn = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+    VALUES ($usr_t, 1, $nuc_d2, $cha_dn, '1')");
+insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue) VALUES ($ped_dn, 1, 2, 2)");
+$ped_dn2 = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+    VALUES ($usr_t2, 0, $nuc_d2, $cha_dn, '1')");
+insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue) VALUES ($ped_dn2, 1, 2, 2)");
+
+function linha_do_debito_tx($deb, $cha)
+{
+    foreach ((array)$deb as $l) if ((int)$l['cha_id'] === (int)$cha) return $l;
+    return null;
+}
+
+$e_tx = round(2 * $preco_hoje, 2);
+$x_tx = valores_da_taxa($e_tx, array('rede' => 0.05, 'nucleo' => 0.02));
+
+$l_tx = linha_do_debito_tx(debitos_derivados($usr_t), $cha_dn);
+verifica("debito derivado com acrescimo: entregue + total de 5% + 2%",
+    is_array($l_tx) && $l_tx['valor'] == round($e_tx + $x_tx['total'], 2) && $l_tx['taxa'] == $x_tx['total']
+    && isset($l_tx['taxa_rede'], $l_tx['taxa_nucleo'])
+    && $l_tx['taxa_rede'] == $x_tx['rede'] && $l_tx['taxa_nucleo'] == $x_tx['nucleo'],
+    json_encode($l_tx) . " esperado " . json_encode($x_tx) . " sobre $e_tx");
+
+$l_tx2 = linha_do_debito_tx(debitos_derivados($usr_t2), $cha_dn);
+verifica("nao associado nao paga acrescimo",
+    is_array($l_tx2) && $l_tx2['taxa'] === 0.0 && isset($l_tx2['taxa_nucleo']) && $l_tx2['taxa_nucleo'] === 0.0,
+    json_encode($l_tx2));
+
+$m_tx = linha_mat(debitos_a_materializar($cha_dn), $usr_t);
+verifica("a previa do fechamento bate com o derivado, acrescimo incluido",
+    is_array($m_tx) && is_array($l_tx) && isset($m_tx['taxa_nucleo'], $m_tx['taxa_rede'])
+    && $m_tx['valor'] == $l_tx['valor'] && $m_tx['taxa'] == $l_tx['taxa']
+    && $m_tx['taxa_rede'] == $l_tx['taxa_rede'] && $m_tx['taxa_nucleo'] == $l_tx['taxa_nucleo'],
+    json_encode($m_tx));
+
+// Foco da revisão 1: quem troca de núcleo com a chamada aberta leva o pedido junto
+// (cestante.php:165-170), e o pedido passa ao acréscimo do núcleo novo.
+executa_sql("UPDATE pedidos SET ped_nuc = $nuc_d4 WHERE ped_id = $ped_dn");
+$x_tx4 = valores_da_taxa($e_tx, array('rede' => 0.05, 'nucleo' => 0.04));
+$l_tx4 = linha_do_debito_tx(debitos_derivados($usr_t), $cha_dn);
+$m_tx4 = linha_mat(debitos_a_materializar($cha_dn), $usr_t);
+verifica("pedido que muda de nucleo leva o acrescimo do nucleo novo",
+    is_array($l_tx4) && isset($l_tx4['taxa_nucleo']) && $l_tx4['taxa_nucleo'] == $x_tx4['nucleo']
+    && is_array($m_tx4) && isset($m_tx4['taxa_nucleo']) && $m_tx4['taxa_nucleo'] == $x_tx4['nucleo'],
+    json_encode($l_tx4) . " / " . json_encode($m_tx4));
+
+executa_sql("UPDATE chamadas SET cha_aplica_taxa_nucleo = 0 WHERE cha_id = $cha_dn");
+$l_tx0 = linha_do_debito_tx(debitos_derivados($usr_t), $cha_dn);
+verifica("chamada que nao aplica: debito igual ao de hoje",
+    is_array($l_tx0) && isset($l_tx0['taxa_nucleo']) && $l_tx0['taxa_nucleo'] === 0.0
+    && $l_tx0['valor'] == round($e_tx + round($e_tx * 0.05, 2), 2),
+    json_encode($l_tx0));
+
+// O congelado grava o total, acréscimo incluído: o prazo já passou, então materializa.
+$cha_dc = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil, cha_aplica_taxa_nucleo)
+    VALUES (1, NOW() - INTERVAL 3 DAY, NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 5 DAY, 0.05, NOW() - INTERVAL 1 DAY, 1)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_dc, 1, 2)");
+$ped_dc = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+    VALUES ($usr_t, 1, $nuc_d2, $cha_dc, '1')");
+insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue) VALUES ($ped_dc, 1, 2, 2)");
+$mat_dc = materializa_debitos_da_chamada($cha_dc);
+$congelado_dc = valor_escalar("SELECT ABS(l.lan_valor) FROM transacoes t
+    JOIN lancamentos l ON l.lan_tra = t.tra_id
+    JOIN contas c ON c.con_id = l.lan_con AND c.con_tipo = 'cestante' AND c.con_usr = $usr_t
+    WHERE t.tra_tipo = 'debito_entrega' AND t.tra_cha = $cha_dc");
+verifica("o debito congelado grava o total com o acrescimo",
+    is_array($mat_dc) && $mat_dc['lancados'] === 1 && round((float)$congelado_dc, 2) == round($e_tx + $x_tx['total'], 2),
+    var_export($mat_dc, true) . " congelado=" . var_export($congelado_dc, true));
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

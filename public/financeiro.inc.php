@@ -608,7 +608,12 @@ function debitos_derivados($usr_id)
 {
 	$usr_bd = prep_para_bd($usr_id);
 
+	// cha_dt_min, cha_aplica_taxa_nucleo e ped_nuc decidem o acréscimo do núcleo
+	// (taxa_nucleo.inc.php). Entram no SELECT e NÃO no GROUP BY: há um pedido só por
+	// cestante e chamada (chave única em pedidos), e o teste de consulta recusada
+	// (test-financeiro.php) depende de ONLY_FULL_GROUP_BY recusar esta consulta.
 	$sql = "SELECT c.cha_id, pt.prodt_nome, c.cha_dt_entrega, c.cha_taxa_percentual, p.ped_usr_associado, ";
+	$sql.= "c.cha_dt_min, c.cha_aplica_taxa_nucleo, p.ped_nuc, ";
 	$sql.= "SUM(IF(p.ped_usr_associado = '0', pr.prod_valor_venda_margem, pr.prod_valor_venda) * pp.pedprod_entregue) valor_entregue, ";
 	$sql.= "((c.cha_dt_prazo_contabil IS NOT NULL) AND (c.cha_dt_prazo_contabil <= NOW())) congelavel ";
 	$sql.= "FROM pedidos p ";
@@ -639,22 +644,30 @@ function debitos_derivados($usr_id)
 	$res = executa_sql($sql);
 	if (!$res) return null;              // consulta não rodou — ver o CONTRATO acima
 
+	// O histórico dos acréscimos, lido uma vez. Ilegível é o mesmo null do CONTRATO: sem
+	// ele o débito sairia sem o acréscimo, e a tela diria que o cestante deve menos.
+	$historico = historico_de_taxas_dos_nucleos();
+	if ($historico === null) return null;
+
 	$linhas = array();
 
 	while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
 	{
 		$entregue = round((float)$row['valor_entregue'], 2);
-		// não-associado já paga o preço com margem embutido; taxa só para associado
-		$taxa = ($row['ped_usr_associado'] == '0') ? 0.0
-		      : round($entregue * (float)$row['cha_taxa_percentual'], 2);
+		// Não associado já paga o preço com margem embutido e nenhuma taxa; o associado
+		// paga a da chamada e o acréscimo do núcleo do pedido. 'taxa' é o total das duas.
+		$v = valores_da_taxa($entregue,
+			taxas_do_pedido($row, $row['ped_nuc'], $row['ped_usr_associado'], $historico));
 
 		$linhas[] = array(
 			'cha_id'         => $row['cha_id'],
 			'prodt_nome'     => $row['prodt_nome'],
 			'cha_dt_entrega' => $row['cha_dt_entrega'],
 			'valor_entregue' => $entregue,
-			'taxa'           => $taxa,
-			'valor'          => round($entregue + $taxa, 2),
+			'taxa'           => $v['total'],
+			'taxa_rede'      => $v['rede'],
+			'taxa_nucleo'    => $v['nucleo'],
+			'valor'          => round($entregue + $v['total'], 2),
 			'congelavel'     => ((int)$row['congelavel'] === 1),
 		);
 	}
@@ -3885,7 +3898,10 @@ function debitos_a_materializar($cha_id)
 	$cha = mysqli_fetch_array($res, MYSQLI_ASSOC);
 	if (!$cha) return null;
 
+	// O acréscimo do núcleo sai do núcleo do pedido e da abertura da chamada, como em
+	// debitos_derivados(). Um pedido por cestante e chamada, então ped_nuc é um só aqui.
 	$sql = "SELECT p.ped_usr usr, u.usr_nome_curto nome, c.cha_taxa_percentual taxa, ";
+	$sql.= "c.cha_aplica_taxa_nucleo, c.cha_dt_min, p.ped_nuc, ";
 	$sql.= "p.ped_usr_associado assoc, ";
 	$sql.= "SUM(IF(p.ped_usr_associado = '0', pr.prod_valor_venda_margem, pr.prod_valor_venda) ";
 	$sql.= "    * pp.pedprod_entregue) entregue ";
@@ -3919,22 +3935,29 @@ function debitos_a_materializar($cha_id)
 	$ja = array();
 	while ($r = mysqli_fetch_array($res_ja, MYSQLI_ASSOC)) $ja[(int)$r['usr']] = true;
 
+	$historico = historico_de_taxas_dos_nucleos();
+	if ($historico === null) return null;
+
 	$linhas = array();
 	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
 	{
 		$entregue = round((float)$r['entregue'], 2);
-		// não-associado já paga o preço com margem embutido; taxa só para associado —
-		// a mesma regra de debitos_derivados()
-		$taxa = ((string)$r['assoc'] === '0') ? 0.0
-		      : round($entregue * (float)$r['taxa'], 2);
+		// a mesma regra de debitos_derivados(): não associado não paga taxa nenhuma; o
+		// associado paga a da chamada e o acréscimo do núcleo do pedido, e 'taxa' é o total
+		$cha_r = array('cha_taxa_percentual'    => $r['taxa'],
+		               'cha_aplica_taxa_nucleo' => $r['cha_aplica_taxa_nucleo'],
+		               'cha_dt_min'             => $r['cha_dt_min']);
+		$v = valores_da_taxa($entregue, taxas_do_pedido($cha_r, $r['ped_nuc'], $r['assoc'], $historico));
 
 		$linhas[] = array(
-			'usr_id'    => (int)$r['usr'],
-			'nome'      => (string)$r['nome'],
-			'entregue'  => $entregue,
-			'taxa'      => $taxa,
-			'valor'     => round($entregue + $taxa, 2),
-			'ja_lancado' => isset($ja[(int)$r['usr']]),
+			'usr_id'      => (int)$r['usr'],
+			'nome'        => (string)$r['nome'],
+			'entregue'    => $entregue,
+			'taxa'        => $v['total'],
+			'taxa_rede'   => $v['rede'],
+			'taxa_nucleo' => $v['nucleo'],
+			'valor'       => round($entregue + $v['total'], 2),
+			'ja_lancado'  => isset($ja[(int)$r['usr']]),
 		);
 	}
 
