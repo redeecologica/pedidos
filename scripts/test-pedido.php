@@ -53,6 +53,8 @@ set_error_handler(function ($no, $str, $file, $line) use (&$avisos) {
 require "/var/www/html/common.inc.php";
 require "/var/www/html/lembrete.inc.php";
 require "/var/www/html/pedido.inc.php";
+// a regra do pedido de associação mora fora da página desde 28/11/2026
+if (file_exists("/var/www/html/associacao.inc.php")) require_once "/var/www/html/associacao.inc.php";
 restore_error_handler();
 
 echo "\nbootstrap em CLI\n";
@@ -333,6 +335,65 @@ $hist_vazio = historico_do_cestante($usr_novo, $PRODT_A, date('Y-m-d H:i:s', str
 verifica("cestante sem histórico devolve zero pedidos",
     $hist_vazio['pedidos'] === 0 && count($hist_vazio['quantidades']) === 0,
     var_export($hist_vazio, true));
+
+
+// ---------------------------------------------------------------------------
+echo "\npedido de associação\n";
+// ---------------------------------------------------------------------------
+// O "Gerar Pedidos" da associação dá a cada associado ativo o item do tipo de associação
+// e do tipo de núcleo dele. Meia em núcleo quinzenal e meia em núcleo mensal não tinham
+// regra: o pedido saía vazio e o item entrava na mão todo mês. A integral mensal para a
+// meia mensal é o que já se cobrava, e foi mantida pela coordenação.
+$tem_gerador = function_exists('gera_pedidos_associacao');
+verifica("a geração do pedido de associação é uma função", $tem_gerador);
+
+if ($tem_gerador)
+{
+    $prodt_assoc = valor_escalar("SELECT prodt_id FROM produtotipos WHERE prodt_nome LIKE 'Associa%' ORDER BY prodt_id LIMIT 1");
+    $cha_assoc = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES ($prodt_assoc, NOW() + INTERVAL 10 DAY, NOW(), NOW() + INTERVAL 5 DAY, 0, NOW() + INTERVAL 20 DAY)");
+
+    $nuc_do_tipo = function ($tipo) {
+        return valor_escalar("SELECT n.nuc_id FROM nucleos n JOIN nucleotipos t ON t.nuct_id = n.nuc_nuct
+                               WHERE t.nuct_nome = '$tipo' AND n.nuc_nome_completo NOT IN ('São João de Meriti','Caxias')
+                               ORDER BY n.nuc_id LIMIT 1");
+    };
+    $asso = function ($nome) { return valor_escalar("SELECT asso_id FROM associacaotipos WHERE asso_nome = '$nome'"); };
+    $associado = function ($apelido, $nuc, $asso_id) {
+        return insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc, usr_associado, usr_asso)
+            VALUES ('Teste Associacao $apelido', '$apelido', 'teste-assoc-$apelido@dev.local', 'x', '0', $nuc, 1, $asso_id)");
+    };
+    $usr_mq = $associado('mq', $nuc_do_tipo('Quinzenal'), $asso('Meia'));
+    $usr_mm = $associado('mm', $nuc_do_tipo('Mensal'),    $asso('Meia'));
+    $usr_ms = $associado('ms', $nuc_do_tipo('Semanal'),   $asso('Meia'));
+    $usr_is = $associado('is', $nuc_do_tipo('Semanal'),   $asso('Integral'));
+
+    $resultado = gera_pedidos_associacao($cha_assoc);
+    $falhou = array();
+    foreach ((array)$resultado as $r) if (empty($r['ok'])) $falhou[] = $r['rotulo'];
+    verifica("o Gerar Pedidos roda todas as regras sem erro",
+        is_array($resultado) && count($resultado) > 0 && !count($falhou), implode(' | ', $falhou));
+
+    // os itens PEDIDOS de cada associado de teste nesta chamada: produto => quantidade
+    $itens = function ($usr) use ($cha_assoc) {
+        $out = array();
+        $res = executa_sql("SELECT pp.pedprod_prod, pp.pedprod_quantidade FROM pedidoprodutos pp
+                              JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                             WHERE p.ped_cha = $cha_assoc AND p.ped_usr = $usr AND pp.pedprod_quantidade > 0");
+        while ($res && ($l = mysqli_fetch_row($res))) $out[(int)$l[0]] = (float)$l[1];
+        return $out;
+    };
+    verifica("meia em núcleo quinzenal pede Núcleo quinzenal - meia associação",
+        $itens($usr_mq) === array(3974 => 1.0), json_encode($itens($usr_mq)));
+    verifica("meia em núcleo mensal pede Núcleo mensal - associação integral",
+        $itens($usr_mm) === array(1549 => 1.0), json_encode($itens($usr_mm)));
+    verifica("meia em núcleo semanal continua com a meia associação semanal",
+        $itens($usr_ms) === array(1546 => 1.0), json_encode($itens($usr_ms)));
+    verifica("integral em núcleo semanal continua com a associação integral semanal",
+        $itens($usr_is) === array(1544 => 1.0), json_encode($itens($usr_is)));
+    verifica("chamada que não é número não gera nada",
+        gera_pedidos_associacao('abc') === null && gera_pedidos_associacao('') === null);
+}
 
 mysqli_rollback($conn_link);
 
