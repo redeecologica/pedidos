@@ -4867,6 +4867,83 @@ $hist_sem_bd = historico_de_taxas_dos_nucleos();
 executa_sql("DROP TEMPORARY TABLE nucleotaxas");
 verifica("historico de consulta recusada e null, e nao vazio", $hist_sem_bd === null, var_export($hist_sem_bd, true));
 
+// ---------------------------------------------------------------------------
+echo "\ntaxa do nucleo: quem registra e o que se aceita\n";
+// ---------------------------------------------------------------------------
+// A sessão volta inteira no fim do bloco: a suíte confere, lá embaixo, que o caminho de
+// produção não leva usuário de fixture.
+$sessao_antes_tx = $_SESSION;
+
+$nuc_tx    = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuctx', 'Nucleo da taxa', 0)");
+$nuc_outro = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucoutro', 'Outro nucleo', 0)");
+$nuc_arq   = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucarq', 'Nucleo arquivado', 1)");
+
+// Nenhum caso liga Beta Tester: a taxa do núcleo vale para todos desde o primeiro dia.
+sessao_de_teste(array(PAP_ADM), $nuc_tx);
+verifica("Administrador, sem Beta Tester, define em qualquer nucleo", pode_definir_taxa_do_nucleo($nuc_outro) === true);
+verifica("nuc_id que nao e inteiro positivo e recusado",
+    !pode_definir_taxa_do_nucleo('abc') && !pode_definir_taxa_do_nucleo('0') && !pode_definir_taxa_do_nucleo(array(1)));
+unset($_SESSION['usr.id']);
+verifica("sem usuario na sessao, nao", pode_definir_taxa_do_nucleo($nuc_tx) === false);
+sessao_de_teste(array(PAP_RESP_FINANCAS), $nuc_tx);
+verifica("Responsavel Financas define em qualquer nucleo", pode_definir_taxa_do_nucleo($nuc_outro) === true);
+sessao_de_teste(array(PAP_RESP_NUCLEO), $nuc_tx);
+verifica("Responsavel por Nucleo define no proprio", pode_definir_taxa_do_nucleo($nuc_tx) === true);
+verifica("... e nao no de outro (nuc_id trocado na URL)", pode_definir_taxa_do_nucleo($nuc_outro) === false);
+sessao_de_teste(array(PAP_RESP_ENTREGA), $nuc_tx);
+verifica("Responsavel Entrega nao define", pode_definir_taxa_do_nucleo($nuc_tx) === false);
+sessao_de_teste(array(), $nuc_tx);
+verifica("sem papel nenhum, nao", pode_definir_taxa_do_nucleo($nuc_tx) === false);
+
+// O que se aceita, como Responsável por Núcleo do $nuc_tx e com o autor real na sessão.
+sessao_de_teste(array(PAP_RESP_NUCLEO), $nuc_tx);
+$_SESSION['usr.id'] = $usr_t;
+$MSG_VALOR = "A taxa do núcleo vai de 0% a 10%, em números inteiros.";
+$MSG_DATA  = "Escolha agora, ou um dia a partir de amanhã: a taxa só vale para chamadas que ainda vão abrir.";
+foreach (array('-1', '11', '1,5', '1.5', '2,0', '', 'dois') as $ruim)
+    verifica("valor '$ruim' recusado", registra_taxa_do_nucleo($nuc_tx, $ruim, 'agora') === $MSG_VALOR,
+        var_export(registra_taxa_do_nucleo($nuc_tx, $ruim, 'agora'), true));
+$hoje   = valor_escalar("SELECT CURDATE()");
+$amanha = valor_escalar("SELECT CURDATE() + INTERVAL 1 DAY");
+$ontem  = valor_escalar("SELECT CURDATE() - INTERVAL 1 DAY");
+foreach (array($hoje, $ontem, '2027-02-30', 'amanha') as $ruim)
+    verifica("inicio '$ruim' recusado", registra_taxa_do_nucleo($nuc_tx, '2', $ruim) === $MSG_DATA);
+verifica("nuc_id de outro nucleo na URL: recusado",
+    registra_taxa_do_nucleo($nuc_outro, '2', 'agora') === "Sem permissão para mudar a taxa deste núcleo.");
+verifica("nada foi gravado pelas recusas",
+    (int)valor_escalar("SELECT COUNT(*) FROM nucleotaxas WHERE nuctx_nuc IN ($nuc_tx, $nuc_outro)") === 0);
+
+$id_agora = registra_taxa_do_nucleo($nuc_tx, ' 2 ', 'agora');
+verifica("' 2 ' agora: 0.02, relogio do banco, autor da sessao",
+    is_int($id_agora)
+    && (float)valor_escalar("SELECT nuctx_percentual FROM nucleotaxas WHERE nuctx_id = " . (int)$id_agora) == 0.02
+    && abs(strtotime(valor_escalar("SELECT nuctx_vigencia FROM nucleotaxas WHERE nuctx_id = " . (int)$id_agora))
+           - strtotime(valor_escalar("SELECT NOW()"))) <= 2
+    && (int)valor_escalar("SELECT nuctx_usr FROM nucleotaxas WHERE nuctx_id = " . (int)$id_agora) === (int)$usr_t,
+    var_export($id_agora, true));
+$id_amanha = registra_taxa_do_nucleo($nuc_tx, '03', $amanha);
+verifica("'03' para amanha: a partir da meia-noite",
+    is_int($id_amanha)
+    && valor_escalar("SELECT nuctx_vigencia FROM nucleotaxas WHERE nuctx_id = " . (int)$id_amanha) === "$amanha 00:00:00",
+    var_export($id_amanha, true));
+verifica("0 e 10 aceitos", is_int(registra_taxa_do_nucleo($nuc_tx, '0', $amanha))
+                        && is_int(registra_taxa_do_nucleo($nuc_tx, '10', $amanha)));
+
+$s = situacao_da_taxa_do_nucleo($nuc_tx);
+verifica("situacao: 2% em vigor; para amanha vale o ultimo registro (10%); quatro no historico",
+    is_array($s) && $s['em_vigor']['id'] === $id_agora && count($s['agendadas']) === 1
+    && $s['agendadas'][0]['percentual'] == 0.10 && count($s['historico']) === 4,
+    json_encode($s));
+verifica("situacao: o historico vem do mais novo para o mais velho, com quem registrou",
+    is_array($s) && $s['historico'][3]['id'] === $id_agora && $s['historico'][0]['percentual'] == 0.10
+    && $s['historico'][3]['usr_nome_curto'] === 'tconta');
+
+sessao_de_teste(array(PAP_ADM), $nuc_tx);
+verifica("nucleo arquivado e recusado", registra_taxa_do_nucleo($nuc_arq, '2', 'agora') === "Este núcleo está arquivado.");
+verifica("nucleo inexistente e recusado", registra_taxa_do_nucleo(99999999, '2', 'agora') === "Núcleo não encontrado.");
+
+$_SESSION = $sessao_antes_tx;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

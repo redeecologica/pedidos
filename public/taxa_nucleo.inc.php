@@ -131,3 +131,126 @@ function percentual_inteiro($fracao)
 {
 	return (int)round((float)$fracao * 100);
 }
+
+
+// Quem pode definir — e ver — o acréscimo de um núcleo.
+//
+// SEM BETA TESTER, de propósito: as checagens do módulo financeiro começam todas por
+// pode_ver_financeiro(), e esta não pode, porque a taxa do núcleo vale para todos desde o
+// primeiro dia. Administrador e Responsável Finanças alcançam qualquer núcleo; quem é
+// Responsável por Núcleo, só o da própria sessão. Responsável Entrega alcança o caixa de
+// todo núcleo para consertar entrega, mas a taxa é decisão do núcleo, não conserto.
+//
+// Falha fechada sozinha: sem usuário na sessão, ou nuc_id que não é inteiro positivo, é não.
+function pode_definir_taxa_do_nucleo($nuc_id)
+{
+	if (empty($_SESSION['usr.id'])) return false;
+	if (!is_string($nuc_id) && !is_int($nuc_id)) return false;
+	if (!ctype_digit((string)$nuc_id) || (int)$nuc_id <= 0) return false;
+
+	if (!empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_FINANCAS])) return true;
+
+	if (empty($_SESSION[PAP_RESP_NUCLEO])) return false;
+	if (!isset($_SESSION['usr.nuc']))      return false;
+
+	return (int)$_SESSION['usr.nuc'] === (int)$nuc_id;
+}
+
+
+// Registra uma mudança no acréscimo do núcleo.
+//
+// $percentual é o texto digitado: inteiro de 0 a 10, com ou sem espaço e zero à esquerda.
+// "2,0" e "1.5" são recusados — fração não existe nesta taxa. $inicio é 'agora' ou um dia
+// 'Y-m-d' a partir de amanhã. Hoje com data seria a meia-noite de hoje, e pegaria a chamada
+// que abriu de manhã; para hoje existe "agora". O relógio é sempre o do banco, o mesmo que
+// cestante.php usa para saber se a chamada ainda está aberta.
+//
+// CONTRATO: o id da linha gravada (int), a mensagem de recusa (string) para a tela mostrar,
+// ou null quando o banco recusa — e aí a tela diz que não gravou.
+function registra_taxa_do_nucleo($nuc_id, $percentual, $inicio)
+{
+	if (!pode_definir_taxa_do_nucleo($nuc_id)) return "Sem permissão para mudar a taxa deste núcleo.";
+
+	$res = executa_sql("SELECT nuc_archive FROM nucleos WHERE nuc_id = " . prep_para_bd((int)$nuc_id));
+	if (!$res) return null;
+	$nuc = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$nuc) return "Núcleo não encontrado.";
+	if ((int)$nuc['nuc_archive'] !== 0) return "Este núcleo está arquivado.";
+
+	$p = (is_string($percentual) || is_int($percentual)) ? trim((string)$percentual) : '';
+	if (!preg_match('/^[0-9]{1,2}$/', $p) || (int)$p > 10)
+		return "A taxa do núcleo vai de 0% a 10%, em números inteiros.";
+
+	$msg_data = "Escolha agora, ou um dia a partir de amanhã: a taxa só vale para chamadas que ainda vão abrir.";
+	if ($inicio === 'agora')
+		$vigencia = "NOW()";
+	else
+	{
+		if (!is_string($inicio) || !preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/', $inicio, $m)
+		    || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]))
+			return $msg_data;
+
+		$res = executa_sql("SELECT (" . prep_para_bd($inicio) . " > CURDATE()) futuro");
+		if (!$res) return null;
+		$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+		if (!$r || (int)$r['futuro'] !== 1) return $msg_data;
+
+		$vigencia = prep_para_bd($inicio . " 00:00:00");
+	}
+
+	$sql = "INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro) VALUES (";
+	$sql.= prep_para_bd((int)$nuc_id) . ", " . prep_para_bd(sprintf('%.2f', (int)$p / 100)) . ", ";
+	$sql.= $vigencia . ", " . prep_para_bd((int)$_SESSION['usr.id']) . ", NOW())";
+
+	if (executa_sql($sql) !== true) return null;
+	return (int)id_inserido();
+}
+
+
+// O retrato do acréscimo de um núcleo, para a tela: o que vale agora, o que está agendado e
+// o histórico inteiro, com quem registrou cada mudança.
+//
+// 'agendadas' traz, para cada vigência futura, só a linha que vai valer (a de maior id):
+// uma mudança desfeita por outra com a mesma data não aparece como duas. 'historico' traz
+// todas, da mais nova para a mais velha, porque é a lista que se audita.
+//
+// CONTRATO: array, ou null quando alguma consulta não roda.
+function situacao_da_taxa_do_nucleo($nuc_id)
+{
+	$res = executa_sql("SELECT NOW() agora");
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return null;
+	$agora = (string)$r['agora'];
+
+	$sql = "SELECT t.nuctx_id, t.nuctx_vigencia, t.nuctx_percentual, t.nuctx_dt_registro, u.usr_nome_curto ";
+	$sql.= "FROM nucleotaxas t LEFT JOIN usuarios u ON u.usr_id = t.nuctx_usr ";
+	$sql.= "WHERE t.nuctx_nuc = " . prep_para_bd((int)$nuc_id) . " ";
+	$sql.= "ORDER BY t.nuctx_vigencia, t.nuctx_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$linhas = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$linhas[] = array(
+			'id'             => (int)$r['nuctx_id'],
+			'vigencia'       => (string)$r['nuctx_vigencia'],
+			'percentual'     => (float)$r['nuctx_percentual'],
+			'usr_nome_curto' => (string)$r['usr_nome_curto'],
+			'dt_registro'    => (string)$r['nuctx_dt_registro'],
+		);
+
+	// As linhas vêm em vigência e id crescentes: a chave por vigência guarda a ordem das datas,
+	// e a última linha de cada data — a de maior id — fica no lugar.
+	$futuras = array();
+	foreach ($linhas as $l)
+		if (strcmp($l['vigencia'], $agora) > 0) $futuras[$l['vigencia']] = $l;
+
+	return array(
+		'agora'     => $agora,
+		'em_vigor'  => linha_em_vigor($linhas, $agora),
+		'agendadas' => array_values($futuras),
+		'historico' => array_reverse($linhas),
+	);
+}
