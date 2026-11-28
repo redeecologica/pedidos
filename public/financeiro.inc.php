@@ -883,8 +883,9 @@ function extrato_do_cestante($usr_id)
 	// corrido mostrava um crédito que nunca existiu (retorno da equipe em 28/11/2026).
 	//
 	// Dentro de cada grupo do dia fica a ordem de antes: data e hora; no empate exato, a
-	// derivada antes da gravada; e empate entre linhas da MESMA situação devolve 0, de
-	// propósito. usort é estável desde o PHP 8.0, então o empate preserva a ordem de
+	// derivada antes da gravada — e esse empate acontece de verdade, entre a entrega a
+	// confirmar e a já congelada do mesmo dia, as duas às 23:59:59; e empate entre linhas
+	// da MESMA situação devolve 0, de propósito. usort é estável desde o PHP 8.0, então o empate preserva a ordem de
 	// inserção — que para as gravadas é o `ORDER BY t.tra_dt, t.tra_id` da consulta
 	// acima, ou seja, os pagamentos do dia na ordem em que foram registrados. Devolver 1
 	// diria que cada uma das duas linhas é maior que a outra: comparador não

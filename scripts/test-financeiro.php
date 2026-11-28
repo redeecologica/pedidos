@@ -872,6 +872,10 @@ verifica("duas gravadas no mesmo instante saem sempre na ordem do tra_id",
 // count($seq) === 2 é a guarda do fixture: prova que as duas linhas caíram MESMO
 // no mesmo instante. Sem ela, um empate que não acontecesse deixaria a asserção
 // verde sem haver nada para desempatar.
+//
+// Desde 28/11/2026 quem decide ESTE par (entrega e pagamento) é a regra do dia, que
+// põe a entrega antes do resto. O desempate derivada antes de gravada entre DUAS
+// entregas no mesmo instante é conferido no bloco "no mesmo dia", logo abaixo.
 $tra_mesmo_dt = lanca_transacao($dt_entrega_velha, 'pagamento', $con_rede, $con_t, 3.00,
                                 'pagamento no instante da entrega');
 $ext5 = extrato_do_cestante($usr_t);
@@ -905,6 +909,13 @@ $md_ped = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_
 insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
     VALUES ($md_ped, 1, 5, 2)");
 $md_pag5 = lanca_transacao('2014-06-01 00:00:00', 'pagamento', $con_rede, $md_con, 5.00, 'md pagamento 5');
+// No MESMO INSTANTE da derivada, a entrega já congelada de outra chamada do dia (Secos e
+// Frescos do mesmo dia, uma fechada e a outra não). Entre as duas quem decide não é a
+// regra do dia, que as põe no mesmo grupo, e sim o desempate derivada antes de gravada.
+$md_cha_c0 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (2, '2014-06-01 23:59:59', '2014-05-20 10:00:00', '2014-05-28 10:00:00', 0.10, '2014-07-01 10:00:00')");
+$md_deb3 = lanca_transacao('2014-06-01 23:59:59', 'debito_entrega', $md_con, $con_rede, 3.00, 'entrega',
+                           array('cha' => $md_cha_c0));
 
 // 07/06: pagamentos e um ajuste registrados ANTES das entregas, que é o caso de quem
 // lança o pagamento e só depois fecha a chamada. Duas chamadas no mesmo dia, como Secos
@@ -930,7 +941,7 @@ $md_saldo_fim1 = null; $md_saldo_deb45 = null; $md_ultima7 = null;
 foreach ($md_ext as $l)
 {
     $dia = substr($l['dt'], 0, 10);
-    if ($dia === '2014-06-01') { $md_dia1[] = $l['situacao']; $md_saldo_fim1 = $l['saldo']; }
+    if ($dia === '2014-06-01') { $md_dia1[] = $l['situacao'] . '/' . $l['tipo']; $md_saldo_fim1 = $l['saldo']; }
     if ($dia === '2014-06-07')
     {
         $md_dia7[] = (int)$l['tra_id'];
@@ -940,7 +951,12 @@ foreach ($md_ext as $l)
 }
 
 verifica("no mesmo dia, a entrega a confirmar vem antes do pagamento",
-    count($md_dia1) === 2 && $md_dia1 === array('derivado', 'gravado'),
+    count($md_dia1) === 3 && $md_dia1[2] === 'gravado/pagamento'
+    && in_array('derivado/', array_slice($md_dia1, 0, 2), true),
+    "01/06 = " . json_encode($md_dia1));
+
+verifica("no mesmo instante, a entrega a confirmar vem antes da congelada",
+    count($md_dia1) === 3 && array_slice($md_dia1, 0, 2) === array('derivado/', 'gravado/debito_entrega'),
     "01/06 = " . json_encode($md_dia1));
 
 $md_esperado7 = array((int)$md_deb45, (int)$md_deb7, (int)$md_pag30, (int)$md_aju, (int)$md_pag20);
@@ -959,7 +975,7 @@ verifica("o saldo da entrega é o de antes do dia menos ela, e o do último paga
         . " · última de 07/06 = " . var_export($md_ultima7 ? $md_ultima7['saldo'] : null, true));
 
 $md_acum = 0.0;
-$md_bate = (count($md_ext) === 7);
+$md_bate = (count($md_ext) === 8);
 foreach ($md_ext as $l)
 {
     $md_acum = round($md_acum + $l['valor'], 2);
