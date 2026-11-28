@@ -2120,37 +2120,6 @@ verifica("url com aspas ou marcacao nao vira link",
     && comprovante_como_link('https://x.org/<script>') === '');
 
 // ---------------------------------------------------------------------------
-echo "\nultimo lancamento do extrato\n";
-// ---------------------------------------------------------------------------
-
-verifica("sem extrato devolve null",
-    ultimo_lancamento(null) === null && ultimo_lancamento(array()) === null);
-
-// Só linha gravada conta: débito derivado não é lançamento, e contá-lo faria a
-// coluna responder "quando entregaram" em vez de "quando pagou".
-$so_derivadas = array(
-    array('situacao' => 'derivado', 'dt' => '2026-01-01 00:00:00', 'valor' => -10.0),
-    array('situacao' => 'derivado', 'dt' => '2026-02-01 00:00:00', 'valor' => -20.0),
-);
-verifica("extrato so com linhas derivadas devolve null",
-    ultimo_lancamento($so_derivadas) === null,
-    var_export(ultimo_lancamento($so_derivadas), true));
-
-// O extrato chega ordenado por data crescente, então o último gravado é o mais
-// recente. Este teste cai se alguém trocar o foreach por "o primeiro que achar".
-$mistura = array(
-    array('situacao' => 'derivado', 'dt' => '2026-01-01 00:00:00', 'valor' => -10.0),
-    array('situacao' => 'gravado',  'dt' => '2026-02-01 00:00:00', 'valor' =>  30.0),
-    array('situacao' => 'derivado', 'dt' => '2026-03-01 00:00:00', 'valor' => -40.0),
-    array('situacao' => 'gravado',  'dt' => '2026-04-01 00:00:00', 'valor' =>  50.0),
-);
-$u = ultimo_lancamento($mistura);
-verifica("devolve o ultimo gravado, nao o primeiro nem o ultimo da lista",
-    $u !== null && $u['dt'] === '2026-04-01 00:00:00' && $u['valor'] == 50.0,
-    var_export($u, true));
-
-
-// ---------------------------------------------------------------------------
 echo "\nCaixa do nucleo: as quatro pernas (spec 4)\n";
 // ---------------------------------------------------------------------------
 
@@ -4548,6 +4517,32 @@ verifica("o que nao e data inteira nao vira data",
     data_digitada('') === null && data_digitada('ontem') === null
  && data_digitada('2026-09-05') === null && data_digitada('05/09/26') === null
  && data_digitada(array('05/09/2026')) === null);
+
+// AS TELAS DE DINHEIRO LEEM A DATA COMO O PAGAMENTO. date_create_from_format('d/m/Y')
+// sem '!' grava a hora do relógio (o ajuste do dia da entrega saía depois de todos os
+// pagamentos do dia) e aceita data impossível: 31/02/2026 virava 03/03/2026 sem aviso.
+// A guarda é no texto das telas porque a leitura mora nelas; a regra de data_digitada()
+// está nos testes logo acima. O número de chamadas conta os campos de cada tela.
+$telas_data = array('conta_cestante.php' => 1, 'caixa_rede.php' => 1, 'conta_nucleo.php' => 2,
+                    'despesas_rede.php' => 2, 'contas_produtores.php' => 1, 'fechamento_chamada.php' => 1);
+$telas_fora = array();
+foreach ($telas_data as $tela => $n)
+{
+    $fonte = (string)@file_get_contents('/var/www/html/' . $tela);
+    // conta só a CHAMADA (atribuição), porque os comentários das telas citam a função
+    $chamadas_dd = preg_match_all('/=\s*data_digitada\(/', $fonte);
+    if ($fonte === '' || strpos($fonte, "date_create_from_format('d/m/Y'") !== false || $chamadas_dd !== $n)
+        $telas_fora[] = $tela . ' (' . $chamadas_dd . ' de ' . $n . ')';
+}
+verifica("as telas de dinheiro leem a data digitada como o pagamento",
+    !count($telas_fora), implode(', ', $telas_fora));
+
+// O ajuste recebe a data sem hora que data_digitada() devolve e grava 00:00, como o
+// pagamento: no dia de uma entrega ele fica entre os pagamentos, na ordem de registro.
+$tra_aj_dia = lanca_ajuste($con_t, '2026-09-07', 1.00, 'ajuste com data sem hora');
+verifica("ajuste com data sem hora grava 00:00",
+    $tra_aj_dia && valor_escalar("SELECT tra_dt FROM transacoes WHERE tra_id = " . (int)$tra_aj_dia) === '2026-09-07 00:00:00',
+    var_export($tra_aj_dia ? valor_escalar("SELECT tra_dt FROM transacoes WHERE tra_id = " . (int)$tra_aj_dia) : null, true));
 
 // ---- data aceita para pagamento: do corte ate hoje ----
 // Antes do corte mora a abertura, que ja conta o que foi pago ate ali; depois de hoje e

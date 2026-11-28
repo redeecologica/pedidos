@@ -59,14 +59,17 @@
           exit();
       }
 
-      $dt_aj = date_create_from_format('d/m/Y', trim((string)request_get("aj_dt", "")));
+      // A data é lida como a do pagamento: data_digitada() devolve 'Y-m-d' ou null, recusa
+      // data impossível (31/02 não vira 03/03) e não traz a hora do relógio. O ajuste
+      // fica às 00:00, como o pagamento, e no dia de uma entrega entra na ordem de registro.
+      $dt_aj = data_digitada(request_get("aj_dt", ""));
       $valor_aj = request_get("aj_valor", "");
       $valor_aj = (is_string($valor_aj) || is_int($valor_aj) || is_float($valor_aj))
                 ? (float)str_replace(',', '.', str_replace('.', '', trim((string)$valor_aj))) : 0;
       $delta_aj = delta_do_ajuste('nucleo', (string)request_get("aj_sentido", ""), $valor_aj);
 
       $tra_aj = ($dt_aj && $delta_aj !== null)
-              ? lanca_ajuste($con_aj, date_format($dt_aj, 'Y-m-d H:i:s'), $delta_aj,
+              ? lanca_ajuste($con_aj, $dt_aj, $delta_aj,
                              (string)request_get("aj_motivo", ""),
                              array('comprovante' => trim((string)request_get("aj_comprovante", ""))))
               : null;
@@ -92,17 +95,17 @@
       $contraparte = ($tipo === 'pagamento_produtor') ? request_get("mv_produtor", "")
                    : (($tipo === 'repasse')           ? request_get("mv_rede", "") : null);
 
-      // date_create_from_format devolve FALSE para texto que não é data, e
-      // date_format(false, ...) é TypeError no PHP 8 — a página inteira cairia por
-      // causa de um campo digitado torto.
-      $data  = date_create_from_format('d/m/Y', trim((string)request_get("mv_dt", "")));
+      // A data é lida como a do pagamento: data_digitada() devolve 'Y-m-d' ou null e
+      // recusa data impossível (31/02 não vira 03/03). Campo digitado torto cai na
+      // mensagem de recusa, e não derruba a página.
+      $data  = data_digitada(request_get("mv_dt", ""));
       $valor = request_get("mv_valor", "");
       $valor = is_string($valor) || is_int($valor) || is_float($valor)
              ? (float)str_replace(',', '.', str_replace('.', '', trim((string)$valor))) : 0;
 
       $tra = null;
       if ($data)
-          $tra = lanca_movimento_nucleo($nuc_id, $tipo, date_format($data, 'Y-m-d'), $valor,
+          $tra = lanca_movimento_nucleo($nuc_id, $tipo, $data, $valor,
               $contraparte, array(
                   'categoria'   => request_get("mv_categoria", ""),
                   'favorecido'  => request_get("mv_favorecido", ""),

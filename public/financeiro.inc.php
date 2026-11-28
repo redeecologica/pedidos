@@ -875,7 +875,9 @@ function extrato_do_cestante($usr_id)
 	$linhas = array_merge($linhas, $gravadas);
 
 	// Ordena pelo DIA, e no mesmo dia a entrega vem antes de todo o resto: a entrega
-	// acontece, depois o pagamento. É a regra de extrato_do_produtor().
+	// acontece, depois o pagamento. Dia e entrega primeiro são a regra de
+	// extrato_do_produtor(); dentro do dia, este extrato ainda segue a hora, e aquele só
+	// o tra_id. Unificar os dois sem olhar isso tira a ordem pela hora daqui.
 	//
 	// Por que o dia, e não a data e hora: a entrega, congelada ou a confirmar, leva a hora
 	// de cha_dt_entrega, que é gravada às 23:59:59; o pagamento leva a data do fato, às
@@ -1105,27 +1107,6 @@ function comprovante_como_link($comprovante)
 	if (!preg_match('#^https?://[^\s<>"\']+$#i', $url)) return '';
 
 	return $url;
-}
-
-
-// Último lançamento GRAVADO do extrato, ou null quando ainda não há nenhum.
-//
-// Recebe o extrato já calculado de propósito: quem chama isto no painel já pediu
-// extrato_do_cestante() para o saldo, e uma segunda consulta por linha custaria 35
-// varreduras a mais numa tela que já leva mais de um segundo.
-//
-// Só linha 'gravado' conta. Débito derivado não é lançamento: ele existe porque a
-// entrega existe, e dizer "último lançamento: entrega de junho" faria a coluna
-// responder outra pergunta — a de quando a pessoa pagou pela última vez.
-function ultimo_lancamento($extrato)
-{
-	if (!is_array($extrato)) return null;
-
-	$ultimo = null;
-	foreach ($extrato as $linha)
-		if (isset($linha['situacao']) && $linha['situacao'] === 'gravado') $ultimo = $linha;
-
-	return $ultimo;
 }
 
 

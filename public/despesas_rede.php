@@ -56,11 +56,11 @@
           // trazidos de outra tela, e ainda precisava de um parágrafo explicando que não
           // era despesa e não se rateava — item que precisa disso está na tela errada.
           $valor    = valor_digitado(campo("valor"));
-          $data     = date_create_from_format('d/m/Y', campo("dt"));
+          $data     = data_digitada(campo("dt"));   // como no pagamento: 31/02 é recusado
           $sugerido = $data ? sugere_rateio($valor, campo("regra")) : null;
 
           $tra = ($sugerido === null) ? null
-               : lanca_despesa_da_rede(date_format($data, 'Y-m-d'), campo("categoria"), $valor,
+               : lanca_despesa_da_rede($data, campo("categoria"), $valor,
                      campo("origem"), campo("historico"), $sugerido);
 
           adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
@@ -92,11 +92,11 @@
           // edita_despesa_da_rede(), que confere a data GRAVADA — a tela esconde o botão
           // fora da janela, mas o POST chega igual.
           $valor    = valor_digitado(campo("valor"));
-          $data     = date_create_from_format('d/m/Y', campo("dt"));
+          $data     = data_digitada(campo("dt"));   // como no pagamento: 31/02 é recusado
           $sugerido = $data ? sugere_rateio($valor, campo("regra")) : null;
 
           $ok = ($sugerido === null) ? false
-              : edita_despesa_da_rede(campo("tra_id"), date_format($data, 'Y-m-d'),
+              : edita_despesa_da_rede(campo("tra_id"), $data,
                     campo("categoria"), $valor, campo("origem"), campo("historico"), $sugerido);
 
           adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,

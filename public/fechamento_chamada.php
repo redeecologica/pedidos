@@ -63,7 +63,8 @@
                   $dt_entrega_da_chamada = $x['dt'];
               }
 
-          $data = date_create_from_format('d/m/Y', trim((string)request_get("prazo", "")));
+          // A data é lida como a do pagamento (31/02 é recusado); a hora vem do campo ao lado.
+          $data = data_digitada(request_get("prazo", ""));
           $hora = trim((string)request_get("prazo_hh", ""));
           if (!preg_match('/^\d{1,2}:\d{2}$/', $hora)) $hora = '23:59';
 
@@ -76,7 +77,7 @@
                   "Esta chamada já foi fechada — o prazo de registro não muda mais.");
           else if (!$data)
               adiciona_mensagem_status(MSG_TIPO_ERRO, "Data inválida. Use dd/mm/aaaa.");
-          else if (!prazo_contabil_valido(date_format($data, 'Y-m-d') . ' ' . $hora . ':00',
+          else if (!prazo_contabil_valido($data . ' ' . $hora . ':00',
                                           $dt_entrega_da_chamada))
               // O PRAZO TEM DE SER DEPOIS DA ENTREGA, e a base já acumulou o inverso: uma
               // chamada com prazo semanas ANTES da própria entrega, outra com um ano antes
@@ -89,7 +90,7 @@
           else
           {
               $ok = executa_sql("UPDATE chamadas SET cha_dt_prazo_contabil = "
-                  . prep_para_bd(date_format($data, 'Y-m-d') . ' ' . $hora . ':00')
+                  . prep_para_bd($data . ' ' . $hora . ':00')
                   . " WHERE cha_id = " . prep_para_bd($cha_id));
 
               adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,

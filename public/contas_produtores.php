@@ -44,10 +44,10 @@
   // lanca_pagamento_a_produtor_da_rede() não escreve em `rateios`.
   if (request_get("action", "") == ACAO_SALVAR)
   {
-      $data = date_create_from_format('d/m/Y', campo_prod("dt"));
+      $data = data_digitada(campo_prod("dt"));   // como no pagamento: 31/02 é recusado
 
       $tra = !$data ? null
-           : lanca_pagamento_a_produtor_da_rede(date_format($data, 'Y-m-d'),
+           : lanca_pagamento_a_produtor_da_rede($data,
                  campo_prod("con_produtor"), valor_digitado_prod(campo_prod("valor")),
                  campo_prod("origem"), campo_prod("historico"), campo_prod("comprovante"));
 
