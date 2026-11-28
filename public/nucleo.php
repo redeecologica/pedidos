@@ -154,6 +154,16 @@
     		<tr>
 				<th>Tipo:</th> <td><?php echo(h($nuct_nome)); ?></td>
 			</tr> 
+    		<tr>
+				<th>Taxa do núcleo:</th> <td><?php
+				  // o acréscimo do núcleo sobre a taxa da chamada (taxa_nucleo.inc.php)
+				  $sit_taxa = situacao_da_taxa_do_nucleo($nuc_id);
+				  $pct_taxa = ($sit_taxa && $sit_taxa['em_vigor']) ? percentual_inteiro($sit_taxa['em_vigor']['percentual']) : 0;
+				  echo($sit_taxa === null ? "&mdash;" : h($pct_taxa > 0 ? "+" . $pct_taxa . "%" : "sem acréscimo"));
+				  if (pode_definir_taxa_do_nucleo($nuc_id))
+				      echo(' &nbsp;<a href="taxa_nucleo.php?nuc_id=' . h(urlencode($nuc_id)) . '">ver ou mudar</a>');
+				?></td>
+			</tr> 
         </tbody>
     
  </table>

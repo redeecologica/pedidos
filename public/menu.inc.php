@@ -175,6 +175,18 @@
 			                    <li><a href="financas.php"><i class="glyphicon glyphicon-usd"></i> Finanças da Rede</a></li>    
                       <?php 
                             } 			  
+                      ?>
+
+					  <?php 
+                            // A TAXA DO NÚCLEO vale para todos, sem Beta Tester: quem decide o
+                            // acréscimo é o núcleo (taxa_nucleo.php). A tela refaz a pergunta por
+                            // dentro, com pode_definir_taxa_do_nucleo(); aqui é só o atalho.
+                            if (!empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_RESP_NUCLEO]))
+                            {
+                       ?>
+			                    <li><a href="taxa_nucleo.php"><i class="glyphicon glyphicon-plus-sign"></i> Taxa do núcleo</a></li>
+                      <?php 
+                            } 
                       ?> 
 
 
