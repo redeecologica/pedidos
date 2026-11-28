@@ -15,15 +15,22 @@
 		{
 			$prodt_nome = "";
 			$prodt_mutirao = 0;	
+			$prodt_aplica_taxa_nucleo = 0; // tipo novo começa em Não, como a taxa padrão começa em 0
 			$prodt_taxa_percentual_padrao = formata_moeda(0);	
 		}
 		else if ($action == ACAO_SALVAR) // salvar formulário preenchido
 		{	
+			// "Aplica a taxa do núcleo?": só 0 ou 1. Sem o campo (tela aberta antes do deploy),
+			// o tipo novo nasce com Não e o tipo existente fica como está.
+			$aplica_tipo_form = (isset($_REQUEST["prodt_aplica_taxa_nucleo"]) && is_string($_REQUEST["prodt_aplica_taxa_nucleo"])
+			                    && in_array($_REQUEST["prodt_aplica_taxa_nucleo"], array("0", "1"), true))
+			                 ? $_REQUEST["prodt_aplica_taxa_nucleo"] : null;
 			if($prodt_id=="")
 			{
-				$sql = "INSERT INTO produtotipos (prodt_nome,prodt_mutirao,prodt_taxa_percentual_padrao) VALUES (" ;
+				$sql = "INSERT INTO produtotipos (prodt_nome,prodt_mutirao,prodt_aplica_taxa_nucleo,prodt_taxa_percentual_padrao) VALUES (" ;
 				$sql.= prep_para_bd($_REQUEST["prodt_nome"]) . ", ";
 				$sql.= prep_para_bd($_REQUEST["prodt_mutirao"]) . ", ";
+				$sql.= prep_para_bd($aplica_tipo_form === null ? "0" : $aplica_tipo_form) . ", ";
 				$sql.= prep_para_bd(formata_numero_para_mysql($_REQUEST["prodt_taxa_percentual_padrao"])) . ") " ;				
 				
 				$res = executa_sql($sql);
@@ -35,6 +42,8 @@
 				$sql = "UPDATE produtotipos SET " ;
 				$sql.= " prodt_nome = " .  prep_para_bd($_REQUEST["prodt_nome"]) . ", ";
 				$sql.= " prodt_mutirao = " .  prep_para_bd($_REQUEST["prodt_mutirao"]) . ", ";
+				if ($aplica_tipo_form !== null)
+					$sql.= " prodt_aplica_taxa_nucleo = " .  prep_para_bd($aplica_tipo_form) . ", ";
 				$sql.= " prodt_taxa_percentual_padrao = " . prep_para_bd(formata_numero_para_mysql($_REQUEST["prodt_taxa_percentual_padrao"])) . " " ;				
 				$sql.= " WHERE prodt_id = " .  prep_para_bd($prodt_id) . " ";								
 				$res = executa_sql($sql);				
@@ -57,12 +66,13 @@
 
 		if ($action == ACAO_EXIBIR_LEITURA || $action == ACAO_EXIBIR_EDICAO)  // exibir para visualização, ou exibir para edição		
 		{
-		  $sql = "SELECT prodt_nome, prodt_mutirao, FORMAT(prodt_taxa_percentual_padrao,2) as prodt_taxa_percentual_padrao FROM produtotipos WHERE prodt_id=". prep_para_bd($prodt_id) ;
+		  $sql = "SELECT prodt_nome, prodt_mutirao, prodt_aplica_taxa_nucleo, FORMAT(prodt_taxa_percentual_padrao,2) as prodt_taxa_percentual_padrao FROM produtotipos WHERE prodt_id=". prep_para_bd($prodt_id) ;
  		  $res = executa_sql($sql);
   	      if ($row = mysqli_fetch_array($res,MYSQLI_ASSOC)) 
 		  {		  
 			$prodt_nome = $row["prodt_nome"];
 			$prodt_mutirao = $row["prodt_mutirao"];
+			$prodt_aplica_taxa_nucleo = (int)$row["prodt_aplica_taxa_nucleo"];
 			$prodt_taxa_percentual_padrao = formata_moeda($row["prodt_taxa_percentual_padrao"]);		
 		   }
 		}		
@@ -88,6 +98,9 @@
     		<tr>
 				<th>Associado à funcionalidade Mutirão?</th> <td><?php echo( ($prodt_mutirao==1)?"Sim":"Não"); ?></td>
 			</tr>                                    
+    		<tr>
+				<th>Aplica a taxa do núcleo?</th> <td><?php echo( ((int)$prodt_aplica_taxa_nucleo === 1)?"Sim":"Não"); ?></td>
+			</tr>
             
     		<tr>
 				<th>Taxa Percentual Padrão: </th> <td><?php echo($prodt_taxa_percentual_padrao); ?></td>
@@ -148,6 +161,17 @@
                     
                   </div>
             </div>  
+
+            <div class="form-group">
+                <label class="control-label col-sm-3" for="prodt_aplica_taxa_nucleo">Aplica a taxa do núcleo?</label>
+                  <div class="col-sm-2">
+                    <select name="prodt_aplica_taxa_nucleo" id="prodt_aplica_taxa_nucleo" class="form-control">
+                        <option value="0"<?php echo(((int)$prodt_aplica_taxa_nucleo === 0)?" selected" : ""); ?>>Não</option>
+                        <option value="1"<?php echo(((int)$prodt_aplica_taxa_nucleo === 1)?" selected" : ""); ?>>Sim</option>
+                    </select>
+                  </div>
+                  <span class="help-block">Sim: nas chamadas deste tipo, o acréscimo de cada núcleo se soma à taxa. A chamada copia este valor quando é criada.</span>
+            </div>
             
               <div class="form-group">
                <label class="control-label col-sm-3" for="prodt_taxa_percentual_padrao">Taxa Percentual Padrão</label>

@@ -12,6 +12,8 @@
 
 		$cha_prodt = request_get("cha_prodt","");		
         $cha_id =  request_get("cha_id","");
+        // o acréscimo do núcleo (taxa_nucleo.inc.php): 1 = vale nesta chamada
+        $cha_aplica_taxa_nucleo = 0;
         $forn_id =  request_get("forn_id","");
 		
 		if ( $action == ACAO_INCLUIR) // exibe formulário vazio para inserir novo registro
@@ -28,6 +30,9 @@
 				$prodt_nome = $row["prodt_nome"];
 				$cha_taxa_percentual = formata_moeda($row["prodt_taxa_percentual_padrao"]);
 			}
+			// a chamada nova copia do tipo se o acréscimo do núcleo vale, como copia a taxa padrão
+			$cha_aplica_taxa_nucleo = aplica_taxa_nucleo_do_tipo($cha_prodt);
+			if ($cha_aplica_taxa_nucleo === null) $cha_aplica_taxa_nucleo = 0;
 			
 		}
 		else if ($action == ACAO_SALVAR) // salvar formulário preenchido
@@ -89,6 +94,12 @@
 			$sql.= "cha_dt_min  = " . prep_para_bd(formata_data_hora_para_mysql($_REQUEST["cha_dt_min"] . " " .  $_REQUEST["cha_hh_min"])) . ", ";
 			$sql.= "cha_dt_max  = " . prep_para_bd(formata_data_hora_para_mysql($_REQUEST["cha_dt_max"] . " " .  $_REQUEST["cha_hh_max"])) .  ", ";	
 			$sql.= "cha_taxa_percentual  = " . prep_para_bd(formata_numero_para_mysql($_REQUEST["cha_taxa_percentual"])) .  ", ";				
+			// O acréscimo do núcleo só muda quando o campo vem no formulário, como 0 ou 1: uma
+			// tela aberta antes do deploy, sem o campo, não desliga o acréscimo de ninguém.
+			$aplica_form = (isset($_REQUEST["cha_aplica_taxa_nucleo"]) && is_string($_REQUEST["cha_aplica_taxa_nucleo"]))
+			             ? $_REQUEST["cha_aplica_taxa_nucleo"] : "";
+			if ($aplica_form === "0" || $aplica_form === "1")
+				$sql.= "cha_aplica_taxa_nucleo = " . prep_para_bd($aplica_form) . ", ";
 			$sql.= "cha_dt_prazo_contabil = COALESCE(cha_dt_prazo_contabil, " . ($prazo_padrao === null ? "NULL" : prep_para_bd($prazo_padrao)) . "), ";
 			$sql.= "cha_dt_entrega  = " . prep_para_bd($dt_entrega_bd) .  "  ";	
 			$sql.= "WHERE cha_id=". prep_para_bd($cha_id) . " ";	
@@ -112,7 +123,7 @@
 		{
 		  $sql = "SELECT DATE_FORMAT(cha_dt_entrega,'%d/%m/%Y') cha_dt_entrega, DATE_FORMAT(cha_dt_min,'%d/%m/%Y') cha_dt_min, ";
 		  $sql.= "DATE_FORMAT(cha_dt_min,'%H:%i') cha_hh_min, DATE_FORMAT(cha_dt_max,'%d/%m/%Y') cha_dt_max, DATE_FORMAT(cha_dt_max,'%H:%i') cha_hh_max, ";
-		  $sql.= "FORMAT(cha_taxa_percentual,2) cha_taxa_percentual, cha_prodt, prodt_nome FROM chamadas ";
+		  $sql.= "FORMAT(cha_taxa_percentual,2) cha_taxa_percentual, cha_prodt, cha_aplica_taxa_nucleo, prodt_nome FROM chamadas ";
 		  $sql.= "LEFT JOIN produtotipos ON cha_prodt = prodt_id ";
 		  $sql.= "WHERE cha_id=". prep_para_bd($cha_id) . " ";
 		  
@@ -126,6 +137,7 @@
 			$cha_dt_entrega = $row["cha_dt_entrega"];
 			$cha_prodt = $row["cha_prodt"];
 			$cha_taxa_percentual = formata_moeda($row["cha_taxa_percentual"]);
+			$cha_aplica_taxa_nucleo = (int)$row["cha_aplica_taxa_nucleo"];
 			$prodt_nome = $row["prodt_nome"];
 			
 		   }
@@ -149,6 +161,9 @@
 			</tr>	    
     		<tr>
 				<th>Taxa Percentual:</th>	<td><?php echo($cha_taxa_percentual); ?></td>
+			</tr>
+    		<tr>
+				<th>Aplica a taxa do núcleo?</th>	<td><?php echo(((int)$cha_aplica_taxa_nucleo === 1) ? "Sim" : "Não"); ?></td>
 			</tr>
     		<tr>
 				<th>Data da Entrega:</th> <td><?php echo($cha_dt_entrega); ?></td>
@@ -210,6 +225,17 @@
                    <input type="text" class="form-control numero" id="cha_taxa_percentual" name="cha_taxa_percentual" required="required" value="<?php echo($cha_taxa_percentual); ?>"/>
                   </div>
             	  <span class="help-block">Taxa aplicável no final do pedido para o caso de associados. Se 3%, informar 0,03. Informar no máximo 2 casas decimais. </span>
+            </div>
+
+            <div class="form-group">
+               <label class="control-label col-sm-2" for="cha_aplica_taxa_nucleo">Aplica a taxa do núcleo?</label>
+                 <div class="col-sm-2">
+                   <select name="cha_aplica_taxa_nucleo" id="cha_aplica_taxa_nucleo" class="form-control">
+                       <option value="0"<?php echo(((int)$cha_aplica_taxa_nucleo === 0) ? " selected" : ""); ?>>Não</option>
+                       <option value="1"<?php echo(((int)$cha_aplica_taxa_nucleo === 1) ? " selected" : ""); ?>>Sim</option>
+                   </select>
+                  </div>
+            	  <span class="help-block">Sim: o acréscimo de cada núcleo se soma à taxa acima nos pedidos dos associados daquele núcleo. Vem do tipo de chamada.</span>
             </div>
 
 
