@@ -5096,6 +5096,26 @@ verifica("Rede: a receita do mes conta a linha nova",
 verifica("Rede: o total do ano tambem traz a linha",
     is_array($rr_eq) && isset($rr_eq['ano_total']['taxa_nucleos']));
 
+// ---------------------------------------------------------------------------
+echo "\ntaxa do nucleo: o que as telas imprimem\n";
+// ---------------------------------------------------------------------------
+verifica("rotulo sem acrescimo e o de hoje",
+    rotulo_da_taxa(array('rede' => 0.05, 'nucleo' => 0.0)) === "taxa de 5% para associado");
+verifica("rotulo com acrescimo explica a soma",
+    rotulo_da_taxa(array('rede' => 0.05, 'nucleo' => 0.02)) === "taxa de 7% para associado (5% da Rede + 2% do núcleo)",
+    rotulo_da_taxa(array('rede' => 0.05, 'nucleo' => 0.02)));
+$l1 = linhas_da_taxa(100.00, array('rede' => 0.05, 'nucleo' => 0.0));
+verifica("sem acrescimo: uma linha, a de hoje",
+    count($l1) === 1 && $l1[0]['texto'] === "taxa de 5% para associado" && $l1[0]['valor'] == 5.00, json_encode($l1));
+$l2 = linhas_da_taxa(100.00, array('rede' => 0.05, 'nucleo' => 0.02));
+verifica("com acrescimo: a da Rede e a do nucleo",
+    count($l2) === 2 && $l2[0]['texto'] === "taxa da Rede de 5% para associado" && $l2[0]['valor'] == 5.00
+    && $l2[1]['texto'] === "taxa do núcleo de 2% para associado" && $l2[1]['valor'] == 2.00, json_encode($l2));
+$l3 = linhas_da_taxa(0.10, array('rede' => 0.05, 'nucleo' => 0.02));
+verifica("base pequena: a linha do nucleo aparece com 0,00", count($l3) === 2 && $l3[1]['valor'] == 0.0, json_encode($l3));
+verifica("Campanha (0%): uma linha de 0%, como hoje",
+    linhas_da_taxa(50.00, array('rede' => 0.0, 'nucleo' => 0.0)) == array(array('texto' => "taxa de 0% para associado", 'valor' => 0.0)));
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

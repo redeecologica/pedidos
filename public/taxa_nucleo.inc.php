@@ -254,3 +254,39 @@ function situacao_da_taxa_do_nucleo($nuc_id)
 		'historico' => array_reverse($linhas),
 	);
 }
+
+
+// O texto da taxa para o cabeçalho de um relatório do núcleo, que tem uma coluna de taxa só.
+// Sem acréscimo é o texto de hoje; com acréscimo, o total e de onde ele vem.
+function rotulo_da_taxa($taxas)
+{
+	$r = percentual_inteiro($taxas['rede']);
+	$n = percentual_inteiro($taxas['nucleo']);
+
+	if ($n === 0) return "taxa de " . $r . "% para associado";
+
+	return "taxa de " . ($r + $n) . "% para associado (" . $r . "% da Rede + " . $n . "% do núcleo)";
+}
+
+
+// As linhas de taxa que o pedido do cestante imprime, sobre uma base.
+//
+// Sem acréscimo, uma linha com o texto de hoje. Com acréscimo, duas — a da Rede e a do
+// núcleo —, mesmo quando a do núcleo arredonda para 0,00: quem lê vê que o acréscimo existe
+// e que, naquele pedido, não deu um centavo. Quem decide é a FRAÇÃO, não o valor.
+//
+// CONTRATO: lista de array('texto' => string, 'valor' => float).
+function linhas_da_taxa($valor, $taxas)
+{
+	$v = valores_da_taxa($valor, $taxas);
+	$r = percentual_inteiro($taxas['rede']);
+	$n = percentual_inteiro($taxas['nucleo']);
+
+	if ($n === 0)
+		return array(array('texto' => "taxa de " . $r . "% para associado", 'valor' => $v['rede']));
+
+	return array(
+		array('texto' => "taxa da Rede de " . $r . "% para associado",  'valor' => $v['rede']),
+		array('texto' => "taxa do núcleo de " . $n . "% para associado", 'valor' => $v['nucleo']),
+	);
+}
