@@ -117,7 +117,7 @@
           
                  <div class="form-group">
                    <label class="control-label col-sm-2" for="usr_id">Cestante</label>
-                   <div class="col-sm-4">                
+                   <div class="col-sm-8">                
                      <select name="usr_id" id="usr_id" class="form-control">
                         <option value="-1">[Selecionar]</option>
                         <?php
