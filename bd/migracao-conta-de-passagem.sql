@@ -12,7 +12,7 @@
 SET NAMES utf8;
 
 INSERT INTO contas (con_tipo, con_nome, con_chave, con_archive)
-SELECT 'rede', 'Custos da Rede pagos por núcleo ou cestante', 'rede_passagem', 0
+SELECT 'rede', 'Conta de passagem (custos da Rede pagos por núcleo ou cestante)', 'rede_passagem', 0
   FROM DUAL
  WHERE NOT EXISTS (SELECT 1 FROM contas WHERE con_chave = 'rede_passagem');
 

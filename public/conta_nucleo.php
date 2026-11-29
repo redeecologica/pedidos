@@ -163,7 +163,8 @@
   $nao_deu = ($extrato === null);
   $saldo   = $nao_deu ? null : (count($extrato) ? end($extrato)['saldo'] : 0.0);
 
-  $contas_rede = contas_de_destino_do_tipo('rede');
+  // só as contas de banco: custo da Rede pago pelo núcleo tem tipo próprio em "O que foi"
+  $contas_rede = contas_da_rede_para_repasse();
   $grupos_forn = produtores_por_tipo();   // os produtores em blocos por tipo, como na tela de pagamentos
   $categorias  = categorias_de_despesa();
   $hoje        = date('d/m/Y');
@@ -187,14 +188,17 @@
   $rotulo_tipo = array(
       'despesa'            => 'despesa',
       'repasse'            => 'repasse à Rede',
+      'custo_rede'         => 'custo da Rede pago pelo núcleo',
       'pagamento_produtor' => 'pagamento a produtor',
       'receita'            => 'outra receita (doação, rendimento)',
   );
+  // Na lista de "O que foi", um exemplo ajuda a reconhecer o caso; no extrato, a linha leva só o nome.
+  $dica_tipo = array('custo_rede' => ' (ex.: apoio logístico)');
 
   // Agrupados por dinheiro entrando e saindo, que é como quem cuida do caixa pensa —
   // e não pelo efeito no saldo, que fazia "despesa" e "repasse" parecerem a mesma coisa.
   $grupos_tipo = array(
-      'Saiu dinheiro do caixa' => array('despesa', 'repasse', 'pagamento_produtor'),
+      'Saiu dinheiro do caixa' => array('despesa', 'repasse', 'custo_rede', 'pagamento_produtor'),
       'Entrou dinheiro'        => array('receita'),
   );
 
@@ -269,7 +273,7 @@
             <?php foreach ($grupos_tipo as $titulo => $chaves) { ?>
             <optgroup label="<?php echo(h($titulo)); ?>">
               <?php foreach ($chaves as $chave) { ?>
-              <option value="<?php echo(h($chave)); ?>"<?php echo(rasc($rascunho, 'tipo') === $chave ? ' selected' : ''); ?>><?php echo(h($rotulo_tipo[$chave])); ?></option>
+              <option value="<?php echo(h($chave)); ?>"<?php echo(rasc($rascunho, 'tipo') === $chave ? ' selected' : ''); ?>><?php echo(h($rotulo_tipo[$chave] . (isset($dica_tipo[$chave]) ? $dica_tipo[$chave] : ''))); ?></option>
               <?php } ?>
             </optgroup>
             <?php } ?>
@@ -381,7 +385,7 @@
     // Cada campo aparece só onde significa alguma coisa. Conta da Rede em despesa era
     // uma escolha que não mudava nada — o dinheiro foi para o motorista, não para lá.
     mostra('bloco_categoria',   v === 'despesa');
-    mostra('bloco_favorecido',  v === 'despesa' || v === 'receita');
+    mostra('bloco_favorecido',  v === 'despesa' || v === 'receita' || v === 'custo_rede');
     mostra('bloco_rede',        v === 'repasse');
     mostra('bloco_produtor',    v === 'pagamento_produtor');
 
@@ -392,7 +396,7 @@
     // despesa ali faz a pessoa duvidar de que escolheu o tipo certo.
     if (favorecido) favorecido.placeholder = (v === 'receita')
       ? 'nome de quem doou, do banco do rendimento…'
-      : 'nome do motorista, da loja…';
+      : ((v === 'custo_rede') ? 'nome de quem recebeu…' : 'nome do motorista, da loja…');
   }
 
   tipo.onchange = ajusta;
@@ -439,17 +443,22 @@
     <tr>
       <td><?php echo(h(date('d/m/Y', strtotime($linha['dt'])))); ?></td>
       <td>
-        <?php echo(h(isset($rotulo_tipo[$linha['tipo']]) ? $rotulo_tipo[$linha['tipo']] : $linha['tipo'])); ?>
+        <?php
+          // Repasse para a conta de passagem aparece com o nome escolhido em "O que foi".
+          $tipo_linha = !empty($linha['custo_rede']) ? 'custo_rede' : $linha['tipo'];
+          echo(h(isset($rotulo_tipo[$tipo_linha]) ? $rotulo_tipo[$tipo_linha] : $tipo_linha)); ?>
         <?php if ($linha['categoria_rotulo'] !== '') { ?>
           <span class="label label-default"><?php echo(h($linha['categoria_rotulo'])); ?></span>
         <?php } ?>
         <?php
           // Em despesa e outra receita a contraparte é a conta de encanamento, cujo nome
-          // não diz nada a ninguém: ali o que interessa é QUEM recebeu.
+          // não diz nada a ninguém: ali o que interessa é QUEM recebeu. No custo da Rede pago
+          // pelo núcleo, o nome da conta de passagem também fica de fora: ele cita o cestante.
           if ($linha['favorecido'] !== '') { ?>
           <small class="text-muted">&middot; <?php echo(h($linha['favorecido'])); ?></small>
         <?php } else if (trim((string)$linha['contraparte']) !== ''
-                         && $linha['tipo'] !== 'despesa' && $linha['tipo'] !== 'receita') { ?>
+                         && $linha['tipo'] !== 'despesa' && $linha['tipo'] !== 'receita'
+                         && $tipo_linha !== 'custo_rede') { ?>
           <small class="text-muted">&middot; <?php echo(h($linha['contraparte'])); ?></small>
         <?php } ?>
         <?php if (trim((string)$linha['historico']) !== '') { ?>

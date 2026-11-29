@@ -350,6 +350,10 @@ if (!defined('CONTA_CHAVE_ESTOQUE')) define('CONTA_CHAVE_ESTOQUE', 'estoque');
 // finanças da Rede lançam a despesa com rateio saindo dela; casada, fica em zero. Antes isso
 // passava pelas contas 1 e 2 como um par que não existe no extrato do banco.
 if (!defined('CONTA_CHAVE_PASSAGEM')) define('CONTA_CHAVE_PASSAGEM', 'rede_passagem');
+// Como a conta de passagem aparece nas telas do pagamento de cestante (a lista de destinos, a
+// confirmação do salvar, o extrato do cestante): o caso dessas telas é o custo da Rede que o
+// cestante pagou. O nome da conta cita também o núcleo, e fica para as telas da Rede.
+if (!defined('ROTULO_PASSAGEM_CESTANTE')) define('ROTULO_PASSAGEM_CESTANTE', 'Custo da Rede pago pelo cestante');
 
 // Data em que o módulo entra em operação. Entrega anterior a ela NÃO vira débito
 // derivado: fica na planilha e entra depois como uma linha de reconciliação por
@@ -788,7 +792,7 @@ function extrato_do_cestante($usr_id)
 	// corrige a descrição tem de poder conferir se o destino está certo antes de
 	// decidir se o caso é de ajuste.
 	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_cha, t.tra_historico, t.tra_comprovante, t.tra_dt_alteracao, l.lan_valor, ";
-	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, n.nuc_nome_curto, f.forn_nome_curto, ";
+	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, co.con_chave contra_chave, n.nuc_nome_curto, f.forn_nome_curto, ";
 	$sql.= "ch.cha_dt_entrega cha_dt, ptc.prodt_nome cha_tipo ";
 	$sql.= "FROM contas c ";
 	$sql.= "JOIN lancamentos l ON l.lan_con = c.con_id ";
@@ -844,7 +848,9 @@ function extrato_do_cestante($usr_id)
 			// para "Núcleo Urca" não se confundir com uma conta da Rede chamada "Urca".
 			// '' quando a transação não tem outra perna legível — a tela mostra "—" em
 			// vez de afirmar um destino que não conferiu.
-			'contraparte' => rotulo_de_contraparte($row),
+			// a conta de passagem, aqui, é o custo da Rede que o cestante pagou
+			'contraparte' => ((string)$row['contra_chave'] === CONTA_CHAVE_PASSAGEM)
+			                 ? ROTULO_PASSAGEM_CESTANTE : rotulo_de_contraparte($row),
 			'tipo'        => (string)$row['tra_tipo'],
 		);
 	}
@@ -2057,9 +2063,14 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	// Antes, despesa e receita também pediam conta da Rede. Era coerente enquanto a Rede
 	// absorvia o custo do núcleo; deixou de ser quando a despesa virou custo do próprio
 	// núcleo, medido no resultado. E na tela pedia uma escolha que não significava nada.
+	// CUSTO DA REDE PAGO PELO NÚCLEO (o apoio logístico que a Urca paga, por exemplo) é tipo
+	// próprio na tela, e não um repasse para uma conta técnica escolhida numa lista: o nome da
+	// conta, com "ou cestante", levou alguém a registrar ali o que um cestante pagou. Por trás é
+	// um repasse para a conta de passagem, achada pela chave e nunca pelo formulário.
 	$contraparte_de = array(
 		'despesa'            => 'contrapartida',
 		'repasse'            => 'rede',
+		'custo_rede'         => 'passagem',
 		'pagamento_produtor' => 'produtor',
 		'receita'            => 'contrapartida',
 	);
@@ -2090,6 +2101,12 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 		$con_contraparte = conta_de_contrapartida();
 		if (!$con_contraparte) return null;
 	}
+	else if ($contraparte_de[$tipo] === 'passagem')
+	{
+		// idem: a conta mandada é ignorada; vale a da chave
+		$con_contraparte = conta_de_passagem();
+		if (!$con_contraparte) return null;   // sem a conta (ou sem a consulta), não há onde lançar
+	}
 	else
 	{
 		// Array onde se espera escalar é TypeError dentro do isset() no PHP 8: a tela
@@ -2111,6 +2128,7 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	$rotulo_padrao = array(
 		'despesa'            => $categorias[$categoria !== '' ? $categoria : 'outros'],
 		'repasse'            => 'repasse à Rede',
+		'custo_rede'         => 'custo da Rede pago pelo núcleo',
 		'pagamento_produtor' => 'pagamento a produtor',
 		'receita'            => 'outra receita',
 	);
@@ -2129,7 +2147,8 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	// gravar os dois diria a mesma coisa duas vezes — com risco de divergirem.
 	$favorecido = isset($extras['favorecido']) && (is_string($extras['favorecido']) || is_int($extras['favorecido']))
 	            ? trim((string)$extras['favorecido']) : '';
-	if ($favorecido !== '' && $contraparte_de[$tipo] === 'contrapartida')
+	// no custo da Rede, quem recebeu não tem conta: fica gravado como nas despesas
+	if ($favorecido !== '' && ($contraparte_de[$tipo] === 'contrapartida' || $tipo === 'custo_rede'))
 		$campos['favorecido'] = $favorecido;
 
 	// Só 'receita' inverte: é o único dos quatro em que dinheiro ENTRA no caixa, e
@@ -2137,7 +2156,35 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	if ($tipo === 'receita')
 		return lanca_transacao($dt, $tipo, $con_caixa, $con_contraparte, $valor, $historico, $campos);
 
-	return lanca_transacao($dt, $tipo, $con_contraparte, $con_caixa, $valor, $historico, $campos);
+	// o custo da Rede pago pelo núcleo grava como repasse: as pernas são as mesmas, e relatórios e
+	// fluxo de caixa continuam lendo um tipo que já conhecem
+	$tipo_gravado = ($tipo === 'custo_rede') ? 'repasse' : $tipo;
+	return lanca_transacao($dt, $tipo_gravado, $con_contraparte, $con_caixa, $valor, $historico, $campos);
+}
+
+
+// As contas da Rede que o REPASSE COMUM oferece: as de banco. A conta de passagem fica de fora,
+// porque custo da Rede pago pelo núcleo tem tipo próprio no caixa do núcleo. Mesmo contrato de
+// contas_de_destino_do_tipo(): null quando a consulta não roda.
+function contas_da_rede_para_repasse()
+{
+	$contas = contas_de_destino_do_tipo('rede');
+	if ($contas === null) return null;
+	$pas = conta_de_passagem();
+	if ($pas === null) return null;
+	if ($pas) unset($contas[$pas]);
+	return $contas;
+}
+
+
+// O texto do destino na confirmação do salvar, em Pagamentos Cestantes: o rótulo da lista de
+// destinos ($planos, de contas_de_destino()), com a conta de passagem como o custo da Rede que o
+// cestante pagou. '' para conta que a lista não tem.
+function rotulo_de_destino_do_cestante($con_id, $planos)
+{
+	$pas = conta_de_passagem();
+	if ($pas && (int)$con_id === (int)$pas) return ROTULO_PASSAGEM_CESTANTE;
+	return (is_array($planos) && isset($planos[$con_id])) ? $planos[$con_id] : '';
 }
 
 
@@ -2161,7 +2208,7 @@ function extrato_do_nucleo($nuc_id)
 	// ambíguo justamente onde a prestação de contas precisa ser específica.
 	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_categoria, t.tra_historico, ";
 	$sql.= "t.tra_comprovante, t.tra_dt_alteracao, t.tra_favorecido, l.lan_valor, ";
-	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, ";
+	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, co.con_chave contra_chave, ";
 	$sql.= "n.nuc_nome_curto, f.forn_nome_curto, u.usr_nome_curto ";
 	$sql.= "FROM lancamentos l ";
 	$sql.= "JOIN transacoes t   ON t.tra_id = l.lan_tra ";
@@ -2189,6 +2236,12 @@ function extrato_do_nucleo($nuc_id)
 			'tra_id'      => (int)$row['tra_id'],
 			'dt'          => $row['tra_dt'],
 			'tipo'        => (string)$row['tra_tipo'],
+			// Repasse para a conta de passagem é o "custo da Rede pago pelo núcleo" da tela, tenha
+			// sido lançado pelo tipo próprio ou como repasse comum (os de antes do tipo, sem quem
+			// recebeu). A marca sai da conta do outro lado; a tela mostra a linha com esse nome e
+			// sem o nome da conta, que cita também o cestante.
+			'custo_rede'  => ((string)$row['tra_tipo'] === 'repasse'
+			                  && (string)$row['contra_chave'] === CONTA_CHAVE_PASSAGEM),
 			'categoria'   => $cat,
 			// rótulo legível da categoria; '' quando o lançamento não tem categoria,
 			// para a tela não precisar consultar o mapa a cada linha

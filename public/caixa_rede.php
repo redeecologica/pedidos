@@ -164,6 +164,9 @@
       pessoa tem na conta dela, mais o que está com os núcleos.
       <br>Conta com valor <strong>negativo</strong> pagou mais do que recebeu — adiantou
       dinheiro próprio, e a Rede deve isso a ela.
+      <br>O que um núcleo ou um cestante pagou por conta da Rede (o apoio logístico, por
+      exemplo) não entra aqui: passa pela conta de passagem e aparece ao lado, em "O que está
+      pendurado", enquanto não estiver casado com a despesa da Rede.
     </p>
 
   </div>

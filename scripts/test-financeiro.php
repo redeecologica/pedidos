@@ -2165,7 +2165,7 @@ verifica("a chave da conta de passagem é só de conta da Rede",
     && isset($reservadas['rede_passagem']) && $reservadas['rede_passagem'] === 'rede',
     'recusou=' . var_export($recusou_pas, true) . ' contas a mais=' . $sobrou_pas);
 
-$con_pas = cria_conta('rede', array('con_nome' => 'Custos da Rede pagos por núcleo ou cestante', 'con_chave' => 'rede_passagem'));
+$con_pas = cria_conta('rede', array('con_nome' => 'Conta de passagem (custos da Rede pagos por núcleo ou cestante)', 'con_chave' => 'rede_passagem'));
 if (!$con_pas) $con_pas = valor_escalar("SELECT con_id FROM contas WHERE con_chave = 'rede_passagem'");
 $con_pas = (int)$con_pas;
 
@@ -2263,6 +2263,65 @@ verifica("sem a conta de passagem, tudo funciona como antes",
     $id_sem_pas === 0 && is_array($pos_sem_pas) && abs((float)$pos_sem_pas['pendurado']['passagem_a_casar']) < 0.005
     && $rec_sem_pas && $pg_sem_pas,
     var_export(array($id_sem_pas, $rec_sem_pas, $pg_sem_pas), true));
+
+// CUSTO DA REDE PAGO PELO NÚCLEO é tipo próprio no caixa do núcleo ("O que foi"), e não um
+// repasse para uma conta técnica: o nome da conta, com "ou cestante", levou alguém a registrar ali
+// o que um cestante pagou. Por trás é um repasse para a conta de passagem, com quem recebeu
+// gravado, e a conta vem da chave, nunca do formulário.
+$pas_antes_cr = saldo_da_conta($con_pas);
+$tra_cr = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 30.00, $con_banco_pas,
+    array('favorecido' => 'Beltrano', 'historico' => 'apoio logístico de outubro'));
+$pernas_cr = $tra_cr ? pernas_de($tra_cr) : array();
+verifica("custo da Rede pago pelo núcleo vira repasse para a conta de passagem, com quem recebeu",
+    $tra_cr && valor_escalar("SELECT tra_tipo FROM transacoes WHERE tra_id = " . (int)$tra_cr) === 'repasse'
+    && valor_escalar("SELECT tra_favorecido FROM transacoes WHERE tra_id = " . (int)$tra_cr) === 'Beltrano'
+    && isset($pernas_cr[$con_pas]) && abs($pernas_cr[$con_pas] + 30.00) < 0.005 && !isset($pernas_cr[$con_banco_pas])
+    && abs((saldo_da_conta($con_pas) - $pas_antes_cr) + 30.00) < 0.005,
+    var_export(array($tra_cr, $pernas_cr), true));
+
+executa_sql("UPDATE contas SET con_chave = NULL WHERE con_id = $con_pas");
+$tra_cr_sem = ($nuc_pas === null) ? 'sem núcleo' : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, null, array());
+executa_sql("UPDATE contas SET con_chave = 'rede_passagem' WHERE con_id = $con_pas");
+verifica("sem a conta de passagem, o custo da Rede pago pelo núcleo é recusado", $tra_cr_sem === null);
+
+$tem_rep = function_exists('contas_da_rede_para_repasse');
+$lista_rep = $tem_rep ? contas_da_rede_para_repasse() : null;
+verifica("a lista de contas do repasse comum não tem a conta de passagem",
+    is_array($lista_rep) && !isset($lista_rep[$con_pas]) && isset($lista_rep[$con_banco_pas]),
+    $tem_rep ? json_encode(array_keys((array)$lista_rep)) : 'contas_da_rede_para_repasse() não existe');
+
+// NO EXTRATO DO CAIXA DO NÚCLEO, repasse para a conta de passagem vem marcado como custo da Rede
+// pago pelo núcleo, tenha sido lançado pelo tipo próprio ou como repasse comum (os de antes do tipo
+// existir, sem quem recebeu): a tela mostra a linha com o nome escolhido em "O que foi", e não o
+// nome da conta, que cita também o cestante. Repasse para banco não vem marcado. A marca sai da
+// conta do outro lado, e não de como a linha foi lançada.
+$tra_rp_banco = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-18', 7.00, $con_banco_pas, array());
+$marca_cr = array();
+foreach ((array)($nuc_pas === null ? null : extrato_do_nucleo($nuc_pas)) as $l)
+    $marca_cr[$l['tra_id']] = array_key_exists('custo_rede', $l) ? $l['custo_rede'] : 'sem a chave';
+$quero_cr = array((int)$tra_cr => true, (int)$tra_pas_n => true, (int)$tra_rp_banco => false);
+$ok_cr = $tra_cr && $tra_pas_n && $tra_rp_banco;
+foreach ($quero_cr as $id_cr => $quero) $ok_cr = $ok_cr && array_key_exists($id_cr, $marca_cr) && $marca_cr[$id_cr] === $quero;
+verifica("no extrato do núcleo, repasse para a conta de passagem vem como custo da Rede (com ou sem quem recebeu), e para banco não",
+    $ok_cr, json_encode(array_intersect_key($marca_cr, $quero_cr)));
+
+// NO EXTRATO DO CESTANTE e na resposta do salvar em Pagamentos Cestantes, o pagamento para a conta
+// de passagem tem como destino "Custo da Rede pago pelo cestante": o nome da conta cita também o
+// núcleo, e fica para as telas da Rede. Destino de banco continua com o nome da conta.
+$dest_c = 'linha não achada';
+foreach ((array)extrato_do_cestante($usr_t) as $l)
+    if (isset($l['tra_id']) && (int)$l['tra_id'] === (int)$tra_pas_c) $dest_c = $l['contraparte'];
+verifica("no extrato do cestante, o pagamento para a conta de passagem tem como destino o custo da Rede pago pelo cestante",
+    $tra_pas_c && $dest_c === 'Custo da Rede pago pelo cestante', var_export($dest_c, true));
+
+$planos_t = contas_de_destino();
+$tem_rd   = function_exists('rotulo_de_destino_do_cestante');
+verifica("a resposta do salvar diz 'Custo da Rede pago pelo cestante' para a conta de passagem, e o nome da conta para banco",
+    $tem_rd && is_array($planos_t) && isset($planos_t[$con_banco_pas])
+    && rotulo_de_destino_do_cestante($con_pas, $planos_t) === 'Custo da Rede pago pelo cestante'
+    && rotulo_de_destino_do_cestante($con_banco_pas, $planos_t) === $planos_t[$con_banco_pas]
+    && rotulo_de_destino_do_cestante(-1, $planos_t) === '',
+    $tem_rd ? json_encode(array(rotulo_de_destino_do_cestante($con_pas, (array)$planos_t))) : 'rotulo_de_destino_do_cestante() não existe');
 
 
 // ---------------------------------------------------------------------------

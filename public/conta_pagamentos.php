@@ -212,7 +212,7 @@
               'tra_id'      => (int)$tra,
               'valor'       => (float)$l['valor'],
               'valor_txt'   => formata_moeda($l['valor']),
-              'destino_txt' => (is_array($planos) && isset($planos[$l['destino']])) ? $planos[$l['destino']] : '',
+              'destino_txt' => rotulo_de_destino_do_cestante($l['destino'], $planos),
               'dt_txt'      => date('d/m/Y', strtotime($l['dt'])),
               'saldo'       => $saldo,
               'saldo_dt'    => date('d/m', strtotime($dt_saldo)),
@@ -341,10 +341,15 @@
       $lembravel = isset($grupo['chave']) && in_array($grupo['chave'], array('nucleo_em_foco', 'rede'), true);
       $opcoes_destino .= '<optgroup label="' . h($grupo['titulo']) . '">';
       foreach ($grupo['contas'] as $con_id => $rotulo)
+      {
+          // A conta de passagem leva aqui o nome do caso desta tela: quem pagou foi o cestante.
+          // O nome dela cita também o núcleo, que só faz sentido nas telas da Rede.
+          if (isset($grupo['chave']) && $grupo['chave'] === 'passagem') $rotulo = ROTULO_PASSAGEM_CESTANTE;
           $opcoes_destino .= '<option value="' . h($con_id) . '"'
                           .  ($lembravel ? ' data-lembra="1"' : '')
                           .  (((string)$con_id === $destino_padrao) ? ' selected' : '') . '>'
                           .  h($rotulo) . '</option>';
+      }
       $opcoes_destino .= '</optgroup>';
   }
 ?>
