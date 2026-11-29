@@ -133,16 +133,29 @@
               'outras'               => 'doações e outras receitas do núcleo',
           );
 
+          // O BALÃO DA TAXA DO NÚCLEO diz para que ela serve: é a saída do núcleo que não fecha
+          // o equilíbrio só com as associações. Por isso a linha aparece também zerada: o
+          // balão chega justamente a quem ainda não usa a taxa.
+          $descricoes_receita = array(
+              'taxa_nucleo' => array('Taxa do núcleo',
+                  'Um acréscimo aos 5% da taxa, que o próprio núcleo define. É uma alternativa para o '
+                  . 'núcleo que não atinge o equilíbrio com o valor atual das associações: quem pede '
+                  . 'mais paga um pouquinho mais.'),
+          );
+
           foreach ($r['receita'] as $chave_r => $valor_r)
           {
               if ($chave_r === 'total') continue;
-              // linha zerada some quando é rara; as três primeiras ficam sempre, porque
-              // sumir e voltar faria a tabela mudar de forma de um mês para outro
-              $sempre = in_array($chave_r, array('associacao', 'taxa', 'margem_nao_associado'));
+              // linha zerada some quando é rara; as quatro primeiras ficam sempre, porque
+              // sumir e voltar faria a tabela mudar de forma de um mês para outro (e a da
+              // taxa do núcleo leva o balão a quem ainda não a usa)
+              $sempre = in_array($chave_r, array('associacao', 'taxa', 'taxa_nucleo', 'margem_nao_associado'));
               if (!$sempre && abs($valor_r) < 0.005) continue;
         ?>
         <tr>
-          <td><?php echo(h(isset($rotulos_receita[$chave_r]) ? $rotulos_receita[$chave_r] : $chave_r)); ?></td>
+          <td><?php echo(h(isset($rotulos_receita[$chave_r]) ? $rotulos_receita[$chave_r] : $chave_r));
+                if (isset($descricoes_receita[$chave_r]))
+                    adiciona_popover_descricao($descricoes_receita[$chave_r][0], $descricoes_receita[$chave_r][1]); ?></td>
           <td class="text-right"><?php echo(h(formata_moeda($valor_r))); ?></td>
         </tr>
         <?php } ?>
@@ -192,8 +205,7 @@
           <td>(&minus;) fundo de reserva: <?php echo($pct_reserva); ?> dos 5% da taxa<?php adiciona_popover_descricao("Fundo de reserva",
               "Dos 5% da taxa sobre pedidos de associados, " . $pct_reserva . " vão para o fundo de reserva e "
               . (5 - $pct_reserva) . " pagam as despesas do mês da Rede; o equilíbrio é medido com os "
-              . (5 - $pct_reserva) . ". "
-              . "A taxa do núcleo fica inteira com o núcleo."); ?></td>
+              . (5 - $pct_reserva) . "."); ?></td>
           <td class="text-right"><?php echo(h(formata_moeda($r['fundo_reserva']))); ?></td>
         </tr>
         <tr><td>(&minus;) custos do núcleo</td><td class="text-right"><?php echo(h(formata_moeda($r['custo']['total']))); ?></td></tr>
