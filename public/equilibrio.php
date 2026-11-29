@@ -220,6 +220,14 @@
         <tr class="active"><th>= equilíbrio do mês</th><th class="text-right <?php echo($classe_eq); ?>"><?php echo($texto_eq); ?></th></tr>
       </tbody>
     </table>
+    <?php
+      // O QUE É ESTAR EM EQUILÍBRIO, logo abaixo do número: o óbvio também precisa ser dito.
+      // Texto da equipe, em tamanho normal, e não no cinza miúdo da nota do fundo de reserva.
+    ?>
+    <p style="margin-bottom:6px;">
+      Para a Rede se manter saudável financeiramente, o ideal é que o ponto de equilíbrio não fique negativo.
+      Ficar no zero ou um pouco acima é o sinal de que o núcleo está em equilíbrio.
+    </p>
     <p class="small text-muted">
       O fundo de reserva guarda <?php echo($pct_reserva); ?> dos 5% da taxa para imprevistos da Rede: perda de produto,
       conserto, equipamento (como um freezer), obra no espaço do mutirão, calote, cestas de Natal.
