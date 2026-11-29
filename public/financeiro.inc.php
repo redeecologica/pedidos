@@ -4511,6 +4511,7 @@ function posicao_da_rede()
 	$estoque = 0.0;
 	$resultado = 0.0;
 	$passagem = 0.0;
+	$passagem_id = 0;
 
 	foreach ($saldos as $c)
 	{
@@ -4523,7 +4524,12 @@ function posicao_da_rede()
 			// A CONTA DE PASSAGEM NÃO É CAIXA: o total em caixa é o que se confere com os bancos.
 			// O saldo dela é o que falta casar — positivo, alguém pagou um custo da Rede e falta a
 			// despesa; negativo, a despesa foi lançada e falta o registro de quem pagou.
-			if ((string)$c['con_chave'] === CONTA_CHAVE_PASSAGEM) { $passagem = round($passagem + $tem, 2); continue; }
+			if ((string)$c['con_chave'] === CONTA_CHAVE_PASSAGEM)
+			{
+				$passagem = round($passagem + $tem, 2);
+				$passagem_id = (int)$c['con_id'];   // a tela precisa dele para o ajuste da linha "a casar"
+				continue;
+			}
 			$contas_caixa[] = array(
 				'con_id'   => (int)$c['con_id'],
 				'nome'     => (string)$c['con_nome'],
@@ -4574,7 +4580,7 @@ function posicao_da_rede()
 			'produtores_a_pagar' => $a_pagar,            'produtores_quantos'=> $prod_quantos,
 			'produtores_adiantado' => $adiantado,        'adiantado_quantos' => $adiantado_quantos,
 			'estoque'            => $estoque,
-			'passagem_a_casar'   => $passagem,
+			'passagem_a_casar'   => $passagem,         'passagem_con_id'   => $passagem_id,
 		),
 		// não entra no caixa: é como a Rede está, não quanto ela tem
 		'resultado' => $resultado,

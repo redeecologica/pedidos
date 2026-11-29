@@ -2243,6 +2243,27 @@ $con_pas_p = (int)cria_conta('produtor', array('con_forn' => $forn_pas_p));
 verifica("pagamento a produtor não sai da conta de passagem",
     $con_pas_p > 0 && lanca_pagamento_a_produtor_da_rede('2026-10-16', $con_pas_p, 10.00, $con_pas, 'teste', '') === null);
 
+// O AJUSTE DA CONTA DE PASSAGEM mora na linha "a casar" do Caixa da Rede, e precisa do id dela:
+// a posição o devolve junto, para a tela não procurar a conta uma segunda vez.
+verifica("a posição da Rede devolve o id da conta de passagem, para o ajuste",
+    is_array($pos_pas_d) && isset($pos_pas_d['pendurado']['passagem_con_id'])
+    && (int)$pos_pas_d['pendurado']['passagem_con_id'] === $con_pas,
+    var_export(is_array($pos_pas_d) && isset($pos_pas_d['pendurado']['passagem_con_id']) ? $pos_pas_d['pendurado']['passagem_con_id'] : null, true));
+
+// SEM A CONTA DE PASSAGEM (instalação sem a migração), tudo como antes: a chave sai do caminho
+// dentro da transação, e uma conta de banco recebe receita e paga produtor normalmente.
+$con_banco_pas = (int)cria_conta('rede', array('con_nome' => 'Rede Banco Teste Passagem'));
+executa_sql("UPDATE contas SET con_chave = NULL WHERE con_id = $con_pas");
+$id_sem_pas  = conta_de_passagem();
+$pos_sem_pas = posicao_da_rede();
+$rec_sem_pas = lanca_receita_da_rede('2026-10-17', $con_banco_pas, 1.00, 'rendimento sem passagem');
+$pg_sem_pas  = lanca_pagamento_a_produtor_da_rede('2026-10-17', $con_pas_p, 1.00, $con_banco_pas, 'sem passagem', '');
+executa_sql("UPDATE contas SET con_chave = 'rede_passagem' WHERE con_id = $con_pas");
+verifica("sem a conta de passagem, tudo funciona como antes",
+    $id_sem_pas === 0 && is_array($pos_sem_pas) && abs((float)$pos_sem_pas['pendurado']['passagem_a_casar']) < 0.005
+    && $rec_sem_pas && $pg_sem_pas,
+    var_export(array($id_sem_pas, $rec_sem_pas, $pg_sem_pas), true));
+
 
 // ---------------------------------------------------------------------------
 echo "\ncomprovante como link\n";

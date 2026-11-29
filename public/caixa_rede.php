@@ -219,20 +219,62 @@
           </td>
           <td class="text-right"><?php echo(h(formata_moeda($p['estoque']))); ?></td>
         </tr>
-        <?php if (abs($p['passagem_a_casar']) > 0.005) { ?>
+        <?php if (abs($p['passagem_a_casar']) > 0.005) {
+                $id_pas = (int)$p['passagem_con_id'];
+                $pode_aj_pas = $id_pas && pode_lancar_ajuste($id_pas); ?>
         <tr>
           <?php
             // Só aparece quando não está casada. Fora do total em caixa de propósito: ela não
-            // é banco, e o total é o que se confere com os extratos.
+            // é banco, e o total é o que se confere com os extratos. O ajuste dela mora aqui,
+            // porque ela saiu da tabela do caixa, onde ficam os das contas de banco.
           ?>
           <td>
-            <a href="contas_rede.php?con=<?php echo(h(conta_de_passagem())); ?>">a casar na conta de passagem</a>
+            <a href="contas_rede.php?con=<?php echo(h($id_pas)); ?>">a casar na conta de passagem</a>
             <small class="text-muted">&mdash; <?php echo($p['passagem_a_casar'] > 0
               ? 'pago por núcleo ou cestante, falta lançar a despesa da Rede'
               : 'despesa da Rede lançada, falta o registro de quem pagou'); ?></small>
+            <?php if ($pode_aj_pas) { ?>
+            <a href="#" class="btn btn-default btn-xs hidden-print"
+               onclick="document.getElementById('aj<?php echo(h($id_pas)); ?>').style.display='table-row';return false;"
+               title="corrigir com ajuste uma sobra que não vai casar"><i class="glyphicon glyphicon-wrench"></i></a>
+            <?php } ?>
           </td>
           <td class="text-right"><?php echo(h(formata_moeda($p['passagem_a_casar']))); ?></td>
         </tr>
+        <?php if ($pode_aj_pas) { ?>
+        <tr id="aj<?php echo(h($id_pas)); ?>" style="display:none;" class="hidden-print">
+          <td colspan="2">
+            <form method="post" action="caixa_rede.php" class="form-inline">
+              <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+              <input type="hidden" name="aj_form" value="1" />
+              <input type="hidden" name="aj_con" value="<?php echo(h($id_pas)); ?>" />
+              <div class="form-group">
+                <input type="text" class="form-control input-sm data" name="aj_dt" size="10"
+                       value="<?php echo(h(date('d/m/Y'))); ?>" title="data" />
+              </div>
+              <div class="form-group">
+                <select class="form-control input-sm" name="aj_sentido">
+                  <option value="saiu">desce o a casar</option>
+                  <option value="entrou">sobe o a casar</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <input type="text" class="form-control input-sm" name="aj_valor" size="8" placeholder="valor" />
+              </div>
+              <div class="form-group">
+                <input type="text" class="form-control input-sm" name="aj_motivo" size="28" maxlength="200" placeholder="motivo" />
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit">lançar</button>
+            </form>
+            <p class="small text-muted" style="margin:6px 0 0;">
+              Ajuste aqui só a sobra que não vai casar — valor digitado errado, pagamento registrado
+              em dobro —, com o mesmo valor do lado de quem pagou (no caixa do núcleo ou no extrato
+              do cestante). O que falta registrar não é ajuste: lance a despesa da Rede, ou o repasse
+              ou pagamento que falta.
+            </p>
+          </td>
+        </tr>
+        <?php } ?>
         <?php } ?>
       </tbody>
     </table>
