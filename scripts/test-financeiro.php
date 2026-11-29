@@ -2150,8 +2150,20 @@ verifica("a lista de produtores do caixa do núcleo é a dos blocos de produtor"
 // contas 1 e 2 ficam iguais ao banco, sem o par de passagem que só existia no sistema.
 $forn_pas = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
     VALUES (-1, 'zz teste chave', 'Teste Chave Reservada', 0)");
+// Com a conta já criada (a cópia de produção depois da migração), a recusa viria da UNIQUE
+// de con_chave, e não da reserva: o teste passaria pelo motivo errado. Por isso a chave da
+// conta que já existe sai do caminho, dentro da transação, e volta logo depois.
+$con_pas_existente = (int)valor_escalar("SELECT con_id FROM contas WHERE con_chave = 'rede_passagem'");
+if ($con_pas_existente) executa_sql("UPDATE contas SET con_chave = NULL WHERE con_id = $con_pas_existente");
+$n_contas_pas = (int)valor_escalar("SELECT COUNT(*) FROM contas");
+$recusou_pas = cria_conta('produtor', array('con_forn' => $forn_pas, 'con_chave' => 'rede_passagem')) === null;
+$sobrou_pas  = (int)valor_escalar("SELECT COUNT(*) FROM contas") - $n_contas_pas;
+if ($con_pas_existente) executa_sql("UPDATE contas SET con_chave = 'rede_passagem' WHERE con_id = $con_pas_existente");
+$reservadas = chaves_reservadas();
 verifica("a chave da conta de passagem é só de conta da Rede",
-    cria_conta('produtor', array('con_forn' => $forn_pas, 'con_chave' => 'rede_passagem')) === null);
+    $recusou_pas && $sobrou_pas === 0
+    && isset($reservadas['rede_passagem']) && $reservadas['rede_passagem'] === 'rede',
+    'recusou=' . var_export($recusou_pas, true) . ' contas a mais=' . $sobrou_pas);
 
 $con_pas = cria_conta('rede', array('con_nome' => 'Custos da Rede pagos por núcleo ou cestante', 'con_chave' => 'rede_passagem'));
 if (!$con_pas) $con_pas = valor_escalar("SELECT con_id FROM contas WHERE con_chave = 'rede_passagem'");
@@ -2181,13 +2193,17 @@ verifica("a conta de passagem não vira destino lembrado",
 $nuc_pas = null;
 foreach (array_keys((array)quotas_de_rateio()) as $n) { $nuc_pas = (int)$n; break; }
 if ($nuc_pas !== null && !conta_do_nucleo($nuc_pas)) cria_conta('nucleo', array('con_nuc' => $nuc_pas));
+// a diferença, e não o saldo absoluto: a conta real pode ter pendência numa cópia de produção
+$saldo_pas_antes = saldo_da_conta($con_pas);
 $tra_pas_c = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '');
 $tra_pas_n = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-15', 50.00, $con_pas);
 $tra_pas_d = lanca_despesa_da_rede('2026-10-15', 'logistica', 80.00, $con_pas, 'apoio logístico pago por núcleo e cestante',
     sugere_rateio(80.00, 'igual'));
-verifica("pagamento de cestante, repasse de núcleo e despesa da Rede usam a conta de passagem, e ela zera",
-    $tra_pas_c && $tra_pas_n && $tra_pas_d && abs((float)saldo_da_conta($con_pas)) < 0.005,
-    var_export(array($tra_pas_c, $tra_pas_n, $tra_pas_d, saldo_da_conta($con_pas)), true));
+$saldo_pas_depois = saldo_da_conta($con_pas);
+verifica("pagamento de cestante, repasse de núcleo e despesa da Rede usam a conta de passagem, e o que entra é o que sai",
+    $tra_pas_c && $tra_pas_n && $tra_pas_d && $saldo_pas_antes !== null && $saldo_pas_depois !== null
+    && abs((float)$saldo_pas_depois - (float)$saldo_pas_antes) < 0.005,
+    var_export(array($tra_pas_c, $tra_pas_n, $tra_pas_d, $saldo_pas_antes, $saldo_pas_depois), true));
 
 verifica("a conta de passagem aparece em Contas da Rede, com o extrato dela",
     array_key_exists($con_pas, (array)contas_de_caixa_da_rede()));
