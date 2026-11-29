@@ -345,6 +345,12 @@ if (!defined('CONTA_CHAVE_CONTRAPARTIDA')) define('CONTA_CHAVE_CONTRAPARTIDA', '
 // ATIVO — a Rede pagou o produtor por ele e ainda não vendeu —, e não prejuízo.
 if (!defined('CONTA_CHAVE_ESTOQUE')) define('CONTA_CHAVE_ESTOQUE', 'estoque');
 
+// A CONTA DE PASSAGEM: custo da Rede pago por um núcleo ou por um cestante a quem não é
+// produtor (a Urca paga o apoio logístico, por exemplo). Quem pagou registra para ela, e as
+// finanças da Rede lançam a despesa com rateio saindo dela; casada, fica em zero. Antes isso
+// passava pelas contas 1 e 2 como um par que não existe no extrato do banco.
+if (!defined('CONTA_CHAVE_PASSAGEM')) define('CONTA_CHAVE_PASSAGEM', 'rede_passagem');
+
 // Data em que o módulo entra em operação. Entrega anterior a ela NÃO vira débito
 // derivado: fica na planilha e entra depois como uma linha de reconciliação por
 // cestante, com o saldo que o núcleo informar.
@@ -388,7 +394,7 @@ if (!defined('DATA_CORTE_FINANCEIRO')) define('DATA_CORTE_FINANCEIRO', '2026-09-
 function chaves_reservadas()
 {
 	return array(CONTA_CHAVE_REDE => 'rede', CONTA_CHAVE_CONTRAPARTIDA => 'sistema',
-	             CONTA_CHAVE_ESTOQUE => 'estoque');
+	             CONTA_CHAVE_ESTOQUE => 'estoque', CONTA_CHAVE_PASSAGEM => 'rede');
 }
 
 
@@ -1385,7 +1391,10 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	// da mais comum. Sem núcleo em foco a lista começa pelas contas da Rede, que aí é
 	// o destino mais provável.
 	$sql.= "  WHEN 'nucleo' THEN IF(c.con_nuc = $nuc_bd, " . ($nuc_bd ? "0" : "2") . ", 2) ";
-	$sql.= "  WHEN 'rede' THEN 1 ";
+	// A conta de passagem é da Rede, mas não é caixa: vai para um bloco próprio, no fim. No
+	// bloco "Contas da Rede" ela viraria o destino padrão (a primeira pelo nome) e, escolhida
+	// uma vez, o destino lembrado de todo pagamento seguinte.
+	$sql.= "  WHEN 'rede' THEN IF(c.con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM) . ", 4, 1) ";
 	$sql.= "  ELSE 3 END grupo ";
 	$sql.= "FROM contas c ";
 	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = c.con_nuc ";
@@ -1476,11 +1485,12 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 		1 => 'Contas da Rede',
 		2 => $em_foco ? 'Outros núcleos' : 'Núcleos',
 		3 => 'Produtores',
+		4 => 'Custo da Rede pago pelo cestante',
 	);
 
 	// A CHAVE é para o código, e o título para a tela: a tela de pagamentos decide pelo
 	// grupo o que pode virar destino lembrado, e não pode depender da redação do título.
-	$chaves = array(0 => 'nucleo_em_foco', 1 => 'rede', 2 => 'nucleos', 3 => 'produtores');
+	$chaves = array(0 => 'nucleo_em_foco', 1 => 'rede', 2 => 'nucleos', 3 => 'produtores', 4 => 'passagem');
 
 	// PRODUTORES POR TIPO: um bloco para cada tipo de produto do cadastro do fornecedor
 	// ("Produtores · Secos"), na ordem que o SQL deu. Eram 85 nomes num bloco só, e quem

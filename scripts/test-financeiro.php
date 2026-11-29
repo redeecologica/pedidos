@@ -2073,12 +2073,16 @@ verifica("cada grupo de destino traz uma chave estavel, alem do titulo",
 // da mais comum, numa lista em que a primeira ja vem selecionada.
 $pos_rede = array_search('Contas da Rede', $titulos, true);
 $pos_foco = array_search('Núcleo deste painel', $titulos, true);
-// os produtores vêm em blocos por tipo ("Produtores · Secos"…), todos depois dos outros
+// os produtores vêm em blocos por tipo ("Produtores · Secos"…), depois dos outros; atrás
+// deles só pode vir o bloco da conta de passagem, que é o último quando existe
 $pos_prod = false;
 foreach ($titulos as $i => $t) if (strpos($t, 'Produtores') === 0) { $pos_prod = $i; break; }
 $so_produtor_depois = ($pos_prod !== false);
 if ($pos_prod !== false)
-    foreach (array_slice($titulos, $pos_prod) as $t) if (strpos($t, 'Produtores') !== 0) $so_produtor_depois = false;
+    foreach (array_slice($titulos, $pos_prod) as $i => $t)
+        if (strpos($t, 'Produtores') !== 0
+            && !($t === 'Custo da Rede pago pelo cestante' && $pos_prod + $i === count($titulos) - 1))
+            $so_produtor_depois = false;
 verifica("ordem: nucleo da pessoa, Rede, outros, produtores por ultimo",
     $pos_foco !== false && $pos_rede !== false && $pos_prod !== false
     && $pos_foco < $pos_rede && $pos_rede < $pos_prod && $so_produtor_depois,
@@ -2118,9 +2122,9 @@ $bloco = function ($cid) use ($bloco_de) { return isset($bloco_de[$cid]) ? $bloc
 verifica("produtor aparece no bloco do seu tipo",
     $bloco($con_pt_a) === 'Produtores · ' . $tipo_nome(12) && $bloco($con_pt_b) === 'Produtores · ' . $tipo_nome(4),
     var_export(array($bloco($con_pt_a), $bloco($con_pt_b)), true));
-verifica("produtor sem tipo vai para o último bloco",
-    $bloco($con_pt_s) === 'Produtores · sem tipo' && end($tit_todos) === 'Produtores · sem tipo',
-    var_export($bloco($con_pt_s), true) . ' · último: ' . var_export(end($tit_todos), true));
+verifica("produtor sem tipo vai para o último bloco de produtor",
+    $bloco($con_pt_s) === 'Produtores · sem tipo' && end($tit_prod) === 'Produtores · sem tipo',
+    var_export($bloco($con_pt_s), true) . ' · último de produtor: ' . var_export(end($tit_prod), true));
 
 // a ordem alfabética dos tipos é a do banco, que sabe ordenar com acento
 $esperado = array();
@@ -2138,6 +2142,55 @@ $tem_pt = function_exists('produtores_por_tipo');
 verifica("a lista de produtores do caixa do núcleo é a dos blocos de produtor",
     $tem_pt && produtores_por_tipo() === $grupos_prod,
     $tem_pt ? count((array)produtores_por_tipo()) . ' blocos' : 'produtores_por_tipo() não existe');
+
+
+// CONTA DE PASSAGEM: custo da Rede pago por um núcleo (a Urca paga o apoio logístico) ou
+// por um cestante. Quem pagou registra para ela (repasse no caixa do núcleo, pagamento em
+// Pagamentos Cestantes), e as finanças da Rede lançam a despesa com rateio saindo dela. As
+// contas 1 e 2 ficam iguais ao banco, sem o par de passagem que só existia no sistema.
+$forn_pas = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (-1, 'zz teste chave', 'Teste Chave Reservada', 0)");
+verifica("a chave da conta de passagem é só de conta da Rede",
+    cria_conta('produtor', array('con_forn' => $forn_pas, 'con_chave' => 'rede_passagem')) === null);
+
+$con_pas = cria_conta('rede', array('con_nome' => 'Custos da Rede pagos por núcleo ou cestante', 'con_chave' => 'rede_passagem'));
+if (!$con_pas) $con_pas = valor_escalar("SELECT con_id FROM contas WHERE con_chave = 'rede_passagem'");
+$con_pas = (int)$con_pas;
+
+$g_pas = (array)contas_de_destino_por_grupo(21);
+$ultimo_pas = end($g_pas);
+$na_rede = false; $no_bloco = false;
+foreach ($g_pas as $grupo)
+{
+    if ($grupo['titulo'] === 'Contas da Rede' && isset($grupo['contas'][$con_pas])) $na_rede = true;
+    if ($grupo['titulo'] === 'Custo da Rede pago pelo cestante' && isset($grupo['contas'][$con_pas])) $no_bloco = true;
+}
+verifica("a conta de passagem fica num bloco próprio, no fim, fora das Contas da Rede",
+    $con_pas > 0 && $no_bloco && !$na_rede && is_array($ultimo_pas)
+    && $ultimo_pas['titulo'] === 'Custo da Rede pago pelo cestante' && count($ultimo_pas['contas']) === 1,
+    json_encode(array_map(function ($x) { return $x['titulo']; }, $g_pas)));
+// A tela de pagamentos lembra o destino só nas chaves 'nucleo_em_foco' e 'rede', e o padrão é
+// a primeira conta do bloco "Contas da Rede": fora dele e com outra chave, a passagem nunca
+// vira o destino de quem só aperta Enter.
+verifica("a conta de passagem não vira destino lembrado",
+    is_array($ultimo_pas) && isset($ultimo_pas['chave'])
+    && !in_array($ultimo_pas['chave'], array('nucleo_em_foco', 'rede'), true),
+    var_export(is_array($ultimo_pas) && isset($ultimo_pas['chave']) ? $ultimo_pas['chave'] : null, true));
+
+// o fluxo inteiro: 30 de um cestante, 50 de um núcleo, despesa de 80 com rateio; zera
+$nuc_pas = null;
+foreach (array_keys((array)quotas_de_rateio()) as $n) { $nuc_pas = (int)$n; break; }
+if ($nuc_pas !== null && !conta_do_nucleo($nuc_pas)) cria_conta('nucleo', array('con_nuc' => $nuc_pas));
+$tra_pas_c = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '');
+$tra_pas_n = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-15', 50.00, $con_pas);
+$tra_pas_d = lanca_despesa_da_rede('2026-10-15', 'logistica', 80.00, $con_pas, 'apoio logístico pago por núcleo e cestante',
+    sugere_rateio(80.00, 'igual'));
+verifica("pagamento de cestante, repasse de núcleo e despesa da Rede usam a conta de passagem, e ela zera",
+    $tra_pas_c && $tra_pas_n && $tra_pas_d && abs((float)saldo_da_conta($con_pas)) < 0.005,
+    var_export(array($tra_pas_c, $tra_pas_n, $tra_pas_d, saldo_da_conta($con_pas)), true));
+
+verifica("a conta de passagem aparece em Contas da Rede, com o extrato dela",
+    array_key_exists($con_pas, (array)contas_de_caixa_da_rede()));
 
 
 // ---------------------------------------------------------------------------
