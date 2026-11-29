@@ -50,6 +50,16 @@
 		}		
 		else if ($action == ACAO_SALVAR) // salvar formulário preenchido
 		{	
+			// Papel e pessoa escolhidos de verdade: "[Selecionar]" manda -1, e o INSERT só caía na
+			// chave estrangeira, com um erro que não dizia o que faltou.
+			$escolheu = (is_string($usr_id) || is_int($usr_id)) && ctype_digit((string)$usr_id) && (int)$usr_id > 0
+			         && (is_string($pap_id) || is_int($pap_id)) && ctype_digit((string)$pap_id) && (int)$pap_id > 0;
+			if (!$escolheu)
+			{
+				adiciona_mensagem_status(MSG_TIPO_ERRO, "Escolha o papel e a pessoa antes de conceder a permissão.");
+				redireciona("permissao.php?action=" . ACAO_INCLUIR);   // redireciona() encerra a página
+			}
+
 		
 			$sql = "INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) ";
 			$sql.= "VALUES (" . prep_para_bd($usr_id) . "," . prep_para_bd($pap_id) . ", ";
