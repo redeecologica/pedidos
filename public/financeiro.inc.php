@@ -4898,3 +4898,51 @@ function extrato_do_produtor($forn_id, $de = null)
 		'saldo'         => $saldo,
 	);
 }
+
+
+// O EXTRATO DE UM MÊS SÓ, para o caixa do núcleo. A soma do saldo é feita do mais antigo para o
+// mais novo em extrato_do_nucleo(), e cada linha já traz o acumulado até ela: recortar um mês não
+// refaz conta nenhuma. O que o recorte acrescenta é o ponto de partida, o saldo de antes do mês,
+// que é o saldo da última linha anterior a ele (zero quando não há nenhuma). As linhas precisam
+// vir em ordem cronológica, como extrato_do_nucleo() as devolve.
+//
+// CONTRATO: $mes no formato 'AAAA-MM'. Devolve array('linhas' => as linhas do mês, na mesma
+// ordem, 'saldo_anterior' => float), ou null quando $mes não é um mês válido.
+function recorte_do_mes($extrato, $mes)
+{
+	if (!mes_valido($mes)) return null;
+	$linhas = array();
+	$anterior = 0.0;
+	foreach ((array)$extrato as $l)
+	{
+		$m = substr((string)$l['dt'], 0, 7);
+		if ($m < $mes) $anterior = (float)$l['saldo'];
+		else if ($m === $mes) $linhas[] = $l;
+	}
+	return array('linhas' => $linhas, 'saldo_anterior' => round($anterior, 2));
+}
+
+// Os meses que têm lançamento no extrato, do mais novo para o mais antigo, como 'AAAA-MM'.
+function meses_do_extrato($extrato)
+{
+	$meses = array();
+	foreach ((array)$extrato as $l) $meses[substr((string)$l['dt'], 0, 7)] = true;
+	$meses = array_keys($meses);
+	rsort($meses);
+	return $meses;
+}
+
+// 'AAAA-MM' com mês de 01 a 12. Texto da URL que não for isso não vira filtro.
+function mes_valido($mes)
+{
+	return is_string($mes) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mes) === 1;
+}
+
+// "setembro de 2026" para '2026-09'; '' quando não é um mês válido.
+function rotulo_do_mes($mes)
+{
+	if (!mes_valido($mes)) return '';
+	$nomes = array(1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+	               'agosto', 'setembro', 'outubro', 'novembro', 'dezembro');
+	return $nomes[(int)substr($mes, 5, 2)] . ' de ' . substr($mes, 0, 4);
+}

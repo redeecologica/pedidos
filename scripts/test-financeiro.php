@@ -5795,6 +5795,39 @@ verifica("o registro gravado de verdade nao carrega usuario de fixture",
         . " · sessao = " . json_encode($_SESSION));
 
 
+// ---------------------------------------------------------------------------
+echo "\nextrato do caixa: um mês só\n";
+// ---------------------------------------------------------------------------
+// O saldo de cada linha já vem acumulado do mais antigo para o mais novo. O recorte de um mês
+// não refaz conta: só separa as linhas do mês e diz de que saldo ele partiu.
+$ext_fx = array(
+    array('dt' => '2026-09-05 00:00:00', 'valor' => -100.00, 'saldo' => -100.00),
+    array('dt' => '2026-09-20 00:00:00', 'valor' =>   30.00, 'saldo' =>  -70.00),
+    array('dt' => '2026-10-02 00:00:00', 'valor' =>  -50.00, 'saldo' => -120.00),
+    array('dt' => '2026-11-10 00:00:00', 'valor' =>   20.00, 'saldo' => -100.00),
+);
+verifica("os meses do extrato vem do mais novo para o mais antigo",
+    meses_do_extrato($ext_fx) === array('2026-11', '2026-10', '2026-09'), json_encode(meses_do_extrato($ext_fx)));
+$rec_out = recorte_do_mes($ext_fx, '2026-10');
+verifica("o recorte de outubro traz so a linha de outubro e o saldo de antes do mes",
+    is_array($rec_out) && count($rec_out['linhas']) === 1 && $rec_out['linhas'][0]['dt'] === '2026-10-02 00:00:00'
+        && abs($rec_out['saldo_anterior'] - (-70.00)) < 0.005, json_encode($rec_out));
+$rec_set = recorte_do_mes($ext_fx, '2026-09');
+verifica("o primeiro mes parte do zero e traz as duas linhas, na ordem",
+    is_array($rec_set) && count($rec_set['linhas']) === 2 && $rec_set['linhas'][1]['dt'] === '2026-09-20 00:00:00'
+        && abs($rec_set['saldo_anterior']) < 0.005, json_encode($rec_set));
+$rec_dez = recorte_do_mes($ext_fx, '2026-12');
+verifica("mes sem lancamento: nenhuma linha, e o saldo de antes e o ultimo saldo",
+    is_array($rec_dez) && count($rec_dez['linhas']) === 0 && abs($rec_dez['saldo_anterior'] - (-100.00)) < 0.005, json_encode($rec_dez));
+verifica("mes invalido e recusado (null): 13, sem zero, texto e array",
+    recorte_do_mes($ext_fx, '2026-13') === null && recorte_do_mes($ext_fx, '2026-9') === null
+        && recorte_do_mes($ext_fx, 'setembro') === null && recorte_do_mes($ext_fx, array('2026-09')) === null);
+verifica("extrato vazio: nenhum mes, e o recorte parte do zero",
+    meses_do_extrato(array()) === array() && recorte_do_mes(array(), '2026-09') === array('linhas' => array(), 'saldo_anterior' => 0.0));
+verifica("o mes por extenso, e vazio quando nao e mes",
+    rotulo_do_mes('2026-09') === 'setembro de 2026' && rotulo_do_mes('2026-03') === 'março de 2026' && rotulo_do_mes('x') === '');
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";

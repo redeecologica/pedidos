@@ -4,6 +4,18 @@
   // alcançar o menu antes daqui morreria por redeclaração de função.
   require_once(__DIR__ . "/financeiro.inc.php");
 
+  // DEPOIS DE GRAVAR, A TELA VOLTA NO MESMO RECORTE. Com um mês escolhido, volta no mês da data
+  // lançada, para o lançamento novo aparecer na tabela: quem está em setembro e lança com a
+  // data de hoje vai parar em novembro, e isso também é um aviso. Sem mês, volta com tudo.
+  function url_de_volta_ao_caixa($nuc_id, $dt_lancada)
+  {
+      $url = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id);
+      $mes = request_get("mes", "");
+      if (!mes_valido($mes)) return $url;
+      $mes_lancado = is_string($dt_lancada) ? substr($dt_lancada, 0, 7) : "";
+      return $url . "&mes=" . urlencode(mes_valido($mes_lancado) ? $mes_lancado : $mes);
+  }
+
   verifica_seguranca();
 
   // O núcleo em foco sai de nucleo_do_caixa_em_foco(), e não de um bloco escrito aqui:
@@ -77,7 +89,7 @@
       adiciona_mensagem_status($tra_aj ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
           $tra_aj ? "Ajuste lançado."
                   : "Não foi possível lançar o ajuste. Confira a data, o valor e o motivo.");
-      redireciona("conta_nucleo.php?nuc_id=" . urlencode($nuc_id));
+      redireciona(url_de_volta_ao_caixa($nuc_id, $tra_aj ? $dt_aj : null));
       exit();
   }
 
@@ -152,7 +164,7 @@
           'comprovante' => campo_texto("mv_comprovante"),
       );
 
-      redireciona("conta_nucleo.php?nuc_id=" . urlencode($nuc_id));
+      redireciona(url_de_volta_ao_caixa($nuc_id, $tra ? $data : null));
       exit();
   }
 
@@ -162,6 +174,16 @@
   $extrato = extrato_do_nucleo($nuc_id);
   $nao_deu = ($extrato === null);
   $saldo   = $nao_deu ? null : (count($extrato) ? end($extrato)['saldo'] : 0.0);
+
+  // O MÊS DO EXTRATO, quando escolhido. Sem mês (o padrão) a tabela mostra tudo, como sempre;
+  // com mês, só as linhas dele e, na ponta de baixo, o saldo de antes, de onde o mês partiu.
+  // O "Em caixa" do alto continua sendo o de hoje.
+  $mes_extrato = request_get("mes", "");
+  if (!mes_valido($mes_extrato)) $mes_extrato = "";
+  $recorte = (!$nao_deu && $mes_extrato !== "") ? recorte_do_mes($extrato, $mes_extrato) : null;
+  $linhas_extrato = $recorte ? $recorte['linhas'] : (array)$extrato;
+  $meses_extrato = $nao_deu ? array() : meses_do_extrato($extrato);
+  if ($mes_extrato !== "" && !in_array($mes_extrato, $meses_extrato, true)) { $meses_extrato[] = $mes_extrato; rsort($meses_extrato); }
 
   // só as contas de banco: custo da Rede pago pelo núcleo tem tipo próprio em "O que foi"
   $contas_rede = contas_da_rede_para_repasse();
@@ -265,6 +287,7 @@
 <form method="post" action="conta_nucleo.php" name="form_caixa" class="hidden-print">
   <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
   <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+  <input type="hidden" name="mes" value="<?php echo(h($mes_extrato)); ?>" />
 
   <div class="panel panel-default">
     <div class="panel-heading">Novo lançamento</div>
@@ -423,6 +446,19 @@
   Pagamento de cestante aparece aqui sozinho — ele se lança em <strong>Pagamentos Cestantes</strong>.
 </p>
 
+<?php if (count($meses_extrato)) { ?>
+<form class="form-inline hidden-print" method="get" action="conta_nucleo.php" style="margin-bottom:8px;">
+  <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+  <label for="mes_extrato">Mês:&nbsp;</label>
+  <select id="mes_extrato" name="mes" class="form-control input-sm" onchange="this.form.submit();">
+    <option value="">todos os meses</option>
+    <?php foreach ($meses_extrato as $m) { ?>
+    <option value="<?php echo(h($m)); ?>"<?php echo($m === $mes_extrato ? ' selected' : ''); ?>><?php echo(h(rotulo_do_mes($m))); ?></option>
+    <?php } ?>
+  </select>
+</form>
+<?php } ?>
+
 <table class="table table-striped table-bordered table-condensed extrato-caixa">
   <thead>
     <tr>
@@ -439,7 +475,7 @@
     // Mais recente primeiro na EXIBIÇÃO, como no extrato do cestante. O saldo corrente
     // de cada linha já veio somado em ordem cronológica por extrato_do_nucleo(); inverter
     // aqui não o recalcula — e é por isso que a soma acontece lá, e não na tela.
-    foreach (array_reverse($extrato) as $linha)
+    foreach (array_reverse($linhas_extrato) as $linha)
     {
         $comp      = trim((string)$linha['comprovante']);
         $comp_link = comprovante_como_link($comp);
@@ -500,7 +536,14 @@
       <td class="text-right<?php echo($saldo_visto < 0 ? ' text-danger' : ''); ?>"><?php echo(formata_moeda($saldo_visto)); ?></td>
     </tr>
   <?php } ?>
-  <?php if (!count($extrato)) { ?>
+  <?php if ($recorte) {
+      // O PONTO DE PARTIDA do mês, na ponta de baixo (a mais antiga), como num extrato de banco.
+      $anterior_visto = -$recorte['saldo_anterior']; ?>
+    <?php if (!count($linhas_extrato)) { ?>
+    <tr><td colspan="4">Nenhum lançamento em <?php echo(h(rotulo_do_mes($mes_extrato))); ?>.</td></tr>
+    <?php } ?>
+    <tr class="active"><td colspan="3"><em>saldo antes de <?php echo(h(rotulo_do_mes($mes_extrato))); ?></em></td><td class="text-right<?php echo($anterior_visto < 0 ? ' text-danger' : ''); ?>"><?php echo(formata_moeda($anterior_visto)); ?></td></tr>
+  <?php } else if (!count($extrato)) { ?>
     <tr><td colspan="4">Nenhum lançamento neste caixa ainda.</td></tr>
   <?php } ?>
   </tbody>
@@ -526,6 +569,7 @@
     <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
     <input type="hidden" name="aj_form" value="1" />
     <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+    <input type="hidden" name="mes" value="<?php echo(h($mes_extrato)); ?>" />
     <div class="form-group">
       <label for="aj_dt">Data</label>
       <input type="text" class="form-control data" id="aj_dt" name="aj_dt" size="10" value="<?php echo(h(date('d/m/Y'))); ?>" />
