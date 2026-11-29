@@ -398,6 +398,18 @@ function chaves_reservadas()
 }
 
 
+// A conta de passagem, achada pela chave e NUNCA criada aqui: quem cria é a migração. Devolve o
+// con_id; 0 quando não há (instalação sem a migração); null quando a consulta não roda. Quem
+// recusa algo por ela recusa também no null, porque aí não dá para saber.
+function conta_de_passagem()
+{
+	$res = executa_sql("SELECT con_id FROM contas WHERE con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM));
+	if (!$res) return null;
+	$row = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	return $row ? (int)$row['con_id'] : 0;
+}
+
+
 // Toda conta nasce por aqui. A coerência entre con_tipo e o campo de vínculo é
 // regra que o banco não consegue impor: o MySQL 5.6 aceita CHECK na DDL e o
 // ignora em silêncio, e com sql_mode vazio um '' vira 0 sem reclamar. Porta
@@ -2735,6 +2747,11 @@ function lanca_pagamento_a_produtor_da_rede($dt, $con_produtor, $valor, $con_ori
 	if (tipo_de_conta($con_origem)   !== 'rede')     return null;
 	if (tipo_de_conta($con_produtor) !== 'produtor') return null;
 
+	// a conta de passagem é para custo da Rede pago a quem NÃO é produtor; pagamento a
+	// produtor feito por núcleo já tem caminho próprio, direto no caixa do núcleo
+	$pas = conta_de_passagem();
+	if ($pas === null || ($pas && (int)$con_origem === $pas)) return null;
+
 	$historico = (is_string($historico) || is_int($historico)) ? trim((string)$historico) : '';
 	if ($historico === '') $historico = 'pagamento a produtor';
 
@@ -2863,6 +2880,10 @@ function lanca_receita_da_rede($dt, $con_destino, $valor, $historico, $comprovan
 
 	$destino = conta_de_caixa_da_rede_valida($con_destino, $contas);
 	if ($destino === null) return null;
+
+	// rendimento não entra na conta de passagem: ela não é banco
+	$pas = conta_de_passagem();
+	if ($pas === null || ($pas && (int)$destino === $pas)) return null;
 
 	$con_rede = conta_da_rede();
 	if (!$con_rede) return null;
@@ -4489,6 +4510,7 @@ function posicao_da_rede()
 	$cestantes_credito = 0.0; $credito_quantos = 0;
 	$estoque = 0.0;
 	$resultado = 0.0;
+	$passagem = 0.0;
 
 	foreach ($saldos as $c)
 	{
@@ -4498,6 +4520,10 @@ function posicao_da_rede()
 		if ($c['con_tipo'] === 'rede')
 		{
 			if ((string)$c['con_chave'] === CONTA_CHAVE_REDE) { $resultado = $tem; continue; }
+			// A CONTA DE PASSAGEM NÃO É CAIXA: o total em caixa é o que se confere com os bancos.
+			// O saldo dela é o que falta casar — positivo, alguém pagou um custo da Rede e falta a
+			// despesa; negativo, a despesa foi lançada e falta o registro de quem pagou.
+			if ((string)$c['con_chave'] === CONTA_CHAVE_PASSAGEM) { $passagem = round($passagem + $tem, 2); continue; }
 			$contas_caixa[] = array(
 				'con_id'   => (int)$c['con_id'],
 				'nome'     => (string)$c['con_nome'],
@@ -4548,6 +4574,7 @@ function posicao_da_rede()
 			'produtores_a_pagar' => $a_pagar,            'produtores_quantos'=> $prod_quantos,
 			'produtores_adiantado' => $adiantado,        'adiantado_quantos' => $adiantado_quantos,
 			'estoque'            => $estoque,
+			'passagem_a_casar'   => $passagem,
 		),
 		// não entra no caixa: é como a Rede está, não quanto ela tem
 		'resultado' => $resultado,

@@ -71,6 +71,9 @@
   if (!ctype_digit((string)$pagar) || (int)$pagar <= 0) $pagar = "";
 
   $origens = contas_de_destino_do_tipo('rede');
+  // a conta de passagem não paga produtor: ela é para custo da Rede pago a quem não é produtor
+  $id_passagem = conta_de_passagem();
+  if (is_array($origens) && $id_passagem) unset($origens[$id_passagem]);
   // conta de cada produtor, para o formulário saber onde lançar
   // O NOME COMPLETO vem junto: no quadro de pagamento ele é o que confirma que se está
   // pagando quem se pretendia. A tabela mostra o nome curto, que é ambíguo entre

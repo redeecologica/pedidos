@@ -2208,6 +2208,41 @@ verifica("pagamento de cestante, repasse de núcleo e despesa da Rede usam a con
 verifica("a conta de passagem aparece em Contas da Rede, com o extrato dela",
     array_key_exists($con_pas, (array)contas_de_caixa_da_rede()));
 
+// A CONTA DE PASSAGEM NÃO É CAIXA. O "total em caixa" é o que se confere com os bancos, e ela
+// não é banco: sai dele e aparece no que está pendurado, como "a casar". Também não recebe
+// receita (rendimento) nem paga produtor.
+$tem_cp = function_exists('conta_de_passagem');
+verifica("conta_de_passagem() acha a conta pela chave",
+    $tem_cp && conta_de_passagem() === $con_pas, $tem_cp ? var_export(conta_de_passagem(), true) : 'não existe');
+
+$pos_pas_a = posicao_da_rede();
+$tra_pas_r = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-16', 50.00, $con_pas);
+$pos_pas_d = posicao_da_rede();
+$pas_no_caixa = false;
+foreach ((array)(is_array($pos_pas_d) ? $pos_pas_d['caixa']['contas'] : array()) as $c)
+    if ((int)$c['con_id'] === $con_pas) $pas_no_caixa = true;
+$casar = function ($pos) {
+    return (is_array($pos) && isset($pos['pendurado']['passagem_a_casar'])) ? (float)$pos['pendurado']['passagem_a_casar'] : null;
+};
+// o núcleo repassou 50 para pagar um custo da Rede: o dinheiro saiu (o total em caixa cai 50) e
+// fica a casar até a despesa da Rede ser lançada
+verifica("a conta de passagem não entra no total em caixa: o que ela tem aparece como a casar",
+    $tra_pas_r && is_array($pos_pas_a) && is_array($pos_pas_d) && !$pas_no_caixa
+    && $casar($pos_pas_a) !== null && $casar($pos_pas_d) !== null
+    && abs(($casar($pos_pas_d) - $casar($pos_pas_a)) - 50.00) < 0.005
+    && abs(($pos_pas_d['caixa']['total'] - $pos_pas_a['caixa']['total']) + 50.00) < 0.005,
+    var_export(array('no_caixa' => $pas_no_caixa, 'casar' => array($casar($pos_pas_a), $casar($pos_pas_d)),
+        'total' => array(is_array($pos_pas_a) ? $pos_pas_a['caixa']['total'] : null, is_array($pos_pas_d) ? $pos_pas_d['caixa']['total'] : null)), true));
+
+verifica("receita (rendimento) não entra na conta de passagem",
+    lanca_receita_da_rede('2026-10-16', $con_pas, 10.00, 'rendimento teste') === null);
+
+$forn_pas_p = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (-1, 'zz teste pago da passagem', 'Teste Pago da Passagem', 0)");
+$con_pas_p = (int)cria_conta('produtor', array('con_forn' => $forn_pas_p));
+verifica("pagamento a produtor não sai da conta de passagem",
+    $con_pas_p > 0 && lanca_pagamento_a_produtor_da_rede('2026-10-16', $con_pas_p, 10.00, $con_pas, 'teste', '') === null);
+
 
 // ---------------------------------------------------------------------------
 echo "\ncomprovante como link\n";

@@ -219,6 +219,21 @@
           </td>
           <td class="text-right"><?php echo(h(formata_moeda($p['estoque']))); ?></td>
         </tr>
+        <?php if (abs($p['passagem_a_casar']) > 0.005) { ?>
+        <tr>
+          <?php
+            // Só aparece quando não está casada. Fora do total em caixa de propósito: ela não
+            // é banco, e o total é o que se confere com os extratos.
+          ?>
+          <td>
+            <a href="contas_rede.php?con=<?php echo(h(conta_de_passagem())); ?>">a casar na conta de passagem</a>
+            <small class="text-muted">&mdash; <?php echo($p['passagem_a_casar'] > 0
+              ? 'pago por núcleo ou cestante, falta lançar a despesa da Rede'
+              : 'despesa da Rede lançada, falta o registro de quem pagou'); ?></small>
+          </td>
+          <td class="text-right"><?php echo(h(formata_moeda($p['passagem_a_casar']))); ?></td>
+        </tr>
+        <?php } ?>
       </tbody>
     </table>
 

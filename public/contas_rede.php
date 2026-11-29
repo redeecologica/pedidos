@@ -19,6 +19,8 @@
   // poderia deixar de ser a primeira.
   $contas = contas_de_caixa_da_rede();
   if (is_array($contas)) ksort($contas);
+  // a conta de passagem tem aba (o extrato dela é a lista do que falta casar), mas não é banco
+  $id_passagem = conta_de_passagem();
 
   // valor digitado como 1.234,56 vira float; vazio ou texto viram 0
   function valor_da_tela($txt)
@@ -202,9 +204,15 @@
     </tbody>
   </table>
   <p class="small text-muted">
+    <?php if ($id_passagem && $con === $id_passagem) { ?>
+    Esta conta não é banco: é por onde passa o custo da Rede pago por um núcleo ou por um
+    cestante. Com tudo casado, o saldo é zero. Positivo, alguém pagou e falta lançar a despesa
+    da Rede; negativo, a despesa foi lançada e falta o registro de quem pagou.
+    <?php } else { ?>
     O saldo do fim do mês é o que se compara com o extrato do banco. As contas são pessoais:
     a diferença entre o banco e este número tem de ser a mesma em todo fim de mês. Se ela
     mudou, faltou registrar alguma linha da Rede, ou entrou uma linha pessoal.
+    <?php } ?>
   </p>
 
   <table class="table table-striped table-bordered table-condensed cr-tabela">
@@ -337,7 +345,7 @@
             <div class="form-group">
               <label for="rc_conta">Entrou em</label>
               <select id="rc_conta" name="conta" class="form-control input-sm">
-                <?php foreach ($contas as $cid => $cnome) { ?>
+                <?php foreach ($contas as $cid => $cnome) { if ($id_passagem && $cid === $id_passagem) continue;   // rendimento não entra nela ?>
                 <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
                 <?php } ?>
               </select>
