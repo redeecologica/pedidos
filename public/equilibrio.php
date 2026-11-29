@@ -110,6 +110,13 @@
   <?php } ?>
 </p>
 
+<style>
+  /* Os balões nascem dentro da célula da tabela, e o Bootstrap 3 os espreme na sobra de espaço
+     à direita do ícone: o texto saía em colunas de duas ou três palavras. A largura mínima vale
+     do tablet para cima; no celular o balão fica como está, para não passar da tela. */
+  @media (min-width: 768px) { .popover { min-width: 320px; } }
+</style>
+
 <div class="row">
   <div class="col-sm-6">
     <table class="table table-bordered table-condensed">
@@ -135,12 +142,13 @@
 
           // O BALÃO DA TAXA DO NÚCLEO diz para que ela serve: é a saída do núcleo que não fecha
           // o equilíbrio só com as associações. Por isso a linha aparece também zerada: o
-          // balão chega justamente a quem ainda não usa a taxa.
+          // balão chega justamente a quem ainda não usa a taxa. Redação definida pela equipe.
           $descricoes_receita = array(
               'taxa_nucleo' => array('Taxa do núcleo',
-                  'Um acréscimo aos 5% da taxa, que o próprio núcleo define. É uma alternativa para o '
-                  . 'núcleo que não atinge o equilíbrio com o valor atual das associações: quem pede '
-                  . 'mais paga um pouquinho mais.'),
+                  'Hoje temos na Rede núcleos que atingem o equilíbrio com as associações e outros que '
+                  . 'não. A taxa do núcleo é uma estratégia que pode ser usada para aumentar a '
+                  . 'arrecadação para os núcleos que não atingem o ponto de equilíbrio. A taxa incide '
+                  . 'sobre o valor dos produtos, e assim quem compra mais paga um pouquinho mais.'),
           );
 
           foreach ($r['receita'] as $chave_r => $valor_r)
