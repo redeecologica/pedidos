@@ -203,7 +203,6 @@
     <p class="small text-muted">
       O fundo de reserva guarda <?php echo($pct_reserva); ?> dos 5% da taxa para imprevistos da Rede: perda de produto,
       conserto, equipamento (como um freezer), obra no espaço do mutirão, calote, cestas de Natal.
-      O uso é raro, mas a reserva precisa existir.
     </p>
   </div>
 </div>
