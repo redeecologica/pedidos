@@ -2106,6 +2106,12 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 		// idem: a conta mandada é ignorada; vale a da chave
 		$con_contraparte = conta_de_passagem();
 		if (!$con_contraparte) return null;   // sem a conta (ou sem a consulta), não há onde lançar
+
+		// E, como nos outros caminhos, ela tem de estar na lista de destinos: arquivada, não recebe.
+		// O Caixa da Rede deixa conta arquivada de fora, e o dinheiro sumiria do total sem aparecer
+		// no "a casar".
+		$destinos = contas_de_destino();
+		if ($destinos === null || !isset($destinos[$con_contraparte])) return null;
 	}
 	else
 	{

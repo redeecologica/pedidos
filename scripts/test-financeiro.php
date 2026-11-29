@@ -2284,6 +2284,22 @@ $tra_cr_sem = ($nuc_pas === null) ? 'sem núcleo' : lanca_movimento_nucleo($nuc_
 executa_sql("UPDATE contas SET con_chave = 'rede_passagem' WHERE con_id = $con_pas");
 verifica("sem a conta de passagem, o custo da Rede pago pelo núcleo é recusado", $tra_cr_sem === null);
 
+// ARQUIVADA, a conta de passagem também não recebe custo da Rede: os outros caminhos (repasse
+// comum, pagamento de cestante, despesa da Rede) já a recusam pela lista de destinos, e o Caixa da
+// Rede deixa conta arquivada de fora — o dinheiro sairia do total sem aparecer no "a casar". A
+// conta de banco mandada junto não pode virar destino no lugar dela.
+$pas_antes_arq   = saldo_da_conta($con_pas);
+$banco_antes_arq = saldo_da_conta($con_banco_pas);
+executa_sql("UPDATE contas SET con_archive = 1 WHERE con_id = $con_pas");
+$tra_cr_arq = ($nuc_pas === null) ? 'sem núcleo'
+            : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 6.00, $con_banco_pas, array());
+executa_sql("UPDATE contas SET con_archive = 0 WHERE con_id = $con_pas");
+verifica("com a conta de passagem arquivada, o custo da Rede pago pelo núcleo é recusado, e nada cai no banco mandado junto",
+    $tra_cr_arq === null
+    && abs(saldo_da_conta($con_pas) - $pas_antes_arq) < 0.005
+    && abs(saldo_da_conta($con_banco_pas) - $banco_antes_arq) < 0.005,
+    var_export($tra_cr_arq, true));
+
 $tem_rep = function_exists('contas_da_rede_para_repasse');
 $lista_rep = $tem_rep ? contas_da_rede_para_repasse() : null;
 verifica("a lista de contas do repasse comum não tem a conta de passagem",
