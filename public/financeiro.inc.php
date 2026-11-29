@@ -3176,8 +3176,16 @@ function soma_do_acrescimo_dos_nucleos($nucs, $de, $ate, $historico)
 // foi recebido. Assim o resultado não oscila por causa de quem pagou atrasado, que é
 // exatamente o que a aba de ponto de equilíbrio da planilha já faz.
 //
+// FUNDO DE RESERVA: dos 5% da taxa sobre pedidos de associados, 2 pontos ficam guardados para
+// imprevistos da Rede (perda de produto, conserto, equipamento, obra no espaço do mutirão, calote,
+// cestas de Natal) e não pagam as despesas do mês; o equilíbrio é medido com os outros 3. A reserva
+// nunca passa da taxa da própria chamada (LEAST), e não sai da associação, das margens, das outras
+// receitas nem da taxa do núcleo, que fica inteira com o núcleo. Volta à parte em 'fundo_reserva',
+// e 'resultado' = receita - fundo de reserva - custo.
+//
 // CONTRATO: array, ou null quando o núcleo não existe, o mês é inválido, ou a consulta
 // não roda. Mês sem movimento devolve zeros — que é diferente de null.
+if (!defined('FUNDO_RESERVA_PERCENTUAL')) define('FUNDO_RESERVA_PERCENTUAL', 0.02);
 function resultado_do_nucleo($nuc_id, $ano, $mes)
 {
 	$ano = (int)$ano;
@@ -3199,6 +3207,9 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 	$sql.= "     THEN pr.prod_valor_venda * pp.pedprod_entregue ELSE 0 END) associacao, ";
 	$sql.= "SUM(CASE WHEN pt.prodt_nome NOT LIKE 'Associa%' AND p.ped_usr_associado <> '0' ";
 	$sql.= "     THEN pr.prod_valor_venda * pp.pedprod_entregue * c.cha_taxa_percentual ELSE 0 END) taxa, ";
+	$sql.= "SUM(CASE WHEN pt.prodt_nome NOT LIKE 'Associa%' AND p.ped_usr_associado <> '0' ";
+	$sql.= "     THEN pr.prod_valor_venda * pp.pedprod_entregue * LEAST(c.cha_taxa_percentual, "
+	     . sprintf('%.4F', FUNDO_RESERVA_PERCENTUAL) . ") ELSE 0 END) fundo_reserva, ";
 	$sql.= "SUM(CASE WHEN pt.prodt_nome NOT LIKE 'Associa%' AND p.ped_usr_associado = '0' ";
 	$sql.= "     THEN (pr.prod_valor_venda_margem - pr.prod_valor_compra) * pp.pedprod_entregue ELSE 0 END) margem_nao_assoc, ";
 	$sql.= "SUM(CASE WHEN pt.prodt_nome NOT LIKE 'Associa%' AND p.ped_usr_associado <> '0' ";
@@ -3244,6 +3255,8 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 		// caixa — e a chave nasce aqui para a ordem das linhas na tela ser esta.
 		'outras'               => 0.0,
 	);
+	// fora da receita de propósito: a tela soma as linhas de receita, e a reserva não é uma delas
+	$fundo_reserva = $v($row ? $row['fundo_reserva'] : null);
 
 	// ---- o que o próprio núcleo lançou no caixa: despesas e outras receitas ----
 	$proprias = array();
@@ -3283,7 +3296,7 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 
 	$total_proprias = round(array_sum($proprias), 2);
 	$custo_total    = round($total_proprias + $total_rateio, 2);
-	$resultado      = round($receita['total'] - $custo_total, 2);
+	$resultado      = round($receita['total'] - $fundo_reserva - $custo_total, 2);
 
 	// Estado, e não só o número: `if ($resultado > 0)` numa tela trataria null como
 	// deficitário, e null aqui não acontece — mas o estado deixa a tela dizer a palavra
@@ -3294,6 +3307,7 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 	return array(
 		'ano' => $ano, 'mes' => $mes,
 		'receita' => $receita,
+		'fundo_reserva' => $fundo_reserva,
 		'custo'   => array(
 			'proprias'       => $proprias,
 			'total_proprias' => $total_proprias,

@@ -100,13 +100,13 @@
   Equilíbrio de <?php echo(h($nome_mes[$mes] . ' de ' . $ano)); ?>:
   <?php if ($r['situacao'] === 'deficitario') { ?>
     <strong class="text-danger">&minus;R$ <?php echo(h(formata_moeda(-$r['resultado']))); ?></strong>
-    <small class="text-muted">&nbsp;&mdash;&nbsp;os custos do núcleo passaram o que ele contribuiu neste mês</small>
+    <small class="text-muted">&nbsp;&mdash;&nbsp;já separado o fundo de reserva, o que o núcleo contribuiu não cobriu os custos do mês</small>
   <?php } else if ($r['situacao'] === 'superavitario') { ?>
     <strong class="text-success">R$ <?php echo(h(formata_moeda($r['resultado']))); ?></strong>
-    <small class="text-muted">&nbsp;&mdash;&nbsp;o núcleo contribuiu mais do que custou neste mês</small>
+    <small class="text-muted">&nbsp;&mdash;&nbsp;já separado o fundo de reserva, o núcleo contribuiu mais do que custou neste mês</small>
   <?php } else { ?>
     <strong>R$ 0,00</strong>
-    <small class="text-muted">&nbsp;&mdash;&nbsp;o mês fechou em equilíbrio</small>
+    <small class="text-muted">&nbsp;&mdash;&nbsp;já separado o fundo de reserva, o mês fechou em equilíbrio</small>
   <?php } ?>
 </p>
 
@@ -169,6 +169,41 @@
         <tr class="active"><th>total</th><th class="text-right"><?php echo(h(formata_moeda($r['custo']['total']))); ?></th></tr>
       </tbody>
     </table>
+  </div>
+</div>
+
+<?php
+  // A CONTA DO EQUILÍBRIO, à vista. Os dois quadros acima mostram o que foi arrecadado e o que
+  // custou; a conta tira do arrecadado o FUNDO DE RESERVA (2 dos 5% da taxa, que não pagam o mês:
+  // ficam guardados para imprevistos da Rede) e chega ao mesmo número do topo. O texto dos usos
+  // fica à vista, e não só no balão, porque tem quem ache que essas despesas não existem.
+  $pct_reserva = (int)round(FUNDO_RESERVA_PERCENTUAL * 100);
+  $classe_eq   = ($r['situacao'] === 'deficitario') ? 'text-danger'
+               : (($r['situacao'] === 'superavitario') ? 'text-success' : '');
+  $texto_eq    = (($r['situacao'] === 'deficitario') ? '&minus;' : '') . 'R$ ' . h(formata_moeda(abs($r['resultado'])));
+?>
+<div class="row" style="margin-top:4px; margin-bottom:24px;">
+  <div class="col-sm-8 col-md-6">
+    <table class="table table-condensed" style="margin-bottom:8px;">
+      <thead><tr><th colspan="2">A conta do equilíbrio</th></tr></thead>
+      <tbody>
+        <tr><td>quanto o núcleo contribuiu</td><td class="text-right"><?php echo(h(formata_moeda($r['receita']['total']))); ?></td></tr>
+        <tr>
+          <td>(&minus;) fundo de reserva: <?php echo($pct_reserva); ?> dos 5% da taxa<?php adiciona_popover_descricao("Fundo de reserva",
+              "Dos 5% da taxa sobre pedidos de associados, " . $pct_reserva . " vão para o fundo de reserva e "
+              . (5 - $pct_reserva) . " pagam as despesas do mês da Rede; o equilíbrio é medido com eles. "
+              . "A taxa do núcleo fica inteira com o núcleo."); ?></td>
+          <td class="text-right"><?php echo(h(formata_moeda($r['fundo_reserva']))); ?></td>
+        </tr>
+        <tr><td>(&minus;) custos do núcleo</td><td class="text-right"><?php echo(h(formata_moeda($r['custo']['total']))); ?></td></tr>
+        <tr class="active"><th>= equilíbrio do mês</th><th class="text-right <?php echo($classe_eq); ?>"><?php echo($texto_eq); ?></th></tr>
+      </tbody>
+    </table>
+    <p class="small text-muted">
+      O fundo de reserva guarda <?php echo($pct_reserva); ?> dos 5% da taxa para imprevistos da Rede: perda de produto,
+      conserto, equipamento (como um freezer), obra no espaço do mutirão, calote, cestas de Natal.
+      O uso é raro, mas a reserva precisa existir.
+    </p>
   </div>
 </div>
 

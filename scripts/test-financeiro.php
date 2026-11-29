@@ -3428,8 +3428,15 @@ verifica("o rateio entra no custo, e vem aberto por despesa da Rede",
                  && $r['custo']['rateio'][0]['categoria'] === 'sistemas',
     is_array($r) ? json_encode($r['custo']['rateio']) : '?');
 
-verifica("resultado = receita - custo = 120 - 52",
-    is_array($r) && round($r['resultado'], 2) == 68.00,
+// FUNDO DE RESERVA: 2 dos 5% da taxa sobre o pedido do associado ficam guardados para imprevistos
+// da Rede e não pagam o mês. Aqui, 2% de 100 = 2. Não sai do não associado, da anuidade nem da
+// doação: se saísse, passaria de 2.
+verifica("o fundo de reserva e 2% do pedido do associado (2 dos 5% da taxa): 2% de 100 = 2",
+    is_array($r) && isset($r['fundo_reserva']) && round($r['fundo_reserva'], 2) == 2.00,
+    is_array($r) ? var_export(isset($r['fundo_reserva']) ? $r['fundo_reserva'] : 'sem a chave', true) : '?');
+
+verifica("resultado = receita - fundo de reserva - custo = 120 - 2 - 52",
+    is_array($r) && round($r['resultado'], 2) == 66.00,
     is_array($r) ? var_export($r['resultado'], true) : '?');
 
 // O sinal e o que a tela vai dizer em palavras, entao tem de ser inequivoco.
@@ -3440,6 +3447,7 @@ verifica("resultado positivo se diz superavitario",
 $r0 = resultado_do_nucleo($nuc_res, 2026, 7);
 verifica("mes sem movimento devolve zeros, e nao null",
     is_array($r0) && round($r0['receita']['total'], 2) == 0.00
+                  && isset($r0['fundo_reserva']) && round($r0['fundo_reserva'], 2) == 0.00
                   && round($r0['resultado'], 2) == 0.00
                   && $r0['situacao'] === 'equilibrio',
     var_export($r0 === null ? null : $r0['situacao'], true));
@@ -3454,6 +3462,22 @@ verifica("mes com custo e sem receita se diz deficitario",
     is_array($r_def) && round($r_def['resultado'], 2) == -80.00
     && $r_def['situacao'] === 'deficitario',
     is_array($r_def) ? $r_def['situacao'] . ' ' . $r_def['resultado'] : '?');
+
+// Chamada com taxa MENOR que 2% (não existe hoje: Frescos e Secos usam 5%, Associação e Campanha,
+// 0%): a reserva não passa da própria taxa, senão tiraria do núcleo o que ele não arrecadou.
+$cha_1pc = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual)
+    VALUES (1,'2026-08-10 23:59:59','2026-08-01 00:00:00','2026-08-05 23:59:59',0.01)");
+executa_sql("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade)
+    VALUES (" . (int)$cha_1pc . "," . (int)$prod_res_id . ",1)");
+$ped_1pc = insere("INSERT INTO pedidos (ped_cha, ped_usr, ped_nuc, ped_fechado, ped_usr_associado)
+    VALUES (" . (int)$cha_1pc . "," . (int)$usr_assoc . "," . (int)$nuc_res . ",1,'1')");
+executa_sql("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue)
+    VALUES (" . (int)$ped_1pc . "," . (int)$prod_res_id . ",10,10)");
+$r_1pc = resultado_do_nucleo($nuc_res, 2026, 8);
+verifica("com taxa abaixo de 2%, o fundo de reserva nao passa da propria taxa",
+    is_array($r_1pc) && isset($r_1pc['fundo_reserva'])
+    && round($r_1pc['receita']['taxa'], 2) == 1.00 && round($r_1pc['fundo_reserva'], 2) == 1.00,
+    is_array($r_1pc) ? json_encode(array($r_1pc['receita']['taxa'], isset($r_1pc['fundo_reserva']) ? $r_1pc['fundo_reserva'] : 'sem a chave')) : '?');
 
 verifica("nucleo que nao existe devolve null",
     resultado_do_nucleo(99999999, 2026, 5) === null);
@@ -5588,6 +5612,13 @@ verifica("equilibrio: a linha nova soma a parte do nucleo, pedido a pedido",
     json_encode($rec_e2) . " esperado " . $n2_eq['nucleo']);
 verifica("a linha da taxa da Rede segue a conta de hoje",
     is_array($rec_e2) && $rec_e2['taxa'] == round(3 * $preco_hoje * 0.05, 2), json_encode($rec_e2));
+// O fundo de reserva sai só da taxa da Rede (2 dos 5%); a taxa do núcleo fica inteira com ele, e
+// o resultado desconta a reserva.
+verifica("o fundo de reserva sai so da taxa da Rede, e a taxa do nucleo fica inteira",
+    is_array($r_e2) && isset($r_e2['fundo_reserva']) && $r_e2['fundo_reserva'] == round(3 * $preco_hoje * 0.02, 2)
+    && $rec_e2['taxa_nucleo'] == $n2_eq['nucleo']
+    && round($r_e2['resultado'], 2) == round($rec_e2['total'] - $r_e2['fundo_reserva'] - $r_e2['custo']['total'], 2),
+    json_encode(array(is_array($r_e2) && isset($r_e2['fundo_reserva']) ? $r_e2['fundo_reserva'] : 'sem a chave', $rec_e2)));
 $soma_e2 = 0.0;
 if (is_array($rec_e2)) foreach ($rec_e2 as $k => $val) if ($k !== 'total') $soma_e2 += $val;
 verifica("o total da receita inclui a linha nova",
