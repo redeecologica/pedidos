@@ -221,20 +221,24 @@
 <br>
 <?php } ?>
 
-<p>
+<p id="situacao-caixa" style="font-size:larger;">
   <?php
     // saldo null é "a consulta não rodou", e não "o caixa está zerado". Numa tela de
     // caixa a segunda leitura vira "não deve nada", que é a mentira mais cara do módulo.
+    //
+    // A SITUAÇÃO EM TEXTO, e não em selo colorido: dinheiro em caixa é o estado normal de
+    // um núcleo, e o selo vermelho fazia parecer erro. O vermelho fica só para quando o
+    // saldo não pôde ser calculado, que é erro de verdade.
     if ($nao_deu) { ?>
-    <span class="label label-danger" style="font-size:larger;">não foi possível calcular o saldo</span>
+    <span class="label label-danger">não foi possível calcular o saldo</span>
   <?php } else if ($saldo < -0.005) { ?>
-    <span class="label label-danger" style="font-size:larger;">em caixa: R$ <?php echo(formata_moeda(-$saldo)); ?></span>
-    <span class="text-muted">&nbsp;dinheiro que entrou e ainda não saiu — vai virar repasse ou despesa</span>
+    Em caixa: <strong>R$ <?php echo(formata_moeda(-$saldo)); ?></strong>
+    <small class="text-muted">&nbsp;dinheiro que entrou e ainda não saiu — vai virar repasse ou despesa</small>
   <?php } else if ($saldo > 0.005) { ?>
-    <span class="label label-info" style="font-size:larger;">a receber da Rede: R$ <?php echo(formata_moeda($saldo)); ?></span>
-    <span class="text-muted">&nbsp;o núcleo gastou mais do que recebeu</span>
+    A receber da Rede: <strong>R$ <?php echo(formata_moeda($saldo)); ?></strong>
+    <small class="text-muted">&nbsp;o núcleo gastou mais do que recebeu</small>
   <?php } else { ?>
-    <span class="label label-success" style="font-size:larger;">em dia</span>
+    <strong class="text-success">Em dia</strong>
   <?php } ?>
 </p>
 
@@ -481,7 +485,7 @@
       <?php
         // SINAL INVERTIDO NA EXIBIÇÃO, e só aqui. No razão a perna do caixa é negativa
         // quando dinheiro ENTRA — o núcleo passa a segurar dinheiro que ainda vai sair.
-        // Mas o rótulo no alto desta mesma tela diz "em caixa: R$ 1.000,00", e a tabela
+        // Mas o rótulo no alto desta mesma tela diz "Em caixa: R$ 1.000,00", e a tabela
         // dizia -1.000,00 logo abaixo: o mesmo número, com sinais opostos, na mesma
         // página. O parágrafo que explicava isso era remendo de uma contradição que não
         // precisava existir.
