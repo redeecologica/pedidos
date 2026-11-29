@@ -320,6 +320,10 @@
           <label for="mv_produtor">Produtor</label>
           <?php if (is_array($grupos_forn) && count($grupos_forn)) { ?>
           <select id="mv_produtor" name="mv_produtor" class="form-control">
+            <?php // Sem produtor pré-escolhido: o primeiro da lista virava o destino de quem não
+                  // mexesse no campo, e com os blocos por tipo esse primeiro é o da Associação.
+                  // Vazio, o servidor recusa e pede para conferir a conta de destino. ?>
+            <option value="">-- escolha o produtor --</option>
             <?php foreach ($grupos_forn as $grupo) { ?>
             <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
               <?php foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
