@@ -342,9 +342,11 @@
       $opcoes_destino .= '<optgroup label="' . h($grupo['titulo']) . '">';
       foreach ($grupo['contas'] as $con_id => $rotulo)
       {
-          // A conta de passagem leva aqui o nome do caso desta tela: quem pagou foi o cestante.
-          // O nome dela cita também o núcleo, que só faz sentido nas telas da Rede.
-          if (isset($grupo['chave']) && $grupo['chave'] === 'passagem') $rotulo = ROTULO_PASSAGEM_CESTANTE;
+          // A conta de passagem leva aqui o nome do caso desta tela, com um exemplo: quem pagou foi
+          // o cestante. O nome dela cita também o núcleo, que só faz sentido nas telas da Rede, e o
+          // bloco se chama "Outro destino", para a lista não repetir a frase.
+          if (isset($grupo['chave']) && $grupo['chave'] === 'passagem')
+              $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
           $opcoes_destino .= '<option value="' . h($con_id) . '"'
                           .  ($lembravel ? ' data-lembra="1"' : '')
                           .  (((string)$con_id === $destino_padrao) ? ' selected' : '') . '>'

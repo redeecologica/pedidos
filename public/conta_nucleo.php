@@ -425,7 +425,7 @@
       <th>Data</th>
       <th>Lançamento</th>
       <th class="text-right">Valor<?php adiciona_popover_descricao("Valor",
-        "Positivo = <b>entrou</b> dinheiro no caixa (pagamento de cestante, doação).<br>Negativo = <b>saiu</b> (despesa, repasse, pagamento a produtor)."); ?></th>
+        "Positivo = <b>entrou</b> dinheiro no caixa (pagamento de cestante, doação).<br>Negativo = <b>saiu</b> (despesa, repasse, custo da Rede, pagamento a produtor)."); ?></th>
       <th class="text-right">Saldo<?php adiciona_popover_descricao("Saldo",
         "Quanto dinheiro estava com o núcleo até aquela linha.<br>Negativo quer dizer que o núcleo gastou mais do que recebeu, e tem a receber da Rede."); ?></th>
     </tr>

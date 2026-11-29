@@ -246,6 +246,9 @@
         <td><?php echo(h(date('d/m/Y', strtotime($l['dt'])))); ?></td>
         <td>
           <?php echo(h($tipo)); ?>
+          <?php if ($l['favorecido'] !== '') { ?>
+            <small class="text-muted">&middot; <?php echo(h($l['favorecido'])); ?></small>
+          <?php } ?>
           <?php
             // A descrição padrão da transferência repete o tipo; só a digitada informa.
             if ($l['historico'] !== '' && $l['historico'] !== $tipo

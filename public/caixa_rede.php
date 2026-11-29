@@ -272,8 +272,9 @@
             <p class="small text-muted" style="margin:6px 0 0;">
               Ajuste aqui só a sobra que não vai casar — valor digitado errado, pagamento registrado
               em dobro —, com o mesmo valor do lado de quem pagou (no caixa do núcleo ou no extrato
-              do cestante). O que falta registrar não é ajuste: lance a despesa da Rede, ou o repasse
-              ou pagamento que falta.
+              do cestante). O que falta registrar não é ajuste: lance a despesa da Rede ou, do lado
+              de quem pagou, o custo da Rede pago pelo núcleo (no caixa do núcleo) ou o pagamento do
+              cestante (em Pagamentos Cestantes).
             </p>
           </td>
         </tr>

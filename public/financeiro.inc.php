@@ -1503,7 +1503,7 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 		1 => 'Contas da Rede',
 		2 => $em_foco ? 'Outros núcleos' : 'Núcleos',
 		3 => 'Produtores',
-		4 => 'Custo da Rede pago pelo cestante',
+		4 => 'Outro destino',
 	);
 
 	// A CHAVE é para o código, e o título para a tela: a tela de pagamentos decide pelo
@@ -2067,6 +2067,8 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	// próprio na tela, e não um repasse para uma conta técnica escolhida numa lista: o nome da
 	// conta, com "ou cestante", levou alguém a registrar ali o que um cestante pagou. Por trás é
 	// um repasse para a conta de passagem, achada pela chave e nunca pelo formulário.
+	// O repasse comum continua aceitando a conta de passagem, de propósito: página aberta antes do
+	// tipo existir, os repasses antigos e os testes lançam assim; só a tela deixou de oferecê-la.
 	$contraparte_de = array(
 		'despesa'            => 'contrapartida',
 		'repasse'            => 'rede',
@@ -2411,7 +2413,15 @@ function fluxo_de_caixa_mensal($nuc_id, $ano)
 	$row = mysqli_fetch_array($res, MYSQLI_ASSOC);
 	$abertura = ($row && $row['abertura'] !== null) ? round((float)$row['abertura'], 2) : 0.0;
 
-	$sql = "SELECT MONTH(t.tra_dt) mes, t.tra_tipo tipo, IFNULL(t.tra_categoria,'') categoria, ";
+	// Repasse para a conta de passagem é o custo da Rede pago pelo núcleo: tem linha própria, e
+	// "repasse à Rede" fica só com o que foi para banco, que é o que se confere com o extrato do
+	// banco. A marca vem da outra perna, por EXISTS: um JOIN nela repetiria o valor numa transação
+	// com mais de duas pernas.
+	$sql = "SELECT MONTH(t.tra_dt) mes, ";
+	$sql.= "CASE WHEN t.tra_tipo = 'repasse' AND EXISTS (SELECT 1 FROM lancamentos o ";
+	$sql.= "  JOIN contas oc ON oc.con_id = o.lan_con WHERE o.lan_tra = t.tra_id AND o.lan_con <> l.lan_con ";
+	$sql.= "  AND oc.con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM) . ") ";
+	$sql.= "THEN 'custo_rede' ELSE t.tra_tipo END tipo, IFNULL(t.tra_categoria,'') categoria, ";
 	$sql.= "SUM(CASE WHEN l.lan_valor < 0 THEN -l.lan_valor ELSE 0 END) entrou, ";
 	$sql.= "SUM(CASE WHEN l.lan_valor > 0 THEN  l.lan_valor ELSE 0 END) saiu ";
 	$sql.= "FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra ";
@@ -2442,6 +2452,8 @@ function fluxo_de_caixa_mensal($nuc_id, $ano)
 
 	$linhas['repasse'] = array('bloco' => 'repasses', 'chave' => 'repasse',
 		'rotulo' => 'repasse à Rede', 'lado' => 'saiu', 'meses' => $zeros);
+	$linhas['custo_rede'] = array('bloco' => 'repasses', 'chave' => 'custo_rede',
+		'rotulo' => 'custo da Rede pago pelo núcleo', 'lado' => 'saiu', 'meses' => $zeros);
 	$linhas['pagamento_produtor'] = array('bloco' => 'repasses', 'chave' => 'pagamento_produtor',
 		'rotulo' => 'pagamento a produtor', 'lado' => 'saiu', 'meses' => $zeros);
 
@@ -2990,7 +3002,7 @@ function extrato_da_conta_da_rede($con_id, $de, $ate)
 
 	// A contraparte sai do JOIN com a OUTRA perna da mesma transação, como em
 	// extrato_do_nucleo().
-	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_historico, t.tra_comprovante, ";
+	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_historico, t.tra_comprovante, t.tra_favorecido, ";
 	$sql.= "t.tra_categoria, l.lan_valor, ";
 	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, ";
 	$sql.= "n.nuc_nome_curto, f.forn_nome_curto, u.usr_nome_curto ";
@@ -3020,6 +3032,9 @@ function extrato_da_conta_da_rede($con_id, $de, $ate)
 			'dt'          => (string)$r['tra_dt'],
 			'tipo'        => (string)$r['tra_tipo'],
 			'historico'   => (string)$r['tra_historico'],
+			// quem recebeu, quando o lançamento guarda: o custo da Rede pago pelo núcleo guarda, e é
+			// o que se confere com a despesa da Rede na hora de casar a conta de passagem
+			'favorecido'  => trim((string)$r['tra_favorecido']),
 			'comprovante' => trim((string)$r['tra_comprovante']),
 			'categoria'   => (string)$r['tra_categoria'],
 			'contraparte' => rotulo_de_contraparte($r),

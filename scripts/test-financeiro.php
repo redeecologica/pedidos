@@ -2081,7 +2081,7 @@ $so_produtor_depois = ($pos_prod !== false);
 if ($pos_prod !== false)
     foreach (array_slice($titulos, $pos_prod) as $i => $t)
         if (strpos($t, 'Produtores') !== 0
-            && !($t === 'Custo da Rede pago pelo cestante' && $pos_prod + $i === count($titulos) - 1))
+            && !($t === 'Outro destino' && $pos_prod + $i === count($titulos) - 1))
             $so_produtor_depois = false;
 verifica("ordem: nucleo da pessoa, Rede, outros, produtores por ultimo",
     $pos_foco !== false && $pos_rede !== false && $pos_prod !== false
@@ -2175,11 +2175,14 @@ $na_rede = false; $no_bloco = false;
 foreach ($g_pas as $grupo)
 {
     if ($grupo['titulo'] === 'Contas da Rede' && isset($grupo['contas'][$con_pas])) $na_rede = true;
-    if ($grupo['titulo'] === 'Custo da Rede pago pelo cestante' && isset($grupo['contas'][$con_pas])) $no_bloco = true;
+    if (isset($grupo['chave']) && $grupo['chave'] === 'passagem' && isset($grupo['contas'][$con_pas])) $no_bloco = true;
 }
-verifica("a conta de passagem fica num bloco próprio, no fim, fora das Contas da Rede",
+// O bloco se chama "Outro destino", e a opção dentro dele leva o nome do caso: com o mesmo texto
+// nos dois, a lista repetia a frase. O bloco é achado pela chave, e não pelo título.
+verifica("a conta de passagem fica num bloco próprio, \"Outro destino\", no fim, fora das Contas da Rede",
     $con_pas > 0 && $no_bloco && !$na_rede && is_array($ultimo_pas)
-    && $ultimo_pas['titulo'] === 'Custo da Rede pago pelo cestante' && count($ultimo_pas['contas']) === 1,
+    && $ultimo_pas['titulo'] === 'Outro destino' && isset($ultimo_pas['chave']) && $ultimo_pas['chave'] === 'passagem'
+    && count($ultimo_pas['contas']) === 1,
     json_encode(array_map(function ($x) { return $x['titulo']; }, $g_pas)));
 // A tela de pagamentos lembra o destino só nas chaves 'nucleo_em_foco' e 'rede', e o padrão é
 // a primeira conta do bloco "Contas da Rede": fora dele e com outra chave, a passagem nunca
@@ -2279,10 +2282,20 @@ verifica("custo da Rede pago pelo núcleo vira repasse para a conta de passagem,
     && abs((saldo_da_conta($con_pas) - $pas_antes_cr) + 30.00) < 0.005,
     var_export(array($tra_cr, $pernas_cr), true));
 
+// Sem a conta de passagem (a chave fora do lugar), o custo da Rede é recusado, e a conta de banco
+// mandada junto não vira destino no lugar dela. Com a chave de volta, o mesmo lançamento passa: é
+// a falta da conta que recusa, e não o tipo.
+$banco_antes_sem = saldo_da_conta($con_banco_pas);
 executa_sql("UPDATE contas SET con_chave = NULL WHERE con_id = $con_pas");
-$tra_cr_sem = ($nuc_pas === null) ? 'sem núcleo' : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, null, array());
+$tra_cr_sem = ($nuc_pas === null) ? 'sem núcleo'
+            : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, $con_banco_pas, array());
+$banco_depois_sem = saldo_da_conta($con_banco_pas);
 executa_sql("UPDATE contas SET con_chave = 'rede_passagem' WHERE con_id = $con_pas");
-verifica("sem a conta de passagem, o custo da Rede pago pelo núcleo é recusado", $tra_cr_sem === null);
+$tra_cr_volta = ($nuc_pas === null) ? null
+              : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, $con_banco_pas, array());
+verifica("sem a conta de passagem, o custo da Rede pago pelo núcleo é recusado sem cair no banco mandado junto, e com ela de volta passa",
+    $tra_cr_sem === null && abs($banco_depois_sem - $banco_antes_sem) < 0.005 && $tra_cr_volta,
+    var_export(array($tra_cr_sem, $tra_cr_volta), true));
 
 // ARQUIVADA, a conta de passagem também não recebe custo da Rede: os outros caminhos (repasse
 // comum, pagamento de cestante, despesa da Rede) já a recusam pela lista de destinos, e o Caixa da
@@ -2338,6 +2351,39 @@ verifica("a resposta do salvar diz 'Custo da Rede pago pelo cestante' para a con
     && rotulo_de_destino_do_cestante($con_banco_pas, $planos_t) === $planos_t[$con_banco_pas]
     && rotulo_de_destino_do_cestante(-1, $planos_t) === '',
     $tem_rd ? json_encode(array(rotulo_de_destino_do_cestante($con_pas, (array)$planos_t))) : 'rotulo_de_destino_do_cestante() não existe');
+
+// NO FLUXO DE CAIXA DO NÚCLEO, o custo da Rede pago pelo núcleo tem linha própria, logo abaixo do
+// repasse à Rede, que fica só com o que foi para as contas de banco: é o que se confere com o
+// extrato do banco. A linha vem da conta do outro lado, como no extrato do caixa, e por isso o
+// repasse comum para a conta de passagem (os de antes do tipo) também vai para ela. Os valores
+// esperados saem de uma soma direta, pela conta do outro lado, do caixa do núcleo em outubro.
+$fx_pas = ($nuc_pas === null) ? null : fluxo_de_caixa_mensal($nuc_pas, 2026);
+$fx_linha = array();
+foreach ((array)($fx_pas ? $fx_pas['linhas'] : array()) as $l) $fx_linha[$l['chave']] = $l;
+$caixa_pas = ($nuc_pas === null) ? 0 : (int)conta_do_nucleo($nuc_pas);
+$em_out = "l.lan_con = $caixa_pas AND t.tra_tipo = 'repasse' AND t.tra_dt >= '2026-10-01' AND t.tra_dt < '2026-11-01'";
+$quer_custo = round((float)valor_escalar("SELECT IFNULL(SUM(l.lan_valor),0) FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra
+    WHERE $em_out AND EXISTS (SELECT 1 FROM lancamentos o WHERE o.lan_tra = t.tra_id AND o.lan_con = $con_pas)"), 2);
+$quer_rep = round((float)valor_escalar("SELECT IFNULL(SUM(l.lan_valor),0) FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra
+    WHERE $em_out AND NOT EXISTS (SELECT 1 FROM lancamentos o WHERE o.lan_tra = t.tra_id AND o.lan_con = $con_pas)"), 2);
+verifica("no fluxo de caixa do núcleo, o custo da Rede pago pelo núcleo tem linha própria, e o repasse à Rede fica só com o que foi para banco",
+    isset($fx_linha['custo_rede'], $fx_linha['repasse'])
+    && $fx_linha['custo_rede']['bloco'] === 'repasses' && $fx_linha['custo_rede']['rotulo'] === 'custo da Rede pago pelo núcleo'
+    && $quer_custo >= 80.00 && $quer_rep >= 7.00
+    && abs($fx_linha['custo_rede']['meses'][10] - $quer_custo) < 0.005
+    && abs($fx_linha['repasse']['meses'][10] - $quer_rep) < 0.005,
+    json_encode(array('custo' => isset($fx_linha['custo_rede']) ? $fx_linha['custo_rede']['meses'][10] : 'sem a linha',
+                      'repasse' => isset($fx_linha['repasse']) ? $fx_linha['repasse']['meses'][10] : 'sem a linha',
+                      'quer_custo' => $quer_custo, 'quer_rep' => $quer_rep)));
+
+// EM CONTAS DA REDE, na aba da conta de passagem, a linha do custo da Rede pago pelo núcleo traz
+// quem recebeu: é o que quem casa o "a casar" confere com a despesa da Rede.
+$ext_pas = extrato_da_conta_da_rede($con_pas, '2026-10-01', '2026-11-01');
+$fav_pas = 'linha não achada';
+foreach ((array)($ext_pas ? $ext_pas['linhas'] : array()) as $l)
+    if ((int)$l['tra_id'] === (int)$tra_cr) $fav_pas = array_key_exists('favorecido', $l) ? $l['favorecido'] : 'sem a chave';
+verifica("em Contas da Rede, a linha do custo da Rede pago pelo núcleo traz quem recebeu",
+    $fav_pas === 'Beltrano', var_export($fav_pas, true));
 
 
 // ---------------------------------------------------------------------------
