@@ -954,7 +954,8 @@ function extrato_do_cestante($usr_id)
 }
 
 
-// O módulo inteiro fica atrás do papel Beta Tester até estar pronto, e a trava vale
+// O módulo fica atrás do papel Beta Tester até estar pronto — menos as finanças do próprio
+// núcleo para quem tem o papel Responsável Finanças do Núcleo, que abre sem ele —, e a trava vale
 // por TELA, não só no menu: item escondido é conveniência, não impedimento — quem
 // digita o endereço chega igual.
 //
@@ -1049,8 +1050,8 @@ function pode_ver_conta_de($usr_id)
 // As contas da Rede ficam com Finanças e Administrador: quem cuida do caixa da Rede é
 // quem o concilia contra o extrato do banco.
 //
-// Começa por pode_ver_financeiro() de propósito, mesmo onde quem chama já perguntou:
-// predicado de permissão que pode ser usado sozinho tem de falhar fechado sozinho.
+// Falha fechada sozinha, mesmo onde quem chama já perguntou: sem a Rede com Beta Tester e sem o
+// papel do núcleo, nega antes de consultar.
 //
 // Consulta que não roda NEGA — a polaridade das checagens de permissão deste módulo, a
 // mesma de pode_ver_conta_de(): falhar para o lado fechado protege.
@@ -1084,7 +1085,8 @@ function pode_lancar_ajuste($con_id)
 
 // Quem pode LANÇAR pagamento — pergunta diferente de quem pode VER extrato. O cestante
 // vê o próprio e não lança nada; quem lança é quem cuida das finanças do núcleo (papel
-// Responsável Finanças do Núcleo), o de finanças da Rede ou a administração. pode_ver_conta_de() continua sendo quem decide PARA QUEM se lança.
+// Responsável Finanças do Núcleo), o de finanças da Rede ou a administração.
+// pode_ver_conta_de() continua sendo quem decide PARA QUEM se lança.
 //
 // A regra mora numa função por dois motivos. O primeiro é que a mesma pergunta é feita
 // em dois lugares — o item do menu e a tela de pagamentos — e duas cópias dela é uma a
@@ -2366,8 +2368,8 @@ function nucleo_do_caixa_em_foco($nuc_pedido)
 
 	if ($nuc === "") return "";
 
-	// A escolha ainda passa pela regra de acesso, que começa por pode_ver_financeiro():
-	// sem o papel Beta Tester o módulo inteiro continua fechado.
+	// A escolha ainda passa pela regra de acesso, pode_lancar_no_caixa(): a Rede com Beta
+	// Tester, ou o papel Responsável Finanças do Núcleo no próprio núcleo.
 	if (!pode_lancar_no_caixa($nuc)) return "";
 
 	return (int)$nuc;

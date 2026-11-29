@@ -1356,6 +1356,11 @@ verifica("responsavel financas do nucleo, sem beta, alcanca o cestante do seu nu
 $_SESSION['usr.nuc'] = 2;
 verifica("responsavel financas do nucleo nao alcanca o cestante de outro nucleo",
     pode_ver_conta_de($usr_t) === false);
+// Beta Tester junto não alarga o papel: continua só o próprio núcleo (e o próprio Meu Saldo).
+$_SESSION[PAP_BETA_TESTER] = true;
+verifica("... e nem com Beta Tester junto",
+    pode_ver_conta_de($usr_t) === false);
+$_SESSION[PAP_BETA_TESTER] = false;
 
 // A polaridade da falha aqui é a INVERSA da do resto do módulo: consulta que não
 // roda resulta em acesso NEGADO. A alavanca é a sombra de TEMPORARY TABLE já usada
@@ -2831,8 +2836,8 @@ function sessao_de_teste($papeis, $nuc)
 {
     // A LISTA TEM DE CONTER TODO PAPEL QUE ALGUM TESTE LIGA. Ela é fixa, e papel que
     // falta aqui não é limpo entre um teste e o seguinte: fica ligado e o teste de
-    // baixo passa por um motivo que não é o dele. PAP_RESP_ENTREGA entrou junto com
-    // alcanca_todo_nucleo(), que é quem o lê.
+    // baixo passa por um motivo que não é o dele. PAP_RESP_ENTREGA e PAP_RESP_FINANCAS_NUCLEO
+    // estão na lista pelo mesmo motivo: nenhum teste herda papel do anterior.
     foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO,
                    PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO) as $p)
         unset($_SESSION[$p]);
@@ -2885,8 +2890,8 @@ verifica("resp. entrega nao lanca no caixa de nucleo nenhum, nem no proprio",
 verifica("resp. entrega NAO alcanca as telas da Rede",
     pode_ver_financas_da_rede() === false);
 
-// O QUE ESTA EM PRODUCAO HOJE. Sao quinze pessoas com este papel, e nenhuma delas pode
-// alcancar nada enquanto nao receber o Beta Tester.
+// SEM BETA TESTER, Responsavel Entrega tambem nao alcanca nada — e, desde o papel
+// Responsavel Financas do Nucleo, nem com ele.
 sessao_de_teste(array(PAP_RESP_ENTREGA), $nuc_livre[3]);
 verifica("resp. entrega SEM Beta Tester nao alcanca nucleo nenhum",
     alcanca_todo_nucleo() === false
@@ -4765,6 +4770,12 @@ verifica("e os cestantes do proprio nucleo", pode_lancar_ajuste($con_cest_pa));
 verifica("mas nao o caixa de outro nucleo", !pode_lancar_ajuste($con_pa));
 // a conta da Rede e de quem cuida do dinheiro da Rede: o nucleo enxerga o proprio caixa
 verifica("nem as contas da Rede", !pode_lancar_ajuste(conta_da_rede()));
+// nem o cestante de outro núcleo: quem recusa é a regra de gravação, e não só a tela
+$usr_outro_aj   = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Cestante de outro nucleo','cestout','cestout@teste.local','x','0'," . (int)$nuc_pa . ")");
+$con_cest_outro = conta_do_cestante($usr_outro_aj, true);
+verifica("nem o cestante de outro nucleo", $con_cest_outro && !pode_lancar_ajuste($con_cest_outro),
+    var_export($con_cest_outro, true));
 
 // Responsavel por Nucleo, mesmo com Beta Tester, nao ajusta mais nada.
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_NUCLEO), $nuc_aj);

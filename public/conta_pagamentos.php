@@ -39,15 +39,17 @@
   // cast é exato, e nada de texto da URL chega às consultas.
   $usr_id = $um_so ? (int)$usr_url : 0;
 
-  // Núcleo da lista. O responsável de núcleo NÃO escolhe: é sempre o dele. Sem esta
-  // linha, trocar nuc_id na URL abriria a lista de saldos de outro núcleo — e esta lista
+  // Núcleo da lista. Quem cuida das finanças de um núcleo NÃO escolhe: é sempre o dele. Escolhe
+  // só quem alcança todo núcleo, e quem diz isso é alcanca_todo_nucleo() (a Rede, com Beta
+  // Tester), e não os papéis lidos soltos: Finanças ou Administrador SEM Beta, com o papel do
+  // núcleo, abririam a lista de saldos de outro núcleo trocando nuc_id na URL — e esta lista
   // mostra quanto cada pessoa deve.
   //
   // Ela protege a LISTAGEM. Quem protege a gravação é pode_ver_conta_de(), chamada linha
   // a linha lá embaixo: o formulário não é fonte de verdade sobre a quem o responsável
   // alcança, e um POST não precisa ter vindo desta listagem.
   $nuc_id = request_get("nuc_id", isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : "");
-  if (empty($_SESSION[PAP_RESP_FINANCAS]) && empty($_SESSION[PAP_ADM]))
+  if (!alcanca_todo_nucleo())
       $nuc_id = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : "";
 
   // nuc_id vira consulta: inteiro positivo ou nada. Com o sql_mode vazio deste servidor
@@ -57,7 +59,7 @@
   if (!is_string($nuc_id) && !is_int($nuc_id)) $nuc_id = "";
   if (!ctype_digit((string)$nuc_id) || (int)$nuc_id <= 0) $nuc_id = "";
 
-  $escolhe_nucleo = (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
+  $escolhe_nucleo = alcanca_todo_nucleo();
 
   // A DATA DOS PAGAMENTOS, escolhida uma vez no topo. Ela decide duas coisas: a data com
   // que cada pagamento nasce (cada linha pode trocar a sua no "+") e o dia do saldo que a
@@ -310,7 +312,7 @@
   // Lista que não veio não pode virar lista vazia, que se leria como "não há cestante".
   $lista_falhou = ($sql !== "" && !$res);
 
-  // O núcleo do cabeçalho. Quem não escolhe núcleo (responsável de núcleo) não tem o
+  // O núcleo do cabeçalho. Quem não escolhe núcleo (quem cuida das finanças de um núcleo) não tem o
   // seletor abaixo, e sem isto a tela não diria de qual núcleo é a lista.
   $nucleo_titulo = null;
   $sql_nuc = $um_so
