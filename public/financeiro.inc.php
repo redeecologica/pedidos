@@ -3348,7 +3348,11 @@ function despesas_da_rede($de, $ate)
 	// Quem repete o mês anterior precisa dela — a mesma despesa costuma sair sempre da
 	// mesma conta, e reescolher doze vezes é convite a errar numa.
 	$sql.= "(SELECT l2.lan_con FROM lancamentos l2 WHERE l2.lan_tra = t.tra_id ";
-	$sql.= "  AND l2.lan_con <> " . prep_para_bd($con_rede) . " LIMIT 1) origem ";
+	$sql.= "  AND l2.lan_con <> " . prep_para_bd($con_rede) . " LIMIT 1) origem, ";
+	// e o NOME dessa conta, para a coluna "Conta que pagou" da tela. Vem do cadastro: quem
+	// pagou escrito na descrição aparecia no equilíbrio de todos os núcleos.
+	$sql.= "(SELECT c2.con_nome FROM lancamentos l2 JOIN contas c2 ON c2.con_id = l2.lan_con ";
+	$sql.= "  WHERE l2.lan_tra = t.tra_id AND l2.lan_con <> " . prep_para_bd($con_rede) . " LIMIT 1) origem_nome ";
 	$sql.= "FROM transacoes t ";
 	$sql.= "JOIN lancamentos l ON l.lan_tra = t.tra_id AND l.lan_con = " . prep_para_bd($con_rede) . " ";
 	$sql.= "WHERE t.tra_tipo = 'despesa_rede' ";
@@ -3388,6 +3392,7 @@ function despesas_da_rede($de, $ate)
 			// null quando a outra perna não existe — transação de três pernas, ou meia
 			// gravada. A tela cai no primeiro destino em vez de mostrar campo vazio.
 			'origem'    => ($row['origem'] === null) ? null : (int)$row['origem'],
+			'origem_nome' => (string)$row['origem_nome'],
 			'valor'     => $valor,
 			'rateado'   => $rateado,
 			// o que a Rede absorveu: sobra de centavos, ou parte que ninguém carimbou

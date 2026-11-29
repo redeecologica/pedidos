@@ -3637,6 +3637,17 @@ verifica("a lista diz de qual conta cada despesa saiu",
     "origem=" . var_export($com_origem === null ? null : $com_origem['origem'], true)
     . " esperado " . (int)$con_origem);
 
+// A CONTA QUE PAGOU, PELO NOME: a tela de Despesas da Rede mostra numa coluna de qual conta
+// o dinheiro saiu. O nome vem do cadastro da conta, e não da descrição: uma observação de
+// quem pagou escrita na descrição aparecia no equilíbrio de todos os núcleos.
+$nome_origem = valor_escalar("SELECT con_nome FROM contas WHERE con_id = " . (int)$con_origem);
+verifica("a lista traz o nome da conta que pagou cada despesa",
+    $com_origem !== null && $nome_origem !== null && isset($com_origem['origem_nome'])
+        && (string)$com_origem['origem_nome'] === (string)$nome_origem,
+    "origem_nome=" . var_export($com_origem === null ? null
+        : (isset($com_origem['origem_nome']) ? $com_origem['origem_nome'] : 'ausente'), true)
+    . " esperado " . var_export($nome_origem, true));
+
 verifica("fora do periodo nao entra",
     is_array($v = despesas_da_rede('2027-01-01', '2027-02-01')) && count($v) === 0);
 

@@ -244,7 +244,7 @@
 <table class="table table-bordered table-condensed table-striped">
   <thead>
     <tr>
-      <th>Data</th><th>Área</th><th>Descrição</th>
+      <th>Data</th><th>Área</th><th>Descrição</th><th>Conta que pagou</th>
       <th class="text-right">Valor</th>
       <th class="text-right">Rateado</th>
       <th class="text-right">Fica com a Rede</th>
@@ -284,6 +284,7 @@
           <?php } ?>
         <?php } ?>
       </td>
+      <td><?php echo(h($d['origem_nome'])); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($d['valor']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($d['rateado']))); ?></td>
       <td class="text-right<?php echo($d['sobra'] > 0.005 ? ' text-danger' : ''); ?>"><?php echo(h(formata_moeda($d['sobra']))); ?></td>
@@ -308,14 +309,14 @@
         // some fora da janela. Sem esta guarda a pessoa preencheria tudo para levar a
         // recusa no fim — o servidor barra de qualquer jeito, mas depois do trabalho.
       ?>
-      <td colspan="7">
+      <td colspan="8">
         Esta despesa é de mais de um mês atrás e não muda mais. Para corrigi-la, lance um
         ajuste — assim a correção aparece, em vez de reescrever um número que o núcleo já leu.
       </td>
     </tr>
     <?php } else if ($em_correcao) { ?>
     <tr class="info" id="d<?php echo(h($d['tra_id'])); ?>">
-      <td colspan="7">
+      <td colspan="8">
         <form method="post" action="despesas_rede.php">
           <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
           <input type="hidden" name="o_que" value="corrigir" />
@@ -414,7 +415,7 @@
 
     <?php if ($em_edicao) { ?>
     <tr class="info" id="d<?php echo(h($d['tra_id'])); ?>">
-      <td colspan="7">
+      <td colspan="8">
         <form method="post" action="despesas_rede.php">
           <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
           <input type="hidden" name="o_que" value="rateio" />
@@ -453,10 +454,10 @@
   <?php } ?>
 
   <?php if (!count($despesas)) { ?>
-    <tr><td colspan="7">Nenhuma despesa da Rede lançada neste mês.</td></tr>
+    <tr><td colspan="8">Nenhuma despesa da Rede lançada neste mês.</td></tr>
   <?php } else { ?>
     <tr>
-      <th colspan="3" class="text-right">total do mês</th>
+      <th colspan="4" class="text-right">total do mês</th>
       <th class="text-right"><?php echo(h(formata_moeda($total_mes))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($total_rateado))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($total_mes - $total_rateado))); ?></th>
