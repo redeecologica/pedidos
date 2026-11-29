@@ -132,27 +132,15 @@
                         <option value="-1">[Selecionar]</option>
                         <?php
                             
-                            // Ativos e inativos em grupos separados (inativo é o cadastro arquivado, que não entra no
-                            // sistema), em ordem de nome curto, que é o começo do rótulo.
-                            $sql = "SELECT usr_id, usr_nome_curto, usr_nome_completo, usr_email, usr_archive FROM usuarios ";
-                            $sql.= "ORDER BY (usr_archive = '1'), usr_nome_curto, usr_nome_completo ";
+                            // Só os cadastros ativos: dar papel a quem está inativo (arquivado, não entra no sistema) não é
+                            // o que se faz aqui, e a lista fica bem menor. Em ordem de nome curto, que é o começo do rótulo.
+                            $sql = "SELECT usr_id, usr_nome_curto, usr_nome_completo, usr_email FROM usuarios ";
+                            $sql.= "WHERE usr_archive <> '1' ";
+                            $sql.= "ORDER BY usr_nome_curto, usr_nome_completo ";
                             $res = executa_sql($sql);
-                            $grupo_aberto = null;
                             if ($res)
-                            {
                               while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
-                              {
-                                 $grupo = ((string)$row['usr_archive'] === '1') ? 'Inativos' : 'Ativos';
-                                 if ($grupo !== $grupo_aberto)
-                                 {
-                                    if ($grupo_aberto !== null) echo("</optgroup>");
-                                    echo("<optgroup label=\"" . h($grupo) . "\">");
-                                    $grupo_aberto = $grupo;
-                                 }
                                  echo("<option value='" . h($row['usr_id']) . "'>" . h(rotulo_do_cestante_na_permissao($row)) . "</option>");
-                              }
-                              if ($grupo_aberto !== null) echo("</optgroup>");
-                            }
                         ?>                        
                     </select>                               
                     </div>
