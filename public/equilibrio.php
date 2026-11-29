@@ -174,7 +174,7 @@
 
   <div class="col-sm-6">
     <table class="table table-bordered table-condensed">
-      <thead><tr><th colspan="2">Custos do núcleo</th></tr></thead>
+      <thead><tr><th colspan="2">Custos do núcleo e gerais da Rede</th></tr></thead>
       <tbody>
         <?php
           // Todas as seis, mesmo zeradas: categoria que some no mês em que ninguém
@@ -211,12 +211,12 @@
         <tr><td>quanto o núcleo contribuiu</td><td class="text-right"><?php echo(h(formata_moeda($r['receita']['total']))); ?></td></tr>
         <tr>
           <td>(&minus;) fundo de reserva: <?php echo($pct_reserva); ?> dos 5% da taxa<?php adiciona_popover_descricao("Fundo de reserva",
-              "Dos 5% da taxa sobre pedidos de associados, " . $pct_reserva . " vão para o fundo de reserva e "
-              . (5 - $pct_reserva) . " pagam as despesas do mês da Rede; o equilíbrio é medido com os "
-              . (5 - $pct_reserva) . "."); ?></td>
+              "Dos 5% da taxa sobre os pedidos de associados, " . $pct_reserva . "% vão para o fundo de reserva da Rede. "
+              . "Os outros " . (5 - $pct_reserva) . "%, junto com as associações, pagam as despesas do mês da Rede e do núcleo; "
+              . "o equilíbrio é medido com esses " . (5 - $pct_reserva) . "%."); ?></td>
           <td class="text-right"><?php echo(h(formata_moeda($r['fundo_reserva']))); ?></td>
         </tr>
-        <tr><td>(&minus;) custos do núcleo</td><td class="text-right"><?php echo(h(formata_moeda($r['custo']['total']))); ?></td></tr>
+        <tr><td>(&minus;) custos do núcleo e gerais da Rede</td><td class="text-right"><?php echo(h(formata_moeda($r['custo']['total']))); ?></td></tr>
         <tr class="active"><th>= equilíbrio do mês</th><th class="text-right <?php echo($classe_eq); ?>"><?php echo($texto_eq); ?></th></tr>
       </tbody>
     </table>
