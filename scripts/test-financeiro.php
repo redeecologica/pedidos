@@ -2062,7 +2062,8 @@ foreach ((array)$g_foco as $grupo) $chave_de[$grupo['titulo']] = isset($grupo['c
 verifica("cada grupo de destino traz uma chave estavel, alem do titulo",
     (!isset($chave_de['Núcleo deste painel']) || $chave_de['Núcleo deste painel'] === 'nucleo_em_foco')
  && (!isset($chave_de['Contas da Rede'])      || $chave_de['Contas da Rede'] === 'rede')
- && (!isset($chave_de['Produtores'])          || $chave_de['Produtores'] === 'produtores')
+ && count(array_filter(array_keys($chave_de), function ($t) use ($chave_de) {
+        return strpos($t, 'Produtores') === 0 && $chave_de[$t] !== 'produtores'; })) === 0
  && count(array_filter($chave_de, function ($c) { return $c === null; })) === 0,
     json_encode($chave_de));
 
@@ -2072,10 +2073,15 @@ verifica("cada grupo de destino traz uma chave estavel, alem do titulo",
 // da mais comum, numa lista em que a primeira ja vem selecionada.
 $pos_rede = array_search('Contas da Rede', $titulos, true);
 $pos_foco = array_search('Núcleo deste painel', $titulos, true);
-$pos_prod = array_search('Produtores', $titulos, true);
+// os produtores vêm em blocos por tipo ("Produtores · Secos"…), todos depois dos outros
+$pos_prod = false;
+foreach ($titulos as $i => $t) if (strpos($t, 'Produtores') === 0) { $pos_prod = $i; break; }
+$so_produtor_depois = ($pos_prod !== false);
+if ($pos_prod !== false)
+    foreach (array_slice($titulos, $pos_prod) as $t) if (strpos($t, 'Produtores') !== 0) $so_produtor_depois = false;
 verifica("ordem: nucleo da pessoa, Rede, outros, produtores por ultimo",
     $pos_foco !== false && $pos_rede !== false && $pos_prod !== false
-    && $pos_foco < $pos_rede && $pos_rede < $pos_prod,
+    && $pos_foco < $pos_rede && $pos_rede < $pos_prod && $so_produtor_depois,
     implode(' | ', $titulos));
 
 // SEM nucleo em foco a Rede volta a ser o primeiro: ali nao ha "o nucleo desta tela",
@@ -2083,6 +2089,56 @@ verifica("ordem: nucleo da pessoa, Rede, outros, produtores por ultimo",
 $tit_sem = array_map(function ($x) { return $x['titulo']; }, (array)$g_sem);
 verifica("sem nucleo em foco, as contas da Rede vem primeiro",
     array_search('Contas da Rede', $tit_sem, true) === 0, implode(' | ', $tit_sem));
+
+// PRODUTORES POR TIPO. O bloco único "Produtores" trazia os 85 produtores com conta em
+// ordem alfabética; agora cada tipo de produto do cadastro do fornecedor tem o seu bloco,
+// em ordem alfabética do tipo (os parecidos ficam juntos), e quem não tem tipo vai para o
+// último. A tela de pagamentos e o caixa do núcleo desenham estes blocos.
+$forn_pt_a = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (12, 'zz teste tipo a', 'Teste Tipo A', 0)");
+$forn_pt_b = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (4, 'zz teste tipo b', 'Teste Tipo B', 0)");
+$forn_pt_s = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (-1, 'zz teste sem tipo', 'Teste Sem Tipo', 0)");
+$con_pt_a = (int)cria_conta('produtor', array('con_forn' => $forn_pt_a));
+$con_pt_b = (int)cria_conta('produtor', array('con_forn' => $forn_pt_b));
+$con_pt_s = (int)cria_conta('produtor', array('con_forn' => $forn_pt_s));
+
+$g_pt = (array)contas_de_destino_por_grupo();
+$bloco_de = array(); $tit_todos = array(); $tit_prod = array(); $grupos_prod = array();
+foreach ($g_pt as $grupo)
+{
+    $tit_todos[] = $grupo['titulo'];
+    if ($grupo['chave'] === 'produtores') { $tit_prod[] = $grupo['titulo']; $grupos_prod[] = $grupo; }
+    foreach ($grupo['contas'] as $cid => $r) $bloco_de[(int)$cid] = $grupo['titulo'];
+}
+$tipo_nome = function ($id) { return (string)valor_escalar("SELECT prodt_nome FROM produtotipos WHERE prodt_id = $id"); };
+$bloco = function ($cid) use ($bloco_de) { return isset($bloco_de[$cid]) ? $bloco_de[$cid] : null; };
+
+verifica("produtor aparece no bloco do seu tipo",
+    $bloco($con_pt_a) === 'Produtores · ' . $tipo_nome(12) && $bloco($con_pt_b) === 'Produtores · ' . $tipo_nome(4),
+    var_export(array($bloco($con_pt_a), $bloco($con_pt_b)), true));
+verifica("produtor sem tipo vai para o último bloco",
+    $bloco($con_pt_s) === 'Produtores · sem tipo' && end($tit_todos) === 'Produtores · sem tipo',
+    var_export($bloco($con_pt_s), true) . ' · último: ' . var_export(end($tit_todos), true));
+
+// a ordem alfabética dos tipos é a do banco, que sabe ordenar com acento
+$esperado = array();
+$res_tp = executa_sql("SELECT DISTINCT pt.prodt_nome FROM contas c JOIN fornecedores f ON f.forn_id = c.con_forn
+                         JOIN produtotipos pt ON pt.prodt_id = f.forn_prodt
+                        WHERE c.con_tipo = 'produtor' AND c.con_archive = 0 AND f.forn_archive = 0
+                        ORDER BY pt.prodt_nome");
+while ($res_tp && ($l = mysqli_fetch_row($res_tp))) $esperado[] = 'Produtores · ' . trim($l[0]);
+$esperado[] = 'Produtores · sem tipo';
+verifica("os blocos de produtor vêm em ordem alfabética do tipo, e o sem tipo por último",
+    $tit_prod === $esperado, implode(' | ', $tit_prod));
+verifica("não sobra bloco chamado só Produtores", !in_array('Produtores', $tit_todos, true));
+
+$tem_pt = function_exists('produtores_por_tipo');
+verifica("a lista de produtores do caixa do núcleo é a dos blocos de produtor",
+    $tem_pt && produtores_por_tipo() === $grupos_prod,
+    $tem_pt ? count((array)produtores_por_tipo()) . ' blocos' : 'produtores_por_tipo() não existe');
+
 
 // ---------------------------------------------------------------------------
 echo "\ncomprovante como link\n";

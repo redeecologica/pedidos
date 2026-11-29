@@ -164,7 +164,7 @@
   $saldo   = $nao_deu ? null : (count($extrato) ? end($extrato)['saldo'] : 0.0);
 
   $contas_rede = contas_de_destino_do_tipo('rede');
-  $contas_forn = contas_de_destino_do_tipo('produtor');
+  $grupos_forn = produtores_por_tipo();   // os produtores em blocos por tipo, como na tela de pagamentos
   $categorias  = categorias_de_despesa();
   $hoje        = date('d/m/Y');
 
@@ -318,10 +318,14 @@
 
         <div class="col-sm-4" id="bloco_produtor">
           <label for="mv_produtor">Produtor</label>
-          <?php if (is_array($contas_forn) && count($contas_forn)) { ?>
+          <?php if (is_array($grupos_forn) && count($grupos_forn)) { ?>
           <select id="mv_produtor" name="mv_produtor" class="form-control">
-            <?php foreach ($contas_forn as $con_id => $rotulo) { ?>
-            <option value="<?php echo(h($con_id)); ?>"<?php echo((string)$con_id === (string)rasc($rascunho, 'produtor') ? ' selected' : ''); ?>><?php echo(h($rotulo)); ?></option>
+            <?php foreach ($grupos_forn as $grupo) { ?>
+            <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
+              <?php foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
+              <option value="<?php echo(h($con_id)); ?>"<?php echo((string)$con_id === (string)rasc($rascunho, 'produtor') ? ' selected' : ''); ?>><?php echo(h($rotulo)); ?></option>
+              <?php } ?>
+            </optgroup>
             <?php } ?>
           </select>
           <?php } else { ?>

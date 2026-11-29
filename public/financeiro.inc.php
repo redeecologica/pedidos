@@ -1376,7 +1376,7 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	$nuc_bd = (is_numeric($nuc_prioritario) && (int)$nuc_prioritario > 0)
 	        ? (int)$nuc_prioritario : 0;
 
-	$sql = "SELECT c.con_id, c.con_tipo, c.con_nome, n.nuc_nome_curto, f.forn_nome_curto, ";
+	$sql = "SELECT c.con_id, c.con_tipo, c.con_nome, n.nuc_nome_curto, f.forn_nome_curto, pt.prodt_nome, ";
 	// a ordem vive no SQL para o desempate de rótulo, abaixo, receber a lista já pronta
 	$sql.= "CASE c.con_tipo ";
 	// O NÚCLEO DA PESSOA VEM PRIMEIRO, quando há um em foco. É para onde o cestante
@@ -1390,6 +1390,7 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	$sql.= "FROM contas c ";
 	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = c.con_nuc ";
 	$sql.= "LEFT JOIN fornecedores f ON f.forn_id = c.con_forn ";
+	$sql.= "LEFT JOIN produtotipos pt ON pt.prodt_id = f.forn_prodt ";
 	// A CONTA DE RESULTADO DA REDE NÃO É DESTINO DE NADA. Ela é do tipo 'rede', então
 	// entrava na lista — e vinha PRIMEIRO, o que a tornava a opção pré-selecionada de
 	// todo pagamento de cestante e de todo repasse de núcleo. Ela não é um lugar onde
@@ -1406,7 +1407,11 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	$sql.= "AND (c.con_chave IS NULL OR c.con_chave <> " . prep_para_bd(CONTA_CHAVE_REDE) . ") ";
 	$sql.= "AND (c.con_tipo <> 'nucleo' OR n.nuc_archive = 0) ";
 	$sql.= "AND (c.con_tipo <> 'produtor' OR f.forn_archive = 0) ";
-	$sql.= "ORDER BY grupo, c.con_nome, n.nuc_nome_curto, f.forn_nome_curto";
+	// Produtores por tipo (o sem tipo por último) e depois pelo nome: a ordem alfabética do
+	// tipo é a do banco, que sabe ordenar com acento. Nas outras contas o tipo é sempre nulo,
+	// e a ordem delas não muda.
+	$sql.= "ORDER BY grupo, (NULLIF(TRIM(pt.prodt_nome), '') IS NULL), pt.prodt_nome, ";
+	$sql.= "c.con_nome, n.nuc_nome_curto, f.forn_nome_curto";
 
 	$res = executa_sql($sql);
 	if (!$res) return null;              // ver o CONTRATO acima
@@ -1414,6 +1419,7 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	$prefixo  = array('nucleo' => 'Núcleo ', 'produtor' => 'Produtor ', 'rede' => '');
 	$rotulos  = array();
 	$grupo_de = array();
+	$tipo_de  = array();
 
 	while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
 	{
@@ -1429,6 +1435,7 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 
 		$rotulos[(int)$row['con_id']] = $prefixo[$row['con_tipo']] . $nome;
 		$grupo_de[(int)$row['con_id']] = (int)$row['grupo'];
+		if ($row['con_tipo'] === 'produtor') $tipo_de[(int)$row['con_id']] = trim((string)$row['prodt_nome']);
 	}
 
 	// Rótulo REPETIDO é tão ruim quanto rótulo em branco, e ganha o mesmo desempate.
@@ -1475,16 +1482,42 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	// grupo o que pode virar destino lembrado, e não pode depender da redação do título.
 	$chaves = array(0 => 'nucleo_em_foco', 1 => 'rede', 2 => 'nucleos', 3 => 'produtores');
 
+	// PRODUTORES POR TIPO: um bloco para cada tipo de produto do cadastro do fornecedor
+	// ("Produtores · Secos"), na ordem que o SQL deu. Eram 85 nomes num bloco só, e quem
+	// registra o pagamento procura pelo tipo. A chave continua 'produtores' em todos: é por
+	// ela que a tela de pagamentos decide que produtor não vira destino lembrado.
 	$grupos = array();
 	foreach ($destinos as $con_id => $rotulo)
 	{
 		$g = isset($grupo_de[$con_id]) ? $grupo_de[$con_id] : 3;
-		if (!isset($grupos[$g])) $grupos[$g] = array('titulo' => $titulos[$g], 'chave' => $chaves[$g], 'contas' => array());
-		$grupos[$g]['contas'][$con_id] = $rotulo;
+		$k = (string)$g;
+		$titulo = $titulos[$g];
+		if ($g === 3)
+		{
+			$tipo = isset($tipo_de[$con_id]) ? $tipo_de[$con_id] : '';
+			$k = '3|' . $tipo;
+			$titulo = 'Produtores · ' . ($tipo !== '' ? $tipo : 'sem tipo');
+		}
+		if (!isset($grupos[$k])) $grupos[$k] = array('titulo' => $titulo, 'chave' => $chaves[$g], 'contas' => array());
+		$grupos[$k]['contas'][$con_id] = $rotulo;
 	}
 
 	// Grupo vazio não entra: um <optgroup> sem opção vira um rótulo solto na lista.
 	return array_values($grupos);
+}
+
+
+// Só os blocos de produtor de contas_de_destino_por_grupo(), para o seletor de produtor
+// do caixa do núcleo: as mesmas contas, os mesmos rótulos e a mesma ordem por tipo da tela
+// de pagamentos. Mesmo contrato: null quando a consulta não rodou, array() sem produtor.
+function produtores_por_tipo()
+{
+	$grupos = contas_de_destino_por_grupo();
+	if ($grupos === null) return null;
+
+	$so_produtores = array();
+	foreach ($grupos as $grupo) if ($grupo['chave'] === 'produtores') $so_produtores[] = $grupo;
+	return $so_produtores;
 }
 
 
