@@ -425,8 +425,10 @@
   <strong><?php echo(h(formata_moeda($des['ano_total']['sobra']))); ?></strong> —
   a parte das despesas centrais que não foi carimbada em núcleo nenhum. Junto com as
   <strong>receitas da Rede</strong> (rendimento das contas da Rede, que ficam com ela e não vão para
-  os núcleos), é a distância entre este resultado e a soma dos resultados dos núcleos: este
-  resultado é a soma dos núcleos, menos a sobra, mais as receitas da Rede. Centavos aqui são a sobra da divisão; um valor alto quer dizer que
+  os núcleos) e com o <strong>fundo de reserva</strong> que os núcleos separam (2 dos 5% da taxa, que
+  no equilíbrio de cada núcleo não pagam o mês), é a distância entre este resultado e a soma dos
+  resultados dos núcleos: este resultado é a soma dos núcleos, mais o fundo de reserva, menos a
+  sobra, mais as receitas da Rede. Centavos aqui são a sobra da divisão; um valor alto quer dizer que
   alguma despesa ficou sem rateio.
 </p>
 

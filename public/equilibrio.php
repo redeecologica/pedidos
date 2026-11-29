@@ -191,7 +191,8 @@
         <tr>
           <td>(&minus;) fundo de reserva: <?php echo($pct_reserva); ?> dos 5% da taxa<?php adiciona_popover_descricao("Fundo de reserva",
               "Dos 5% da taxa sobre pedidos de associados, " . $pct_reserva . " vão para o fundo de reserva e "
-              . (5 - $pct_reserva) . " pagam as despesas do mês da Rede; o equilíbrio é medido com eles. "
+              . (5 - $pct_reserva) . " pagam as despesas do mês da Rede; o equilíbrio é medido com os "
+              . (5 - $pct_reserva) . ". "
               . "A taxa do núcleo fica inteira com o núcleo."); ?></td>
           <td class="text-right"><?php echo(h(formata_moeda($r['fundo_reserva']))); ?></td>
         </tr>

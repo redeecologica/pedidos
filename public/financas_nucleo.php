@@ -46,7 +46,7 @@
         <strong>Equilíbrio</strong> — a pergunta que o caixa não responde: <em>este núcleo se
         paga?</em> De um lado o que ele contribui (associação, taxa, doações); de outro os
         custos dele, incluindo a parte que lhe cabe dos custos da Rede. Da taxa de 5%, 2 pontos
-        vão para o fundo de reserva da Rede, para imprevistos, e não entram na conta do mês.
+        vão para o fundo de reserva da Rede, para imprevistos, e não pagam as despesas do mês.
         Fechar um mês no negativo não é erro — é o sinal de onde trabalhar.
       </li>
     </ul>

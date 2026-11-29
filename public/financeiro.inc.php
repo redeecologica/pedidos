@@ -4387,11 +4387,13 @@ function pode_ver_financas_da_rede()
 // entra: ele é atribuição interna, move custo da Rede para os núcleos no papel e não
 // muda um centavo do total. Somá-lo contaria o mesmo gasto duas vezes.
 //
-// A CONFERÊNCIA QUE SÓ EXISTE AQUI: a soma dos resultados dos núcleos, menos o que a Rede
-// deixou de ratear, tem de dar este resultado. Vem da álgebra — o resultado do núcleo é
-// receita menos despesa própria menos rateio, e o da Rede é receita menos despesa própria
-// menos despesa da Rede; a diferença entre os dois é exatamente a sobra. Quando não bate,
-// há rateio apontando para núcleo que não entra na conta, ou despesa sem perna de custo.
+// A CONFERÊNCIA QUE SÓ EXISTE AQUI: a soma dos resultados dos núcleos, mais o fundo de reserva
+// que eles separam, menos o que a Rede deixou de ratear (e mais as receitas da Rede, abaixo), tem
+// de dar este resultado. Vem da álgebra — o resultado do núcleo é receita menos fundo de reserva
+// menos despesa própria menos rateio, e o da Rede é receita menos despesa própria menos despesa da
+// Rede: a reserva é dinheiro da Rede, que no núcleo só sai da conta do mês. A diferença entre os
+// dois é a sobra menos o fundo de reserva. Quando não bate, há rateio apontando para núcleo que não
+// entra na conta, ou despesa sem perna de custo.
 //
 // UMA CONSULTA POR ANO, e não doze: a receita sai agrupada por mês numa varredura só —
 // medido em cerca de um segundo sobre a base inteira. Doze chamadas da versão do núcleo
@@ -4467,7 +4469,7 @@ function resultado_da_rede($ano)
 
 	// ---- o acréscimo dos núcleos: receita deles, na linha própria e DENTRO do total ----
 	// O resultado da Rede é a operação inteira, e já conta as despesas e as outras receitas
-	// dos núcleos. Fora do total, a conferência (soma dos núcleos − sobra + receitas da Rede)
+	// dos núcleos. Fora do total, a conferência (soma dos núcleos + fundo de reserva − sobra + receitas da Rede)
 	// deixaria de fechar no primeiro núcleo com acréscimo. Só os núcleos com histórico entram
 	// na consulta; sem nenhum, ela nem roda.
 	$historico = historico_de_taxas_dos_nucleos();
@@ -4523,8 +4525,8 @@ function resultado_da_rede($ano)
 
 	// ---- receitas da própria Rede (rendimento), numa linha só delas ----
 	// Entram na receita da Rede e NÃO nos núcleos, que não as recebem. Por isso a conferência
-	// do topo ganha um termo: a soma dos núcleos, menos a sobra, MAIS estas receitas, dá o
-	// resultado da Rede.
+	// do topo ganha um termo: a soma dos núcleos, mais o fundo de reserva, menos a sobra, MAIS
+	// estas receitas, dá o resultado da Rede.
 	$sql = "SELECT MONTH(t.tra_dt) m, SUM(l.lan_valor) v ";
 	$sql.= "FROM lancamentos l ";
 	$sql.= "JOIN transacoes t ON t.tra_id = l.lan_tra ";

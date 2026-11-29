@@ -4463,9 +4463,10 @@ foreach ($rr['meses'] as $m => $x)
     break;
 }
 
-// A SOBRA e a distancia entre este resultado e a soma dos resultados dos nucleos, e sai
-// da algebra: nucleo = receita - propria - rateio; Rede = receita - propria - despesa da
-// Rede. A diferenca e exatamente despesa da Rede menos rateado.
+// A SOBRA, com o fundo de reserva e as receitas da Rede, e a distancia entre este resultado e a
+// soma dos resultados dos nucleos, e sai da algebra: nucleo = receita - fundo de reserva -
+// propria - rateio; Rede = receita - propria - despesa da Rede. Sem reserva e sem receitas da
+// Rede, a diferenca e exatamente despesa da Rede menos rateado, que e o que se confere abaixo.
 foreach ($rr['meses'] as $m => $x)
 {
     if (abs($x['despesas_rede']) < 0.005) continue;
@@ -5642,6 +5643,26 @@ verifica("Rede: a receita do mes conta a linha nova",
     json_encode($m_eq));
 verifica("Rede: o total do ano tambem traz a linha",
     is_array($rr_eq) && isset($rr_eq['ano_total']['taxa_nucleos']));
+
+// O FUNDO DE RESERVA NÃO SAI DA TAXA DO NÚCLEO, nem quando a taxa da Rede é menor que 2%. Com 5%
+// da Rede e +2% do núcleo, uma reserva calculada sobre a soma das taxas daria os mesmos 2% da conta
+// certa; com 1% da Rede e +2% do núcleo, a certa é 1% (a taxa da Rede inteira) e a errada seria 2%.
+// Nenhuma chamada usa 1% hoje: o caso existe para separar as duas contas.
+$nuc_e1 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuce1', 'Nucleo eq 1% +2', 0)");
+insere("INSERT INTO nucleotaxas (nuctx_nuc, nuctx_percentual, nuctx_vigencia, nuctx_usr, nuctx_dt_registro)
+    VALUES ($nuc_e1, 0.02, NOW() - INTERVAL 20 DAY, 1, NOW())");
+$cha_e1 = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil, cha_aplica_taxa_nucleo)
+    VALUES (1, NOW() - INTERVAL 3 DAY, NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 5 DAY, 0.01, NOW() + INTERVAL 5 DAY, 1)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_e1, 1, 2)");
+$ped_e1 = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+    VALUES (" . (int)$usr_eq['a'] . ", 1, $nuc_e1, $cha_e1, '1')");
+insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue) VALUES ($ped_e1, 1, 3, 3)");
+$n1_eq = valores_da_taxa(round(3 * $preco_hoje, 2), array('rede' => 0.01, 'nucleo' => 0.02));
+$r_e1  = resultado_do_nucleo($nuc_e1, $ano_eq, $mes_eq);
+verifica("com 1% da Rede e +2% do nucleo, o fundo de reserva e 1% (a taxa da Rede), e a do nucleo fica inteira",
+    is_array($r_e1) && isset($r_e1['fundo_reserva']) && $r_e1['fundo_reserva'] == round(3 * $preco_hoje * 0.01, 2)
+    && $r_e1['receita']['taxa_nucleo'] == $n1_eq['nucleo'],
+    is_array($r_e1) ? json_encode(array($r_e1['fundo_reserva'], $r_e1['receita'])) : var_export($r_e1, true));
 
 // ---------------------------------------------------------------------------
 echo "\ntaxa do nucleo: o que as telas imprimem\n";
