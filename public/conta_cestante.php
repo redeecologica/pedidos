@@ -175,11 +175,16 @@
 	  (function () {
 	    var b = document.getElementById('volta-lista');
 	    b.addEventListener('click', function (ev) {
-	      var r = document.referrer || '';
-	      if (r.indexOf(location.origin + '/') === 0 && r.indexOf('/conta_pagamentos.php') !== -1 && history.length > 1) {
-	        ev.preventDefault();
-	        history.back();
-	      }
+	      // Só a lista COMPLETA conta. A de uma pessoa só (com usr_id) é a tela de registrar
+	      // pagamento, aberta deste extrato: voltar para ela não é voltar para a lista.
+	      try {
+	        var r = new URL(document.referrer);
+	        if (r.origin === location.origin && /\/conta_pagamentos\.php$/.test(r.pathname)
+	            && !r.searchParams.has('usr_id') && history.length > 1) {
+	          ev.preventDefault();
+	          history.back();
+	        }
+	      } catch (e) {}   // sem página anterior (link salvo): segue o link
 	    });
 	  })();
 	</script>

@@ -383,6 +383,33 @@
   }
 </style>
 
+  <?php
+    // VOLTAR PARA O EXTRATO. Com uma pessoa só, a tela foi aberta pelo "registrar pagamento
+    // deste cestante" do extrato dela. Quem veio de lá volta pelo histórico do navegador; as
+    // páginas não ficam em cache (no-store), então o extrato chega de novo, já com o pagamento.
+    // Quem chegou de outro jeito (trocou a data e clicou em "mostrar", ou abriu um link
+    // salvo) segue o link para o extrato.
+    if ($um_so) { ?>
+  <p class="hidden-print">
+    <a id="volta-extrato" class="btn btn-default btn-sm" href="conta_cestante.php?usr_id=<?php echo(h($usr_id)); ?>" data-usr="<?php echo(h($usr_id)); ?>"><i class="glyphicon glyphicon-arrow-left"></i> voltar para o extrato</a>
+  </p>
+  <script>
+    (function () {
+      var b = document.getElementById('volta-extrato');
+      b.addEventListener('click', function (ev) {
+        try {
+          var r = new URL(document.referrer);
+          if (r.origin === location.origin && /\/conta_cestante\.php$/.test(r.pathname)
+              && r.searchParams.get('usr_id') === b.getAttribute('data-usr') && history.length > 1) {
+            ev.preventDefault();
+            history.back();
+          }
+        } catch (e) {}   // sem página anterior (link salvo): segue o link
+      });
+    })();
+  </script>
+  <?php } ?>
+
   <legend>
     Registro de pagamentos<?php if ($nucleo_titulo !== null) { ?><small class="text-muted"> · núcleo <?php echo(h($nucleo_titulo)); ?></small><?php } ?>
   </legend>
