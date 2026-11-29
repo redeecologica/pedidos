@@ -1496,6 +1496,16 @@ verifica("cestante que nao existe e 'inexistente', e nao um nome vazio",
     $cst_nao['estado'] === 'inexistente' && $cst_nao['nome'] === null,
     json_encode($cst_nao));
 
+// O ID DO NÚCLEO, além do nome: o "voltar para Pagamentos Cestantes" do extrato abre a lista do
+// núcleo da pessoa quando o histórico do navegador não leva de volta a ela (por exemplo, depois
+// de gravar um ajuste no próprio extrato).
+$nuc_de_usr_t = (int)valor_escalar("SELECT usr_nuc FROM usuarios WHERE usr_id = " . (int)$usr_t);
+verifica("cestante que existe volta com o id do nucleo dele",
+    $nuc_de_usr_t > 0 && isset($cst_ok['nuc_id']) && $cst_ok['nuc_id'] === $nuc_de_usr_t,
+    json_encode($cst_ok) . " esperado nuc_id=" . $nuc_de_usr_t);
+verifica("cestante que nao existe volta sem nucleo (nuc_id null)",
+    array_key_exists('nuc_id', $cst_nao) && $cst_nao['nuc_id'] === null, json_encode($cst_nao));
+
 // A mesma sombra de TEMPORARY TABLE do bloco de permissão: sem a coluna usr_nome_curto o
 // SELECT é recusado (ERROR 1054) e o estado tem de ser 'indisponivel'. Se ele virasse
 // 'inexistente', a tela recusaria a conta dizendo que ela não existe justamente quando o

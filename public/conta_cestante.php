@@ -158,7 +158,32 @@
   // Uma consulta recusada basta para a tela calar sobre dinheiro, seja a do nome, seja a
   // do extrato: as duas são "não deu para perguntar".
   $indisponivel = ($cestante['estado'] === 'indisponivel') || ($resumo['estado'] === 'indisponivel');
+
+  // VOLTAR PARA A LISTA. O extrato de outra pessoa se abre pela lista de Pagamentos
+  // Cestantes. Quem veio de lá volta pelo histórico do navegador, que devolve a lista como
+  // estava (busca, filtro, rolagem); quem chegou por outro caminho (depois de gravar um
+  // ajuste aqui, ou por um link salvo) vai para a lista do núcleo da pessoa. No próprio
+  // extrato (Meu Saldo) não há lista para onde voltar.
+  $eh_outra_pessoa = ((int)$usr_id !== (int)(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0));
+  $volta_lista = "conta_pagamentos.php" . ($cestante['nuc_id'] ? "?nuc_id=" . urlencode($cestante['nuc_id']) : "");
 ?>
+<?php if ($eh_outra_pessoa) { ?>
+	<p class="hidden-print">
+	  <a id="volta-lista" class="btn btn-default btn-sm" href="<?php echo(h($volta_lista)); ?>"><i class="glyphicon glyphicon-arrow-left"></i> voltar para Pagamentos Cestantes</a>
+	</p>
+	<script>
+	  (function () {
+	    var b = document.getElementById('volta-lista');
+	    b.addEventListener('click', function (ev) {
+	      var r = document.referrer || '';
+	      if (r.indexOf(location.origin + '/') === 0 && r.indexOf('/conta_pagamentos.php') !== -1 && history.length > 1) {
+	        ev.preventDefault();
+	        history.back();
+	      }
+	    });
+	  })();
+	</script>
+<?php } ?>
 
 	<legend>
 	  Conta de <?php echo(h($cestante['nome'])); ?><?php

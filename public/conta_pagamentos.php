@@ -687,6 +687,11 @@
     }
     $("#pg-busca").on("input", filtra);
     $("#pg-so-devem").on("change", filtra);
+    // E também ao abrir e ao voltar para a página: o navegador repõe o texto da busca e a
+    // caixa "só quem deve" quando se volta do extrato de alguém, mas não dispara o evento.
+    // Sem isto a busca aparecia preenchida com a lista inteira embaixo.
+    filtra();
+    $(window).on("pageshow", filtra);
 
     // Quantos e quanto nesta sessão de digitação, para conferir contra a planilha.
     var feitos = 0, soma = 0;

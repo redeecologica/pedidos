@@ -1181,15 +1181,15 @@ function cestante_da_conta($usr_id)
 	// cestante de pé se essa garantia mudar — mas ninguém deve contar com o ramo
 	// 'nucleo' => null, porque não há como alcançá-lo (o UPDATE que tentaria criá-lo
 	// é recusado pela FK).
-	$sql = "SELECT u.usr_nome_curto, n.nuc_nome_curto FROM usuarios u ";
+	$sql = "SELECT u.usr_nome_curto, u.usr_nuc, n.nuc_nome_curto FROM usuarios u ";
 	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = u.usr_nuc ";
 	$sql.= "WHERE u.usr_id = " . prep_para_bd($usr_id);
 
 	$res = executa_sql($sql);
-	if (!$res) return array('estado' => 'indisponivel', 'nome' => null, 'nucleo' => null);
+	if (!$res) return array('estado' => 'indisponivel', 'nome' => null, 'nucleo' => null, 'nuc_id' => null);
 
 	$row = mysqli_fetch_array($res, MYSQLI_ASSOC);
-	if (!$row) return array('estado' => 'inexistente', 'nome' => null, 'nucleo' => null);
+	if (!$row) return array('estado' => 'inexistente', 'nome' => null, 'nucleo' => null, 'nuc_id' => null);
 
 	$nucleo = trim((string)$row['nuc_nome_curto']);
 
@@ -1198,6 +1198,8 @@ function cestante_da_conta($usr_id)
 		'nome'   => (string)$row['usr_nome_curto'],
 		// null, e não "", para a tela distinguir "sem núcleo" de núcleo com nome vazio
 		'nucleo' => ($nucleo === '') ? null : $nucleo,
+		// o id, para o "voltar para Pagamentos Cestantes" abrir a lista do núcleo da pessoa
+		'nuc_id' => ((int)$row['usr_nuc'] > 0) ? (int)$row['usr_nuc'] : null,
 	);
 }
 
