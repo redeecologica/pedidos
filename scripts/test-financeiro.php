@@ -2078,10 +2078,14 @@ $pos_foco = array_search('Núcleo deste painel', $titulos, true);
 $pos_prod = false;
 foreach ($titulos as $i => $t) if (strpos($t, 'Produtores') === 0) { $pos_prod = $i; break; }
 $so_produtor_depois = ($pos_prod !== false);
+// a exceção é achada pela CHAVE do bloco, e não pelo título, que é texto de tela e muda
+$chaves_ordem = array();
+foreach ((array)$g_foco as $grupo) $chaves_ordem[] = isset($grupo['chave']) ? $grupo['chave'] : null;
 if ($pos_prod !== false)
     foreach (array_slice($titulos, $pos_prod) as $i => $t)
         if (strpos($t, 'Produtores') !== 0
-            && !($t === 'Outro destino' && $pos_prod + $i === count($titulos) - 1))
+            && !(isset($chaves_ordem[$pos_prod + $i]) && $chaves_ordem[$pos_prod + $i] === 'passagem'
+                 && $pos_prod + $i === count($titulos) - 1))
             $so_produtor_depois = false;
 verifica("ordem: nucleo da pessoa, Rede, outros, produtores por ultimo",
     $pos_foco !== false && $pos_rede !== false && $pos_prod !== false
@@ -2375,6 +2379,22 @@ verifica("no fluxo de caixa do núcleo, o custo da Rede pago pelo núcleo tem li
     json_encode(array('custo' => isset($fx_linha['custo_rede']) ? $fx_linha['custo_rede']['meses'][10] : 'sem a linha',
                       'repasse' => isset($fx_linha['repasse']) ? $fx_linha['repasse']['meses'][10] : 'sem a linha',
                       'quer_custo' => $quer_custo, 'quer_rep' => $quer_rep)));
+
+// E OS TOTAIS NÃO MUDAM: a separação só troca a linha onde o valor aparece. As saídas de outubro
+// batem com a soma direta do caixa, o saldo do fim do ano bate com o saldo da conta, e a linha
+// nova fica logo abaixo do repasse à Rede.
+$sai_out = round((float)valor_escalar("SELECT IFNULL(SUM(l.lan_valor),0) FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra
+    WHERE l.lan_con = $caixa_pas AND l.lan_valor > 0 AND t.tra_dt >= '2026-10-01' AND t.tra_dt < '2026-11-01'"), 2);
+$ordem_fx = array();
+foreach ((array)($fx_pas ? $fx_pas['linhas'] : array()) as $l) $ordem_fx[] = $l['chave'];
+$pos_rep_fx = array_search('repasse', $ordem_fx, true);
+verifica("no fluxo de caixa do núcleo, os totais continuam os do caixa, e o custo da Rede vem logo abaixo do repasse à Rede",
+    $fx_pas && $sai_out > 0 && abs($fx_pas['saidas'][10] - $sai_out) < 0.005
+    && abs($fx_pas['saldo_acumulado'][12] + (float)saldo_da_conta($caixa_pas)) < 0.005
+    && $pos_rep_fx !== false && array_search('custo_rede', $ordem_fx, true) === $pos_rep_fx + 1,
+    json_encode(array('saidas_out' => $fx_pas ? $fx_pas['saidas'][10] : null, 'quer' => $sai_out,
+                      'saldo_fim' => $fx_pas ? $fx_pas['saldo_acumulado'][12] : null, 'conta' => saldo_da_conta($caixa_pas),
+                      'ordem' => $ordem_fx)));
 
 // EM CONTAS DA REDE, na aba da conta de passagem, a linha do custo da Rede pago pelo núcleo traz
 // quem recebeu: é o que quem casa o "a casar" confere com a despesa da Rede.

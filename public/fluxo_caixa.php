@@ -108,9 +108,10 @@
 <p class="small text-muted">
   Agrupado pela <strong>data do fato</strong>, não pela data em que alguém digitou: o
   lançamento de segunda referente à sexta conta na semana em que aconteceu.
-  <strong>Repasse à Rede e pagamento a produtor ficam fora das despesas</strong> — não são
-  custo do núcleo, é dinheiro da Rede mudando de mãos, e somá-los tornaria a linha de
-  despesa incomparável entre núcleos.
+  <strong>Repasse à Rede, custo da Rede pago pelo núcleo e pagamento a produtor ficam fora
+  das despesas</strong> — não são custo do núcleo, é dinheiro da Rede mudando de mãos, e
+  somá-los tornaria a linha de despesa incomparável entre núcleos. O repasse à Rede é só o
+  que foi para as contas de banco da Rede: é o que se confere com o extrato do banco.
 </p>
 
 <div class="tabela-rolante">

@@ -26,15 +26,15 @@
       <li>
         <strong>Pagamentos Cestantes</strong> — registre o que cada cestante pagou e para onde o dinheiro
         foi: o caixa do núcleo, uma conta da Rede, direto a um produtor ou, se o cestante pagou
-        uma conta da Rede a quem não é produtor, "Custo da Rede pago pelo cestante". É daqui que
-        sai o saldo que cada pessoa vê em Meu Saldo.
+        um gasto da Rede a alguém que não é produtor, "Custo da Rede pago pelo cestante". É daqui
+        que sai o saldo que cada pessoa vê em Meu Saldo.
       </li>
       <br>
       <li>
         <strong>Despesas e Caixa do Núcleo</strong> — o extrato do dinheiro que está com o
         núcleo, e onde se lançam despesa, repasse à Rede, pagamento a produtor, outras receitas
-        e o custo da Rede pago pelo núcleo (uma conta da Rede que o núcleo pagou a quem não é
-        produtor). O pagamento de cestante aparece aqui sozinho, vindo da aba anterior.
+        e o custo da Rede pago pelo núcleo (um gasto da Rede que o núcleo pagou a alguém que não
+        é produtor). O pagamento de cestante aparece aqui sozinho, vindo da aba anterior.
       </li>
       <br>
       <li>

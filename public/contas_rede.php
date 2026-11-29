@@ -247,7 +247,7 @@
         <td>
           <?php echo(h($tipo)); ?>
           <?php if ($l['favorecido'] !== '') { ?>
-            <small class="text-muted">&middot; <?php echo(h($l['favorecido'])); ?></small>
+            <small class="text-muted">&middot; quem recebeu: <?php echo(h($l['favorecido'])); ?></small>
           <?php } ?>
           <?php
             // A descrição padrão da transferência repete o tipo; só a digitada informa.
