@@ -3177,7 +3177,7 @@ function soma_do_acrescimo_dos_nucleos($nucs, $de, $ate, $historico)
 // exatamente o que a aba de ponto de equilíbrio da planilha já faz.
 //
 // FUNDO DE RESERVA: dos 5% da taxa sobre pedidos de associados, 2 pontos ficam guardados para
-// imprevistos da Rede (perda de produto, conserto, equipamento, obra no espaço do mutirão, calote,
+// imprevistos da Rede (perda de produto, conserto, equipamento, obra no espaço do mutirão, inadimplência,
 // cestas de Natal) e não pagam as despesas do mês; o equilíbrio é medido com os outros 3. A reserva
 // nunca passa da taxa da própria chamada (LEAST), e não sai da associação, das margens, das outras
 // receitas nem da taxa do núcleo, que fica inteira com o núcleo. Volta à parte em 'fundo_reserva',
