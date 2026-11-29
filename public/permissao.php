@@ -1,6 +1,20 @@
 <?php  
   require  "common.inc.php"; 
   verifica_seguranca($_SESSION[PAP_ADM]);
+
+  // Como cada pessoa aparece na caixa de conceder permissão: "nome curto (nome completo) - email".
+  // Há pessoas com o mesmo nome, e o email desfaz a dúvida. Sem email, fica sem o " - "; sem um dos
+  // nomes, sem os parênteses.
+  function rotulo_do_cestante_na_permissao($row)
+  {
+      $curto    = trim((string)$row['usr_nome_curto']);
+      $completo = trim((string)$row['usr_nome_completo']);
+      $email    = trim((string)$row['usr_email']);
+      $rotulo   = ($curto !== '') ? $curto : $completo;
+      if ($curto !== '' && $completo !== '') $rotulo .= " (" . $completo . ")";
+      if ($email !== '') $rotulo .= " - " . $email;
+      return $rotulo;
+  }
   
   top();
 ?>
@@ -108,14 +122,26 @@
                         <option value="-1">[Selecionar]</option>
                         <?php
                             
-                            $sql = "SELECT usr_id, usr_nome_completo FROM usuarios ORDER BY usr_nome_completo ";
+                            // Ativos e inativos em grupos separados (inativo é o cadastro arquivado, que não entra no
+                            // sistema), em ordem de nome curto, que é o começo do rótulo.
+                            $sql = "SELECT usr_id, usr_nome_curto, usr_nome_completo, usr_email, usr_archive FROM usuarios ";
+                            $sql.= "ORDER BY (usr_archive = '1'), usr_nome_curto, usr_nome_completo ";
                             $res = executa_sql($sql);
-                            if($res)
+                            $grupo_aberto = null;
+                            if ($res)
                             {
-                              while ($row = mysqli_fetch_array($res,MYSQLI_ASSOC)) 
+                              while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
                               {
-                                 echo("<option value='" . $row['usr_id'] . "'>" . h($row['usr_nome_completo']) . "</option>");
+                                 $grupo = ((string)$row['usr_archive'] === '1') ? 'Inativos' : 'Ativos';
+                                 if ($grupo !== $grupo_aberto)
+                                 {
+                                    if ($grupo_aberto !== null) echo("</optgroup>");
+                                    echo("<optgroup label=\"" . h($grupo) . "\">");
+                                    $grupo_aberto = $grupo;
+                                 }
+                                 echo("<option value='" . h($row['usr_id']) . "'>" . h(rotulo_do_cestante_na_permissao($row)) . "</option>");
                               }
+                              if ($grupo_aberto !== null) echo("</optgroup>");
                             }
                         ?>                        
                     </select>                               
