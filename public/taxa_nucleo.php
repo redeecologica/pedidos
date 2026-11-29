@@ -7,7 +7,7 @@
   //
   // VALE PARA TODOS, SEM BETA TESTER. A permissão é pode_definir_taxa_do_nucleo(), que não
   // passa por pode_ver_financeiro(): Administrador e Responsável Finanças em qualquer
-  // núcleo, Responsável por Núcleo só no próprio. Ver e gravar fazem a mesma pergunta, e
+  // núcleo, Responsável Finanças do Núcleo só no próprio. Ver e gravar fazem a mesma pergunta, e
   // as duas antes de top(), para a recusa sair com o cabeçalho ainda não enviado.
   //
   // verifica_seguranca() só confere o login aqui: ela aprova Administrador sem olhar o
@@ -15,9 +15,10 @@
   verifica_seguranca();
 
   $ve_todos    = !empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_FINANCAS]);
-  $resp_nucleo = !empty($_SESSION[PAP_RESP_NUCLEO]);
+  // no núcleo, quem define a taxa é quem cuida das finanças dele (Responsável Finanças do Núcleo)
+  $fin_nucleo  = nucleo_das_financas_da_sessao() > 0;
 
-  if (!$ve_todos && !$resp_nucleo)
+  if (!$ve_todos && !$fin_nucleo)
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
       redireciona(PAGINAPRINCIPAL);
@@ -28,7 +29,7 @@
   $nuc_id = request_get("nuc_id", "");
   $nuc_id = (is_string($nuc_id) || is_int($nuc_id)) ? trim((string)$nuc_id) : "";
 
-  // Responsável por Núcleo não escolhe núcleo: vai direto ao da sessão.
+  // Responsável Finanças do Núcleo não escolhe núcleo: vai direto ao da sessão.
   if ($nuc_id === "" && !$ve_todos)
       $nuc_id = isset($_SESSION['usr.nuc']) ? trim((string)$_SESSION['usr.nuc']) : "";
 

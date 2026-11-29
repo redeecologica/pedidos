@@ -991,9 +991,9 @@ function pode_ver_financeiro()
 // regra que vai divergir — e a divergência aparece como alguém alcançando o caixa de
 // um núcleo que não é dele, que é o erro que este módulo não pode cometer.
 //
-// Responsável Entrega entrou aqui: quem corrige entrega de qualquer núcleo precisa
-// corrigir o dinheiro que a entrega gera, no mesmo núcleo. Sem isso a pessoa enxerga o
-// erro e não alcança o conserto.
+// Responsável Entrega NÃO entra aqui. Já entrou, para consertar o dinheiro que a entrega gera;
+// com o papel Responsável Finanças do Núcleo, o dinheiro de cada núcleo é de quem tem o papel, e
+// corrigir entrega não é corrigir dinheiro.
 //
 // Começa por pode_ver_financeiro() de propósito, mesmo onde quem chama já perguntou:
 // predicado de permissão que pode ser usado sozinho tem de falhar fechado sozinho.
@@ -1002,7 +1002,6 @@ function alcanca_todo_nucleo()
 	if (!pode_ver_financeiro()) return false;
 
 	return !empty($_SESSION[PAP_RESP_FINANCAS])
-	    || !empty($_SESSION[PAP_RESP_ENTREGA])
 	    || !empty($_SESSION[PAP_ADM]);
 }
 
@@ -1018,30 +1017,34 @@ function pode_ver_conta_de($usr_id)
 	if (!is_string($usr_id) && !is_int($usr_id)) return false;
 	if (!ctype_digit((string)$usr_id) || (int)$usr_id <= 0) return false;
 
-	if (!pode_ver_financeiro()) return false;
-
 	// Antes da consulta por núcleo, e não dentro dela: quem alcança todo núcleo não pode
 	// depender de uma busca que falha FECHADA (ver a nota de polaridade acima), senão a
 	// recusa viraria intermitente para quem deveria passar sempre.
 	if (alcanca_todo_nucleo()) return true;
 
-	if (isset($_SESSION['usr.id']) && $_SESSION['usr.id'] == $usr_id) return true;   // o próprio
-
-	if (!empty($_SESSION[PAP_RESP_NUCLEO]) && isset($_SESSION['usr.nuc']))
+	// Quem cuida das finanças de um núcleo alcança os cestantes dele, SEM Beta Tester: o papel
+	// Responsável Finanças do Núcleo abre sozinho as finanças do próprio núcleo. O vínculo é
+	// conferido no banco, e não no que veio na URL; consulta que não roda não concede.
+	$nuc_fin = nucleo_das_financas_da_sessao();
+	if ($nuc_fin)
 	{
 		$sql = "SELECT usr_id FROM usuarios WHERE usr_id = " . prep_para_bd($usr_id);
-		$sql.= " AND usr_nuc = " . prep_para_bd($_SESSION['usr.nuc']);
+		$sql.= " AND usr_nuc = " . prep_para_bd($nuc_fin);
 		$res = executa_sql($sql);
 		if ($res && mysqli_num_rows($res)) return true;
 	}
+
+	// O próprio extrato (Meu Saldo) continua atrás do Beta Tester.
+	if (!pode_ver_financeiro()) return false;
+	if (isset($_SESSION['usr.id']) && $_SESSION['usr.id'] == $usr_id) return true;   // o próprio
 
 	return false;
 }
 
 
-// QUEM CORRIGE O DINHEIRO DE QUEM. Finanças e Administrador alcançam qualquer conta; o
-// responsável do núcleo alcança o caixa dele e os cestantes dele, que é onde ele enxerga
-// a diferença antes de qualquer outra pessoa. Ninguém mais.
+// QUEM CORRIGE O DINHEIRO DE QUEM. Finanças e Administrador alcançam qualquer conta; quem
+// cuida das finanças de um núcleo (papel Responsável Finanças do Núcleo) alcança o caixa dele e
+// os cestantes dele, que é onde enxerga a diferença antes de qualquer outra pessoa. Ninguém mais.
 //
 // As contas da Rede ficam com Finanças e Administrador: quem cuida do caixa da Rede é
 // quem o concilia contra o extrato do banco.
@@ -1053,22 +1056,23 @@ function pode_ver_conta_de($usr_id)
 // mesma de pode_ver_conta_de(): falhar para o lado fechado protege.
 function pode_lancar_ajuste($con_id)
 {
-	if (!pode_ver_financeiro()) return false;
+	// Finanças e Administrador passam pelo Beta Tester; o papel do núcleo, não. Sem nenhum dos
+	// dois, nega antes de consultar.
+	$da_rede = pode_ver_financeiro() && (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
+	$nuc_fin = nucleo_das_financas_da_sessao();
+	if (!$da_rede && !$nuc_fin) return false;
 
 	$res = executa_sql("SELECT con_tipo, con_nuc, con_usr FROM contas WHERE con_id = " . prep_para_bd($con_id));
 	if (!$res) return false;
 	$con = mysqli_fetch_array($res, MYSQLI_ASSOC);
 	if (!$con) return false;
 
-	// Finanças e Administrador, e NÃO alcanca_todo_nucleo(): aquela régua traz junto o
-	// Responsável Entrega, que corrige a entrega de qualquer núcleo — e ajuste não é
-	// entrega.
-	if (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM])) return true;
-
-	if (empty($_SESSION[PAP_RESP_NUCLEO])) return false;
+	// Finanças e Administrador, e NÃO alcanca_todo_nucleo(): ajuste é de quem concilia o
+	// dinheiro, e aquela régua pode um dia ganhar papel que não concilia nada.
+	if ($da_rede) return true;
 
 	if ((string)$con['con_tipo'] === 'nucleo')
-		return (isset($_SESSION['usr.nuc']) && (int)$con['con_nuc'] === (int)$_SESSION['usr.nuc']);
+		return (int)$con['con_nuc'] === $nuc_fin;
 
 	if ((string)$con['con_tipo'] === 'cestante')
 		return pode_ver_conta_de($con['con_usr']);
@@ -1079,8 +1083,8 @@ function pode_lancar_ajuste($con_id)
 
 
 // Quem pode LANÇAR pagamento — pergunta diferente de quem pode VER extrato. O cestante
-// vê o próprio e não lança nada; quem lança é o responsável de núcleo, o de finanças ou
-// a administração. pode_ver_conta_de() continua sendo quem decide PARA QUEM se lança.
+// vê o próprio e não lança nada; quem lança é quem cuida das finanças do núcleo (papel
+// Responsável Finanças do Núcleo), o de finanças da Rede ou a administração. pode_ver_conta_de() continua sendo quem decide PARA QUEM se lança.
 //
 // A regra mora numa função por dois motivos. O primeiro é que a mesma pergunta é feita
 // em dois lugares — o item do menu e a tela de pagamentos — e duas cópias dela é uma a
@@ -1091,14 +1095,13 @@ function pode_lancar_ajuste($con_id)
 // PAP_ADM aqui dentro NÃO reabre a porta que a tarefa anterior fechou. O que ficou para
 // trás lá foi `verifica_seguranca(<condição>)`, que valida QUALQUER chamada vinda de
 // PAP_ADM sem sequer olhar o parâmetro (common.inc.php:103-110) — para o administrador
-// a condição inteira era decorativa. Aqui ela é lida de verdade, e pode_ver_financeiro()
-// vem antes, ligado por E: administrador sem Beta Tester continua sem alcançar o módulo.
+// a condição inteira era decorativa. Aqui ela é lida de verdade, e o Beta Tester vem junto,
+// dentro de alcanca_todo_nucleo(): administrador sem ele continua sem alcançar o módulo. O papel
+// do núcleo é o único caminho que não passa pelo Beta Tester.
 // É a primeira asserção do bloco, justamente porque é o caso que decide isso.
 function pode_lancar_pagamento()
 {
-	if (!pode_ver_financeiro()) return false;
-
-	return alcanca_todo_nucleo() || !empty($_SESSION[PAP_RESP_NUCLEO]);
+	return alcanca_todo_nucleo() || nucleo_das_financas_da_sessao() > 0;
 }
 
 
@@ -2280,8 +2283,8 @@ function extrato_do_nucleo($nuc_id)
 
 
 // Quem pode lançar NO CAIXA de um núcleo — pergunta diferente de quem pode lançar
-// pagamento. Responsável de núcleo lança no PRÓPRIO núcleo e em nenhum outro; finanças
-// e administração, em qualquer um.
+// pagamento. Quem cuida das finanças do núcleo lança no PRÓPRIO núcleo e em nenhum outro, sem
+// Beta Tester; finanças e administração, em qualquer um.
 //
 // A restrição ao próprio núcleo é o que separa esta função de pode_lancar_pagamento(),
 // que não tem por onde ser específica — lá quem discrimina por núcleo é
@@ -2289,16 +2292,14 @@ function extrato_do_nucleo($nuc_id)
 // junto dele.
 function pode_lancar_no_caixa($nuc_id)
 {
-	if (!pode_ver_financeiro()) return false;
-
 	if (alcanca_todo_nucleo()) return true;
 
-	if (empty($_SESSION[PAP_RESP_NUCLEO]))       return false;
-	if (!isset($_SESSION['usr.nuc']))            return false;
+	$nuc_fin = nucleo_das_financas_da_sessao();   // 0 quando a sessão não cuida de núcleo nenhum
+	if (!$nuc_fin)                               return false;
 	if (!is_string($nuc_id) && !is_int($nuc_id)) return false;
 	if (!ctype_digit((string)$nuc_id) || (int)$nuc_id <= 0) return false;
 
-	return (int)$_SESSION['usr.nuc'] === (int)$nuc_id;
+	return $nuc_fin === (int)$nuc_id;
 }
 
 

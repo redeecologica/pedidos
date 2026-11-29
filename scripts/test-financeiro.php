@@ -47,6 +47,11 @@ require "/var/www/html/common.inc.php";
 define('DATA_CORTE_FINANCEIRO', '2014-01-01 00:00:00');
 
 require "/var/www/html/financeiro.inc.php";
+// O papel Responsável Finanças do Núcleo vem de common.inc.php. Guardado ANTES da reserva abaixo,
+// para o teste do nome exato não passar por causa dela; a reserva só deixa a suíte rodar, e
+// falhar teste a teste, num código que ainda não define o papel.
+$papel_fin_nuc_no_codigo = defined('PAP_RESP_FINANCAS_NUCLEO');
+if (!$papel_fin_nuc_no_codigo) define('PAP_RESP_FINANCAS_NUCLEO', 'Responsável Finanças do Núcleo');
 
 echo "\nrazao\n";
 
@@ -1326,14 +1331,30 @@ verifica("cestante nao alcanca o extrato de outro",
 // Escopo por núcleo conferido no banco, e não no que veio na URL. A sessão é de
 // OUTRO usuário de propósito: com usr.id igual ao alvo, o ramo "o próprio"
 // responderia antes e o vínculo de núcleo não seria exercitado.
+//
+// RESPONSÁVEL POR NÚCLEO, mesmo com Beta Tester, não alcança mais o cestante do núcleo: as
+// finanças do núcleo são do papel Responsável Finanças do Núcleo. O próprio Meu Saldo continua
+// aberto pelo Beta Tester.
 $_SESSION[PAP_RESP_NUCLEO] = true;
 $_SESSION['usr.id']        = $usr_t2;
 $_SESSION['usr.nuc']       = 1;                 // $usr_t nasce com usr_nuc = 1
-verifica("responsavel de nucleo alcanca o cestante do seu nucleo",
+verifica("responsavel de nucleo com beta NAO alcanca o cestante do seu nucleo",
+    pode_ver_conta_de($usr_t) === false);
+$_SESSION['usr.id'] = $usr_t;
+verifica("responsavel de nucleo com beta continua vendo o proprio Meu Saldo",
+    pode_ver_conta_de($usr_t) === true);
+
+// O PAPEL NOVO alcança o cestante do próprio núcleo, e sem Beta Tester. O resto deste bloco
+// (outro núcleo, consulta recusada, entrada inválida) passa a exercitar o caminho dele.
+$_SESSION[PAP_RESP_NUCLEO]          = false;
+$_SESSION[PAP_BETA_TESTER]          = false;
+$_SESSION[PAP_RESP_FINANCAS_NUCLEO] = true;
+$_SESSION['usr.id']                 = $usr_t2;
+verifica("responsavel financas do nucleo, sem beta, alcanca o cestante do seu nucleo",
     pode_ver_conta_de($usr_t) === true);
 
 $_SESSION['usr.nuc'] = 2;
-verifica("responsavel de nucleo nao alcanca o cestante de outro nucleo",
+verifica("responsavel financas do nucleo nao alcanca o cestante de outro nucleo",
     pode_ver_conta_de($usr_t) === false);
 
 // A polaridade da falha aqui é a INVERSA da do resto do módulo: consulta que não
@@ -1859,8 +1880,22 @@ verifica("beta tester mais administrador lanca",
 
 $_SESSION[PAP_ADM]         = false;
 $_SESSION[PAP_RESP_NUCLEO] = true;
-verifica("beta tester mais responsavel de nucleo lanca",
+// Responsável por Núcleo não lança mais: as finanças do núcleo são do papel novo.
+verifica("beta tester mais responsavel de nucleo NAO lanca",
+    pode_lancar_pagamento() === false);
+
+// O papel novo lança, e sem Beta Tester, no núcleo da sessão.
+$pg_guarda = array($_SESSION[PAP_BETA_TESTER], isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null,
+                   isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : null);
+$_SESSION[PAP_RESP_NUCLEO]          = false;
+$_SESSION[PAP_BETA_TESTER]          = false;
+$_SESSION[PAP_RESP_FINANCAS_NUCLEO] = true;
+$_SESSION['usr.id']                 = $usr_t;
+$_SESSION['usr.nuc']                = 1;
+verifica("responsavel financas do nucleo lanca, mesmo sem beta tester",
     pode_lancar_pagamento() === true);
+$_SESSION[PAP_RESP_FINANCAS_NUCLEO] = false;
+list($_SESSION[PAP_BETA_TESTER], $_SESSION['usr.id'], $_SESSION['usr.nuc']) = $pg_guarda;
 
 $_SESSION[PAP_RESP_NUCLEO]   = false;
 $_SESSION[PAP_RESP_FINANCAS] = true;
@@ -2785,6 +2820,7 @@ $papeis_guardados = array(
     PAP_ADM           => isset($_SESSION[PAP_ADM])           ? $_SESSION[PAP_ADM]           : null,
     PAP_RESP_NUCLEO   => isset($_SESSION[PAP_RESP_NUCLEO])   ? $_SESSION[PAP_RESP_NUCLEO]   : null,
     PAP_BETA_TESTER   => isset($_SESSION[PAP_BETA_TESTER])   ? $_SESSION[PAP_BETA_TESTER]   : null,
+    PAP_RESP_FINANCAS_NUCLEO => isset($_SESSION[PAP_RESP_FINANCAS_NUCLEO]) ? $_SESSION[PAP_RESP_FINANCAS_NUCLEO] : null,
 );
 $sessao_guardada = array(
     'usr.id'  => isset($_SESSION['usr.id'])  ? $_SESSION['usr.id']  : null,
@@ -2798,21 +2834,21 @@ function sessao_de_teste($papeis, $nuc)
     // baixo passa por um motivo que não é o dele. PAP_RESP_ENTREGA entrou junto com
     // alcanca_todo_nucleo(), que é quem o lê.
     foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO,
-                   PAP_RESP_ENTREGA, PAP_BETA_TESTER) as $p)
+                   PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO) as $p)
         unset($_SESSION[$p]);
     foreach ($papeis as $p) $_SESSION[$p] = 1;
     $_SESSION['usr.id']  = 1;
     $_SESSION['usr.nuc'] = $nuc;
 }
 
-// responsavel de nucleo: o pedido da URL nao entra na conta, nunca
-sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_NUCLEO), $nuc_livre[3]);
+// responsavel financas do nucleo (sem Beta Tester): o pedido da URL nao entra na conta, nunca
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_livre[3]);
 
-verifica("resp. de nucleo sem pedir nada cai no proprio nucleo",
+verifica("resp. financas do nucleo sem pedir nada cai no proprio nucleo",
     nucleo_do_caixa_em_foco("") === (int)$nuc_livre[3],
     var_export(nucleo_do_caixa_em_foco(""), true));
 
-verifica("resp. de nucleo pedindo OUTRO nucleo continua no proprio",
+verifica("resp. financas do nucleo pedindo OUTRO nucleo continua no proprio",
     nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === (int)$nuc_livre[3],
     "pediu $nuc_livre[2], veio " . var_export(nucleo_do_caixa_em_foco((string)$nuc_livre[2]), true));
 
@@ -2829,19 +2865,18 @@ verifica("financas alcanca o nucleo que pedir",
 verifica("financas sem pedir nada cai no nucleo da propria sessao",
     nucleo_do_caixa_em_foco("") === (int)$nuc_livre[3]);
 
-// RESPONSAVEL ENTREGA ALCANCA TODO NUCLEO. Quem corrige entrega de qualquer nucleo
-// precisa corrigir o dinheiro que a entrega gera, no mesmo nucleo — senao enxerga o
-// erro e nao alcanca o conserto. A regra mora em alcanca_todo_nucleo(), e estas
-// asercoes sao a alavanca automatica dela: sete copias soltas da lista de papeis
-// divergiriam sem que nada reclamasse.
+// RESPONSAVEL ENTREGA NAO ALCANCA MAIS AS FINANCAS. Com o papel Responsavel Financas do
+// Nucleo, o dinheiro de cada nucleo e de quem o tem; corrigir entrega nao e corrigir
+// dinheiro. A regra mora em alcanca_todo_nucleo(), e estas asercoes sao a alavanca dela.
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_ENTREGA), $nuc_livre[3]);
 
-verifica("resp. entrega alcanca o nucleo que pedir",
-    nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === (int)$nuc_livre[2],
+verifica("resp. entrega, mesmo com Beta Tester, nao tem nucleo em foco",
+    nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === "" && nucleo_do_caixa_em_foco("") === "",
     var_export(nucleo_do_caixa_em_foco((string)$nuc_livre[2]), true));
 
-verifica("resp. entrega lanca no caixa de OUTRO nucleo",
-    pode_lancar_no_caixa($nuc_livre[2]) === true);
+verifica("resp. entrega nao lanca no caixa de nucleo nenhum, nem no proprio",
+    pode_lancar_no_caixa($nuc_livre[2]) === false && pode_lancar_no_caixa($nuc_livre[3]) === false
+    && pode_lancar_pagamento() === false);
 
 // A FRONTEIRA DA REDE NAO SE MOVEU. Alcancar todo nucleo nao e alcancar o dinheiro da
 // Rede: fechar chamada, lancar despesa central e mexer em quota continuam sendo de
@@ -2859,11 +2894,50 @@ verifica("resp. entrega SEM Beta Tester nao alcanca nucleo nenhum",
     && pode_lancar_no_caixa($nuc_livre[2]) === false
     && pode_lancar_pagamento() === false);
 
-// E o escopo de quem responde por UM nucleo continua sendo um so.
+// Responsavel por Nucleo, mesmo com Beta Tester, nao alcanca caixa nenhum: nem todo
+// nucleo, nem o proprio. As financas do nucleo sao do papel novo.
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_NUCLEO), $nuc_livre[3]);
-verifica("resp. de nucleo continua sem alcancar todo nucleo",
+verifica("resp. de nucleo nao alcanca caixa nenhum, nem o do proprio nucleo",
     alcanca_todo_nucleo() === false
-    && pode_lancar_no_caixa($nuc_livre[2]) === false);
+    && pode_lancar_no_caixa($nuc_livre[2]) === false
+    && pode_lancar_no_caixa($nuc_livre[3]) === false
+    && nucleo_do_caixa_em_foco("") === ""
+    && pode_lancar_pagamento() === false);
+
+// O PAPEL NOVO, sem Beta Tester: as financas do proprio nucleo, e so elas.
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_livre[3]);
+verifica("o papel novo esta no codigo, com o nome exato da migracao",
+    $papel_fin_nuc_no_codigo && PAP_RESP_FINANCAS_NUCLEO === 'Responsável Finanças do Núcleo');
+verifica("resp. financas do nucleo, sem Beta, cuida das financas do proprio nucleo e de nenhum outro",
+    pode_ver_financas_do_nucleo() === true
+    && pode_lancar_no_caixa($nuc_livre[3]) === true && pode_lancar_no_caixa($nuc_livre[2]) === false
+    && alcanca_todo_nucleo() === false);
+verifica("resp. financas do nucleo, sem Beta, nao ve as telas da Rede nem o Meu Saldo pelo Beta",
+    pode_ver_financas_da_rede() === false && pode_ver_financeiro() === false);
+
+// com Beta Tester junto, continua preso ao proprio nucleo e fora das telas da Rede
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO), $nuc_livre[3]);
+verifica("resp. financas do nucleo com Beta continua so no proprio nucleo e fora da Rede",
+    alcanca_todo_nucleo() === false && pode_lancar_no_caixa($nuc_livre[2]) === false
+    && nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === (int)$nuc_livre[3]
+    && pode_ver_financas_da_rede() === false);
+
+// nucleo da sessao invalido, ou sessao sem usuario: nada. A sessao vem do login, mas a
+// funcao nao confia nela.
+$tem_nfs = function_exists('nucleo_das_financas_da_sessao');
+$ok_nuc_ruim = $tem_nfs;
+foreach (array('', '0', 'abc', '3 OR 1=1', array(3), null) as $nuc_ruim)
+{
+    sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_ruim);
+    $ok_nuc_ruim = $ok_nuc_ruim && nucleo_das_financas_da_sessao() === 0
+        && pode_lancar_pagamento() === false && nucleo_do_caixa_em_foco("") === ""
+        && pode_lancar_no_caixa($nuc_livre[3]) === false;
+}
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_livre[3]);
+unset($_SESSION['usr.id']);
+$ok_nuc_ruim = $ok_nuc_ruim && nucleo_das_financas_da_sessao() === 0;
+verifica("resp. financas do nucleo com nucleo da sessao invalido, ou sem usuario, nao alcanca nada",
+    $ok_nuc_ruim, $tem_nfs ? '' : 'nucleo_das_financas_da_sessao() nao existe');
 
 // sem o papel Beta Tester o modulo inteiro esta fechado, e isto e o que garante que
 // a extracao nao deixou a trava para tras
@@ -4665,7 +4739,7 @@ echo "\nquem pode lancar ajuste\n";
 // A sessao volta ao que era no fim deste bloco: o ultimo teste da suite grava DE VERDADE
 // e exige sessao sem usuario de fixture, como o comentario dele explica.
 $papeis_pa = array();
-foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO, PAP_RESP_ENTREGA, PAP_BETA_TESTER) as $p)
+foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO, PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO) as $p)
     $papeis_pa[$p] = isset($_SESSION[$p]) ? $_SESSION[$p] : null;
 $sessao_pa = array('usr.id'  => isset($_SESSION['usr.id'])  ? $_SESSION['usr.id']  : null,
                    'usr.nuc' => isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : null);
@@ -4684,15 +4758,21 @@ verifica("Financas ajusta qualquer conta",
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_ADM), $nuc_aj);
 verifica("Administrador ajusta qualquer conta", pode_lancar_ajuste($con_pa));
 
-sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_NUCLEO), $nuc_aj);
-verifica("responsavel de nucleo ajusta o proprio caixa", pode_lancar_ajuste($con_aj));
+// O AJUSTE NO NUCLEO e do papel Responsavel Financas do Nucleo, e sem Beta Tester.
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_aj);
+verifica("responsavel financas do nucleo ajusta o proprio caixa", pode_lancar_ajuste($con_aj));
 verifica("e os cestantes do proprio nucleo", pode_lancar_ajuste($con_cest_pa));
 verifica("mas nao o caixa de outro nucleo", !pode_lancar_ajuste($con_pa));
 // a conta da Rede e de quem cuida do dinheiro da Rede: o nucleo enxerga o proprio caixa
 verifica("nem as contas da Rede", !pode_lancar_ajuste(conta_da_rede()));
 
+// Responsavel por Nucleo, mesmo com Beta Tester, nao ajusta mais nada.
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_NUCLEO), $nuc_aj);
+verifica("responsavel de nucleo com beta nao ajusta caixa nem cestante",
+    !pode_lancar_ajuste($con_aj) && !pode_lancar_ajuste($con_cest_pa));
+
 // RESPONSAVEL ENTREGA corrige a entrega de qualquer nucleo, mas ajuste nao e entrega: o
-// ajuste fica com quem concilia o dinheiro e com o responsavel do proprio nucleo.
+// ajuste fica com quem concilia o dinheiro e com quem cuida das financas do proprio nucleo.
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_ENTREGA), $nuc_aj);
 verifica("responsavel de entrega nao ajusta caixa, cestante nem conta da Rede",
     !pode_lancar_ajuste($con_aj) && !pode_lancar_ajuste($con_pa)
@@ -5310,16 +5390,18 @@ unset($_SESSION['usr.id']);
 verifica("sem usuario na sessao, nao", pode_definir_taxa_do_nucleo($nuc_tx) === false);
 sessao_de_teste(array(PAP_RESP_FINANCAS), $nuc_tx);
 verifica("Responsavel Financas define em qualquer nucleo", pode_definir_taxa_do_nucleo($nuc_outro) === true);
-sessao_de_teste(array(PAP_RESP_NUCLEO), $nuc_tx);
-verifica("Responsavel por Nucleo define no proprio", pode_definir_taxa_do_nucleo($nuc_tx) === true);
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_tx);
+verifica("Responsavel Financas do Nucleo define no proprio", pode_definir_taxa_do_nucleo($nuc_tx) === true);
 verifica("... e nao no de outro (nuc_id trocado na URL)", pode_definir_taxa_do_nucleo($nuc_outro) === false);
+sessao_de_teste(array(PAP_RESP_NUCLEO), $nuc_tx);
+verifica("Responsavel por Nucleo nao define mais, nem no proprio", pode_definir_taxa_do_nucleo($nuc_tx) === false);
 sessao_de_teste(array(PAP_RESP_ENTREGA), $nuc_tx);
 verifica("Responsavel Entrega nao define", pode_definir_taxa_do_nucleo($nuc_tx) === false);
 sessao_de_teste(array(), $nuc_tx);
 verifica("sem papel nenhum, nao", pode_definir_taxa_do_nucleo($nuc_tx) === false);
 
-// O que se aceita, como Responsável por Núcleo do $nuc_tx e com o autor real na sessão.
-sessao_de_teste(array(PAP_RESP_NUCLEO), $nuc_tx);
+// O que se aceita, como Responsável Finanças do Núcleo do $nuc_tx e com o autor real na sessão.
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_tx);
 $_SESSION['usr.id'] = $usr_t;
 $MSG_VALOR = "A taxa do núcleo vai de 0% a 10%, em números inteiros.";
 $MSG_DATA  = "Escolha agora, ou um dia a partir de amanhã: a taxa só vale para chamadas que ainda vão abrir.";

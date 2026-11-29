@@ -6,8 +6,8 @@
 
   // Mesma pergunta que as quatro telas do grupo fazem. A trava do módulo não passa por
   // verifica_seguranca(): aquela função valida qualquer chamada de PAP_ADM sem olhar o
-  // parâmetro (common.inc.php:103-110), e pode_lancar_pagamento() começa por
-  // pode_ver_financeiro().
+  // parâmetro (common.inc.php:103-110), e pode_lancar_pagamento() só abre para
+  // a Rede (com Beta Tester) ou para quem cuida das finanças do núcleo.
   if (!pode_ver_financas_do_nucleo())
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");

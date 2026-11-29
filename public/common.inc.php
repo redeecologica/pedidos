@@ -25,6 +25,7 @@ define('PAP_ACOMPANHA_PRODUTOR',"Acompanhamento de Produtor");
 define('PAP_ACOMPANHA_RELATORIOS',"Acompanhamento Relatórios");
 define('PAP_RESP_ENTREGA',"Responsável Entrega");
 define('PAP_RESP_FINANCAS',"Responsável Finanças");
+define('PAP_RESP_FINANCAS_NUCLEO',"Responsável Finanças do Núcleo");   // o nome é o da tabela papeis, byte a byte
  
 
 define('ACAO_EXIBIR_LEITURA',0);
@@ -232,6 +233,23 @@ function prep_para_html($texto)
 
 // escapa texto para saída segura em HTML (uso: echo(h($row['campo'])) )
 function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+
+// O NÚCLEO CUJAS FINANÇAS A SESSÃO CUIDA: o da pessoa, quando ela tem o papel Responsável
+// Finanças do Núcleo; 0 quando não tem, quando não há usuário na sessão ou quando o núcleo da
+// sessão não é um inteiro positivo. NÃO passa pelo Beta Tester: o papel abre sozinho as finanças
+// do próprio núcleo. Sessão aberta antes de o papel existir não tem a chave, daí o empty().
+// Mora aqui, e não em financeiro.inc.php, porque a Taxa do núcleo também pergunta, e aquela tela
+// não carrega o módulo financeiro.
+function nucleo_das_financas_da_sessao()
+{
+	if (empty($_SESSION['usr.id']) || empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO])) return 0;
+	if (!isset($_SESSION['usr.nuc'])) return 0;
+	$nuc = $_SESSION['usr.nuc'];
+	if (!is_string($nuc) && !is_int($nuc)) return 0;
+	if (!ctype_digit((string)$nuc) || (int)$nuc <= 0) return 0;
+	return (int)$nuc;
+}
 
 // --- senhas: hash bcrypt + verificação com fallback para o hash legado (crypt) ---
 function hash_senha($pw) { return password_hash($pw, PASSWORD_DEFAULT); }

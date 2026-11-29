@@ -138,8 +138,8 @@ function percentual_inteiro($fracao)
 // SEM BETA TESTER, de propósito: as checagens do módulo financeiro começam todas por
 // pode_ver_financeiro(), e esta não pode, porque a taxa do núcleo vale para todos desde o
 // primeiro dia. Administrador e Responsável Finanças alcançam qualquer núcleo; quem é
-// Responsável por Núcleo, só o da própria sessão. Responsável Entrega alcança o caixa de
-// todo núcleo para consertar entrega, mas a taxa é decisão do núcleo, não conserto.
+// Responsável Finanças do Núcleo, só o da própria sessão. Responsável por Núcleo e Responsável
+// Entrega não definem: a taxa é dinheiro do núcleo, e fica com quem cuida dele.
 //
 // Falha fechada sozinha: sem usuário na sessão, ou nuc_id que não é inteiro positivo, é não.
 function pode_definir_taxa_do_nucleo($nuc_id)
@@ -150,10 +150,8 @@ function pode_definir_taxa_do_nucleo($nuc_id)
 
 	if (!empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_FINANCAS])) return true;
 
-	if (empty($_SESSION[PAP_RESP_NUCLEO])) return false;
-	if (!isset($_SESSION['usr.nuc']))      return false;
-
-	return (int)$_SESSION['usr.nuc'] === (int)$nuc_id;
+	$nuc_fin = nucleo_das_financas_da_sessao();   // 0 quando a sessão não cuida de núcleo nenhum
+	return $nuc_fin > 0 && $nuc_fin === (int)$nuc_id;
 }
 
 

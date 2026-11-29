@@ -59,7 +59,7 @@
 		  <?php  
 		  
 		   // menu de administração
-			if($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO]  || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR] || $_SESSION[PAP_ACOMPANHA_RELATORIOS] || $_SESSION[PAP_RESP_ENTREGA] || $_SESSION[PAP_RESP_FINANCAS] )			  
+			if($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO]  || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR] || $_SESSION[PAP_ACOMPANHA_RELATORIOS] || $_SESSION[PAP_RESP_ENTREGA] || $_SESSION[PAP_RESP_FINANCAS] || !empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO]) )			  
 			{
            ?>
             <li class="dropdown">
@@ -117,7 +117,7 @@
 			  ?>
 
     		  <?php 
-			  		if($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_RESP_NUCLEO]   || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS])			  
+			  		if($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_RESP_NUCLEO]   || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS] || !empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO]))			  
 					{
 			   ?>               		
                     
@@ -181,7 +181,7 @@
                             // A TAXA DO NÚCLEO vale para todos, sem Beta Tester: quem decide o
                             // acréscimo é o núcleo (taxa_nucleo.php). A tela refaz a pergunta por
                             // dentro, com pode_definir_taxa_do_nucleo(); aqui é só o atalho.
-                            if (!empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_RESP_NUCLEO]))
+                            if (!empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO]))
                             {
                        ?>
 			                    <li><a href="taxa_nucleo.php"><i class="glyphicon glyphicon-plus-sign"></i> Taxa do núcleo</a></li>

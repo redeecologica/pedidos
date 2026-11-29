@@ -6,8 +6,8 @@
 
   // Mesma regra da tela de caixa, e pela mesma função: a spec exige o escopo por núcleo
   // IMPOSTO e não sugerido, e duas cópias dela divergiriam. Devolve "" quando não há
-  // núcleo alcançável — inclusive quando falta o papel Beta Tester, porque
-  // pode_lancar_no_caixa() começa por pode_ver_financeiro().
+  // núcleo alcançável: pode_lancar_no_caixa() só abre para a Rede com Beta Tester ou para quem
+  // cuida das finanças do próprio núcleo.
   //
   // Antes de top(), para a recusa sair com o cabeçalho ainda não enviado.
   $manda_em_todos = alcanca_todo_nucleo();
