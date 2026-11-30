@@ -2283,6 +2283,41 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 }
 
 
+// Quais destes lançamentos foram corrigidos no lugar (histórico 'corrigido'): é o que troca, na
+// linha, "descrição editada em" por "corrigido em". Uma consulta para a página inteira.
+//
+// CONTRATO: array tra_id => true. Vazio quando nenhum foi corrigido — e também quando a consulta
+// não roda, porque o que depende disto é só um rótulo.
+function ids_corrigidos($tra_ids)
+{
+	if (!is_array($tra_ids)) return array();
+	$ids = array();
+	foreach ($tra_ids as $t)
+		if ((is_string($t) || is_int($t)) && ctype_digit((string)$t) && (int)$t > 0) $ids[(int)$t] = true;
+	if (!$ids) return array();
+
+	$res = executa_sql("SELECT DISTINCT trh_tra FROM transacoes_historico WHERE trh_acao = 'corrigido' "
+	                   . "AND trh_tra IN (" . implode(',', array_keys($ids)) . ")");
+	if (!$res) return array();
+
+	$saida = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_NUM)) $saida[(int)$r[0]] = true;
+	return $saida;
+}
+
+
+// O texto da marca de valor provisório, que muda com o prazo: "ainda poderá ser alterado" só é
+// verdade enquanto a correção está aberta. Depois, a marca que sobrou registra que o número nunca
+// foi confirmado.
+function marca_provisoria($hoje = null)
+{
+	if (correcao_livre($hoje))
+		return array('selo' => 'pode ser alterado', 'legenda' => 'inclui valor que ainda poderá ser alterado');
+
+	return array('selo' => 'não confirmado', 'legenda' => 'inclui valor não confirmado');
+}
+
+
 // O SINAL COM QUE CADA TELA MOSTRA O SALDO de um tipo de conta. No razão, quem SEGURA dinheiro
 // fica negativo (o caixa do núcleo, as contas da Rede); as telas desses dois invertem para ler como
 // extrato de banco — conta_nucleo.php faz $valor_visto = -$linha['valor'], e
@@ -2857,7 +2892,9 @@ function fluxo_de_caixa_mensal($nuc_id, $ano)
 	$sql.= "  AND oc.con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM) . ") ";
 	$sql.= "THEN 'custo_rede' ELSE t.tra_tipo END tipo, IFNULL(t.tra_categoria,'') categoria, ";
 	$sql.= "SUM(CASE WHEN l.lan_valor < 0 THEN -l.lan_valor ELSE 0 END) entrou, ";
-	$sql.= "SUM(CASE WHEN l.lan_valor > 0 THEN  l.lan_valor ELSE 0 END) saiu ";
+	$sql.= "SUM(CASE WHEN l.lan_valor > 0 THEN  l.lan_valor ELSE 0 END) saiu, ";
+	// a marca de valor que ainda poderá ser alterado (correção na avaliação): basta uma no grupo
+	$sql.= "MAX(t.tra_provisorio) provisorio ";
 	$sql.= "FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra ";
 	$sql.= "WHERE l.lan_con = " . prep_para_bd($con) . " ";
 	$sql.= "AND t.tra_dt >= " . prep_para_bd($de) . " AND t.tra_dt < " . prep_para_bd($ate) . " ";
@@ -2876,20 +2913,20 @@ function fluxo_de_caixa_mensal($nuc_id, $ano)
 	$linhas = array();
 
 	$linhas['pagamento'] = array('bloco' => 'entradas', 'chave' => 'pagamento',
-		'rotulo' => 'pagamentos de cestantes', 'lado' => 'entrou', 'meses' => $zeros);
+		'rotulo' => 'pagamentos de cestantes', 'lado' => 'entrou', 'meses' => $zeros, 'provisorio' => array());
 	$linhas['receita']   = array('bloco' => 'entradas', 'chave' => 'receita',
-		'rotulo' => 'outras receitas', 'lado' => 'entrou', 'meses' => $zeros);
+		'rotulo' => 'outras receitas', 'lado' => 'entrou', 'meses' => $zeros, 'provisorio' => array());
 
 	foreach ($categorias as $chave => $rotulo)
 		$linhas['despesa:' . $chave] = array('bloco' => 'despesas', 'chave' => 'despesa:' . $chave,
-			'rotulo' => $rotulo, 'lado' => 'saiu', 'meses' => $zeros);
+			'rotulo' => $rotulo, 'lado' => 'saiu', 'meses' => $zeros, 'provisorio' => array());
 
 	$linhas['repasse'] = array('bloco' => 'repasses', 'chave' => 'repasse',
-		'rotulo' => 'repasse à Rede', 'lado' => 'saiu', 'meses' => $zeros);
+		'rotulo' => 'repasse à Rede', 'lado' => 'saiu', 'meses' => $zeros, 'provisorio' => array());
 	$linhas['custo_rede'] = array('bloco' => 'repasses', 'chave' => 'custo_rede',
-		'rotulo' => 'custo da Rede pago pelo núcleo', 'lado' => 'saiu', 'meses' => $zeros);
+		'rotulo' => 'custo da Rede pago pelo núcleo', 'lado' => 'saiu', 'meses' => $zeros, 'provisorio' => array());
 	$linhas['pagamento_produtor'] = array('bloco' => 'repasses', 'chave' => 'pagamento_produtor',
-		'rotulo' => 'pagamento a produtor', 'lado' => 'saiu', 'meses' => $zeros);
+		'rotulo' => 'pagamento a produtor', 'lado' => 'saiu', 'meses' => $zeros, 'provisorio' => array());
 
 	$entradas       = $zeros;
 	$saidas         = $zeros;
@@ -2934,10 +2971,12 @@ function fluxo_de_caixa_mensal($nuc_id, $ano)
 				'chave'  => $chave,
 				'rotulo' => ($tipo === 'despesa') ? ($cat !== '' ? $cat : 'sem categoria') : $chave,
 				'lado'   => ($entrou > $saiu) ? 'entrou' : 'saiu',
-				'meses'  => $zeros);
+				'meses'  => $zeros,
+				'provisorio' => array());
 
 		$valor = ($linhas[$chave]['lado'] === 'entrou') ? $entrou : $saiu;
 		$linhas[$chave]['meses'][$mes] = round($linhas[$chave]['meses'][$mes] + $valor, 2);
+		if (!empty($row['provisorio'])) $linhas[$chave]['provisorio'][$mes] = true;
 	}
 
 	// totais de linha e saldos, na ordem em que a tela lê
@@ -3499,7 +3538,7 @@ function rateios_do_nucleo($nuc_id, $de, $ate)
 	// como julgá-lo: "R$ 82,00 de hospedagem" não diz se é a conta inteira ou uma fatia,
 	// e é a fatia que faz a conversa ser outra. Sai da perna de custo — a conta principal
 	// da Rede —, que é o mesmo lugar de onde despesas_da_rede() lê o valor.
-	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_categoria, t.tra_historico, r.rat_valor, ";
+	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_categoria, t.tra_historico, t.tra_provisorio, r.rat_valor, ";
 	$sql.= "ABS(l.lan_valor) total ";
 	$sql.= "FROM rateios r JOIN transacoes t ON t.tra_id = r.rat_tra ";
 	$sql.= "LEFT JOIN lancamentos l ON l.lan_tra = t.tra_id AND l.lan_con = " . prep_para_bd($con_rede_rat) . " ";
@@ -3529,6 +3568,8 @@ function rateios_do_nucleo($nuc_id, $de, $ate)
 			// null quando a perna de custo não está lá — transação meia gravada. A tela
 			// mostra travessão em vez de inventar um total.
 			'total'     => ($row['total'] === null) ? null : round((float)$row['total'], 2),
+			// valor que ainda poderá ser alterado (correção na avaliação)
+			'provisorio' => !empty($row['tra_provisorio']),
 		);
 	}
 
@@ -3692,7 +3733,8 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 	$fundo_reserva = $v($row ? $row['fundo_reserva'] : null);
 
 	// ---- o que o próprio núcleo lançou no caixa: despesas e outras receitas ----
-	$proprias = array();
+	$proprias    = array();
+	$provisorias = array();   // as categorias com valor que ainda poderá ser alterado
 	$con = conta_do_nucleo($nuc_id);
 
 	if ($con)
@@ -3700,7 +3742,7 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 		// Na conta-caixa a perna da despesa é POSITIVA — o núcleo deixou de segurar
 		// aquele dinheiro — e a da receita é NEGATIVA, porque entrou. Aqui as duas viram
 		// número positivo: custo e receita, que é o que as palavras querem dizer.
-		$sql = "SELECT t.tra_tipo tipo, IFNULL(t.tra_categoria,'') cat, SUM(l.lan_valor) v ";
+		$sql = "SELECT t.tra_tipo tipo, IFNULL(t.tra_categoria,'') cat, SUM(l.lan_valor) v, MAX(t.tra_provisorio) prov ";
 		$sql.= "FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra ";
 		$sql.= "WHERE l.lan_con = " . prep_para_bd($con) . " AND t.tra_tipo IN ('despesa','receita') ";
 		$sql.= "AND t.tra_dt >= " . prep_para_bd($de) . " AND t.tra_dt < " . prep_para_bd($ate) . " ";
@@ -3714,7 +3756,10 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 			if ((string)$r['tipo'] === 'receita')
 				$receita['outras'] = round($receita['outras'] - (float)$r['v'], 2);
 			else
+			{
 				$proprias[(string)$r['cat']] = round((float)$r['v'], 2);
+				if (!empty($r['prov'])) $provisorias[(string)$r['cat']] = true;
+			}
 		}
 	}
 
@@ -3743,6 +3788,7 @@ function resultado_do_nucleo($nuc_id, $ano, $mes)
 		'fundo_reserva' => $fundo_reserva,
 		'custo'   => array(
 			'proprias'       => $proprias,
+			'provisorias'    => $provisorias,
 			'total_proprias' => $total_proprias,
 			'rateio'         => $rateio,
 			'total_rateio'   => $total_rateio,

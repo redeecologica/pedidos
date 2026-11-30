@@ -6012,6 +6012,44 @@ verifica("o nucleo nao corrige abertura", $tem_ea && edita_abertura($t_ab, -1, '
 verifica("e nada mudou nas recusas", pernas_de($t_ab) == array($con_a1 => 25.50, conta_de_contrapartida() => -25.50),
     var_export(pernas_de($t_ab), true));
 
+echo "\ncorrecao na avaliacao: o que as marcas precisam saber\n";
+$tem_mk = function_exists('ids_corrigidos') && function_exists('marca_provisoria');
+verifica("selo e legenda dentro do prazo", $tem_mk
+    && marca_provisoria('2026-12-31') === array('selo' => 'pode ser alterado', 'legenda' => 'inclui valor que ainda poderá ser alterado'));
+verifica("selo e legenda depois do prazo", $tem_mk
+    && marca_provisoria('2027-01-01') === array('selo' => 'não confirmado', 'legenda' => 'inclui valor não confirmado'));
+verifica("ids_corrigidos acha a despesa corrigida, e so ela",
+    $tem_mk && isset(ids_corrigidos(array($t_d5, $t_rep))[$t_d5]) && !isset(ids_corrigidos(array($t_d5, $t_rep))[$t_rep]));
+verifica("ids_corrigidos com lista vazia ou lixo e vazio", $tem_mk && ids_corrigidos(array()) === array()
+    && ids_corrigidos(array('x', -1)) === array() && ids_corrigidos('nada') === array());
+
+// uma despesa provisória de A em outubro, e as duas despesas da Rede de outubro do primeiro núcleo
+// das quotas: $dr_prov (provisória, da seção da marca) e uma firme
+$d8 = lanca_movimento_nucleo($nuc_a, 'despesa', '2026-10-22 10:00:00', 12.00, null,
+          array('categoria' => 'passagens', 'provisorio' => true));
+$t_rfirme = lanca_despesa_da_rede('2026-10-23', 'sistemas', 30.00, $con_ori_cna, 'firme', array($q_cna[0] => 30.00));
+verifica("fixture: despesa provisoria de A e despesa firme da Rede", $d8 > 0 && $t_rfirme > 0);
+
+$fx8 = fluxo_de_caixa_mensal($nuc_a, 2026);
+$l8  = $fx8 ? linha_do_fluxo($fx8, 'despesa:passagens') : null;
+verifica("o fluxo marca o mes da despesa provisoria", $l8 && !empty($l8['provisorio'][10]), $l8 ? json_encode($l8['provisorio'] ?? null) : 'sem linha');
+verifica("o fluxo nao marca mes sem provisoria", $l8 && isset($l8['provisorio']) && empty($l8['provisorio'][9]));
+$l8e = $fx8 ? linha_do_fluxo($fx8, 'despesa:expediente') : null;
+verifica("toda linha do fluxo traz a chave provisorio", $l8e && isset($l8e['provisorio']) && $l8e['provisorio'] === array());
+
+$eq8 = resultado_do_nucleo($nuc_a, 2026, 10);
+verifica("o equilibrio marca a categoria propria provisoria",
+    $eq8 && !empty($eq8['custo']['provisorias']['passagens']) && empty($eq8['custo']['provisorias']['expediente']),
+    $eq8 ? json_encode($eq8['custo']['provisorias'] ?? null) : 'null');
+$eq8r = resultado_do_nucleo($q_cna[0], 2026, 10);
+$lin_p = null; $lin_f = null;
+if ($eq8r) foreach ($eq8r['custo']['rateio'] as $l) {
+    if ((int)$l['tra_id'] === (int)$dr_prov)   $lin_p = $l;
+    if ((int)$l['tra_id'] === (int)$t_rfirme) $lin_f = $l;
+}
+verifica("o equilibrio marca a linha de rateio provisoria, e so ela",
+    $lin_p !== null && $lin_f !== null && ($lin_p['provisorio'] ?? null) === true && ($lin_f['provisorio'] ?? null) === false);
+
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
 
