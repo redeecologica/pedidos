@@ -61,11 +61,11 @@
 
   $escolhe_nucleo = alcanca_todo_nucleo();
 
-  // A DATA DOS PAGAMENTOS, escolhida uma vez no topo. Ela decide duas coisas: a data com
-  // que cada pagamento nasce (cada linha pode trocar a sua no "+") e o dia do saldo que a
-  // lista mostra — e é desse saldo que sai o valor já preenchido. Sem ela, quem registra
-  // hoje os pagamentos de setembro veria o saldo de hoje, que já soma outubro e novembro.
-  // Vem pela URL na listagem e por campo escondido no POST, com o mesmo nome.
+  // O DIA DA LISTA, escolhido uma vez no topo, em "Saldos do dia". Ele decide duas coisas: a
+  // data com que cada pagamento nasce (cada linha pode trocar a sua em "Quando") e o dia do
+  // saldo que a lista mostra — e é desse saldo que sai o valor já preenchido. Sem ele, quem
+  // registra hoje os pagamentos de setembro veria o saldo de hoje, que já soma outubro e
+  // novembro. Vem pela URL na listagem e por campo escondido no POST, com o mesmo nome (dt).
   //
   // Data pedida que não vale (impossível, antes do corte, depois de hoje) NÃO vira "hoje"
   // calada: a lista mostraria saldos de outro dia e cada linha gravaria com outra data.
@@ -73,12 +73,13 @@
   $dt_pedida  = request_get("dt", "");
   $dt_pedida  = (is_string($dt_pedida) || is_int($dt_pedida)) ? trim((string)$dt_pedida) : "";
   $dt_ref     = data_digitada($dt_pedida);
+  $corte_br   = date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO));   // o aviso e o balão do topo
   $aviso_data = "";
   if ($dt_ref === null || !data_aceita_para_pagamento($dt_ref))
   {
       if ($dt_pedida !== "")
           $aviso_data = "A data " . $dt_pedida . " não vale: use dd/mm/aaaa, de "
-                      . date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO)) . " até hoje. A lista abaixo é de hoje.";
+                      . $corte_br . " até hoje. A lista abaixo é de hoje.";
       $dt_ref = date('Y-m-d');
   }
   $dt_ref_br    = date('d/m/Y', strtotime($dt_ref));
@@ -377,6 +378,8 @@
   .pg-linha.pg-feito { background-color: #dff0d8; }
   .pg-confirmacao { padding: 2px 0; }
   .pg-total { padding: 8px 0; }
+  /* O balão do (i) de "Saldos do dia" tem três parágrafos: no computador abre mais largo, e por isso mais baixo. */
+  @media (min-width: 768px) { .popover { min-width: 400px; } }
   @media (max-width: 767px) {
     .pg-linha .row > div { margin-bottom: 4px; }
     .pg-ferramentas input[type=search] { width: 100%; margin-bottom: 6px; }
@@ -387,8 +390,8 @@
     // VOLTAR PARA O EXTRATO. Com uma pessoa só, a tela foi aberta pelo "registrar pagamento
     // deste cestante" do extrato dela. Quem veio de lá volta pelo histórico do navegador; as
     // páginas não ficam em cache (no-store), então o extrato chega de novo, já com o pagamento.
-    // Quem chegou de outro jeito (trocou a data e clicou em "mostrar", ou abriu um link
-    // salvo) segue o link para o extrato.
+    // Quem chegou de outro jeito (trocou o dia e clicou em "atualizar lista", ou abriu um
+    // link salvo) segue o link para o extrato.
     if ($um_so) { ?>
   <p class="hidden-print">
     <a id="volta-extrato" class="btn btn-default btn-sm" href="conta_cestante.php?usr_id=<?php echo(h($usr_id)); ?>" data-usr="<?php echo(h($usr_id)); ?>"><i class="glyphicon glyphicon-arrow-left"></i> voltar para o extrato</a>
@@ -417,6 +420,20 @@
   <?php
     // A data e o núcleo andam juntos num formulário só: trocar qualquer um dos dois
     // remonta a lista, porque o saldo de cada pessoa depende dos dois.
+    //
+    // O NOME DA DATA DIZ O QUE ELA MUDA: os saldos da lista. "Data dos pagamentos" ao lado de
+    // um botão "mostrar" se lia como filtro ("mostrar os pagamentos desse dia"), e esta lista
+    // não mostra pagamento nenhum. O balão (i) explica o resto. Ele mora aqui no topo, e não
+    // nos títulos das colunas, porque a linha de títulos some no celular. Para que lado ele
+    // abre, ver o script logo depois do formulário.
+    $rotulo_dia = $um_so ? "Saldo do dia" : "Saldos do dia";
+    $ajuda_dia  = "A lista mostra quanto cada pessoa devia ao fim deste dia, com as entregas e os pagamentos até ali. "
+                . "\"Pagou\" já vem com o que a pessoa devia, e \"Quando\" já vem com este dia. "
+                . "Mude na linha se ela pagou outro valor ou em outro dia.\n\n"
+                . "Para os pagamentos de hoje, não precisa mudar nada. Para os de outro dia (por exemplo, os de setembro), "
+                . "escolha o dia e clique em \"atualizar lista\". Vale de " . $corte_br . " até hoje.\n\n"
+                . "Trocar o dia recarrega a lista. O que foi digitado e não registrado se perde, e o botão Desfazer some. "
+                . "Os pagamentos já registrados aparecem no extrato de cada pessoa (clique no nome).";
   ?>
   <form class="form-inline hidden-print pg-topo" method="get" action="conta_pagamentos.php" name="frm_nucleo">
     <?php if ($escolhe_nucleo && !$um_so) { ?>
@@ -439,11 +456,25 @@
     <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
     <?php } ?>
     <div class="form-group">
-      <label for="dt">Data dos pagamentos</label>&nbsp;
+      <label for="dt"><?php echo(h($rotulo_dia)); ?></label><?php adiciona_popover_descricao($rotulo_dia, $ajuda_dia, 'bottom'); ?>&nbsp;
       <input type="text" name="dt" id="dt" class="form-control input-sm data" size="10" value="<?php echo(h($dt_ref_br)); ?>" />
     </div>
-    <button type="submit" class="btn btn-default btn-sm">mostrar</button>
+    <button type="submit" class="btn btn-default btn-sm">atualizar lista</button>
   </form>
+  <script>
+    // O BALÃO DO TOPO abre à direita no computador, onde o Bootstrap o mantém inteiro na altura
+    // da janela: para baixo, num notebook, o último parágrafo ficava fora da tela, e balão de
+    // passar o mouse não deixa rolar até ele. No celular abre para baixo, como diz o HTML: à
+    // direita sairia da tela, e ali o balão aberto com um toque fica aberto enquanto se rola.
+    // O pedido.js liga todos os balões ao carregar, antes deste trecho; por isso este é desligado
+    // e ligado de novo. Sem este script, vale o "para baixo" do HTML.
+    $(function () {
+      $(".pg-topo .btn-popover").popover("destroy").popover({
+        placement: function () { return window.innerWidth >= 768 ? "right" : "bottom"; },
+        viewport: { selector: "body", padding: 8 }   // uma folga das bordas da janela
+      });
+    });
+  </script>
 
   <?php if ($aviso_data !== "") { ?>
   <br>
@@ -634,9 +665,11 @@
     </div></div>
   </div>
 
+  <?php
+    // O que é o saldo e de onde vem o valor de "Pagou" foi para o balão do topo, onde se lê
+    // antes de começar; aqui, depois da lista inteira, ninguém via.
+  ?>
   <p class="small text-muted">
-    O saldo é o de <?php echo(h($dt_ref_br)); ?>, ao fim do dia: entregas e pagamentos até ali.
-    "Pagou" já vem com o que a pessoa devia nesse dia; mude se ela pagou outro valor.
     Enter registra a linha e passa para a próxima.
     Quem registrou pode desfazer nos primeiros <?php echo(h(MINUTOS_PARA_DESFAZER)); ?> minutos;
     depois disso, corrige-se com um ajuste.
@@ -831,8 +864,8 @@
       // A lista é de um dia. Se a data do topo mudou e a lista não foi remontada, a linha
       // gravaria com a data velha e o valor sugerido de outro dia.
       if ($.trim($("#dt").val()) !== DATA_LISTA) {
-        retorno(f, "A data do topo mudou, mas a lista ainda é de " + DATA_LISTA
-          + ". Clique em \"mostrar\" para atualizar antes de registrar.", "text-danger");
+        retorno(f, "O dia do topo mudou, mas a lista ainda é de " + DATA_LISTA
+          + ". Clique em \"atualizar lista\" antes de registrar.", "text-danger");
         return;
       }
 

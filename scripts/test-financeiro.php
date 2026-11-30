@@ -5828,6 +5828,24 @@ verifica("o mes por extenso, e vazio quando nao e mes",
     rotulo_do_mes('2026-09') === 'setembro de 2026' && rotulo_do_mes('2026-03') === 'março de 2026' && rotulo_do_mes('x') === '');
 
 
+// ---------------------------------------------------------------------------
+echo "\nbalao de explicacao (i): para que lado abre\n";
+// ---------------------------------------------------------------------------
+// O balão abre para a direita por padrão. Num rótulo encostado na margem esquerda, no celular,
+// ele sairia da tela; para baixo, o Bootstrap o mantém dentro da largura.
+$balao = function () { ob_start(); call_user_func_array('adiciona_popover_descricao', func_get_args()); return ob_get_clean(); };
+$bal_baixo   = $balao("Saldos do dia", "texto", "bottom");
+$bal_padrao  = $balao("Fundo de reserva", "texto");
+$bal_estrano = $balao("x", "texto", "bottom' onmouseover='alert(1)");
+verifica("o balao pode abrir para baixo",
+    strpos($bal_baixo, "data-placement='bottom'") !== false && strpos($bal_baixo, "class='btn-popover'") !== false, $bal_baixo);
+verifica("sem o lado, o balao sai como sempre saiu (sem data-placement)",
+    strpos($bal_padrao, "data-placement") === false && strpos($bal_padrao, "data-title='Fundo de reserva'") !== false, $bal_padrao);
+verifica("lado fora da lista e ignorado, e nada dele chega ao HTML",
+    strpos($bal_estrano, "data-placement") === false && strpos($bal_estrano, "onmouseover") === false, $bal_estrano);
+verifica("texto vazio continua sem balao", $balao("x", "", "bottom") === "");
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
