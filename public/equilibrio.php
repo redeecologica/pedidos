@@ -173,6 +173,7 @@
   </div>
 
   <div class="col-sm-6">
+    <?php $leg_prov = marca_provisoria()['legenda']; $tem_prov = false;   // correção na avaliação ?>
     <table class="table table-bordered table-condensed">
       <thead><tr><th colspan="2">Custos do núcleo e gerais da Rede</th></tr></thead>
       <tbody>
@@ -181,10 +182,10 @@
           // gastou faria a tabela mudar de forma de um mês para outro.
           foreach ($categorias as $ck => $cr) {
               $v = isset($r['custo']['proprias'][$ck]) ? $r['custo']['proprias'][$ck] : 0.0; ?>
-        <tr><td><?php echo(h($cr)); ?></td><td class="text-right"><?php echo(h(formata_moeda($v))); ?></td></tr>
+        <tr><td><?php echo(h($cr)); ?><?php if (!empty($r['custo']['provisorias'][$ck])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td><td class="text-right"><?php echo(h(formata_moeda($v))); ?></td></tr>
         <?php } ?>
         <?php foreach ($r['custo']['proprias'] as $ck => $v) { if (isset($categorias[$ck])) continue; ?>
-        <tr><td><?php echo(h($ck !== '' ? $ck : 'sem categoria')); ?></td><td class="text-right"><?php echo(h(formata_moeda($v))); ?></td></tr>
+        <tr><td><?php echo(h($ck !== '' ? $ck : 'sem categoria')); ?><?php if (!empty($r['custo']['provisorias'][$ck])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td><td class="text-right"><?php echo(h(formata_moeda($v))); ?></td></tr>
         <?php } ?>
         <tr><td><strong>rateio dos custos da Rede</strong></td><td class="text-right"><strong><?php echo(h(formata_moeda($r['custo']['total_rateio']))); ?></strong></td></tr>
         <tr class="active"><th>total</th><th class="text-right"><?php echo(h(formata_moeda($r['custo']['total']))); ?></th></tr>
@@ -265,7 +266,7 @@
     <tr>
       <td><?php echo(h(date('d/m/Y', strtotime($l['dt'])))); ?></td>
       <td><?php echo(h($l['categoria_rotulo'])); ?></td>
-      <td><?php echo(h($l['historico'])); ?></td>
+      <td><?php echo(h($l['historico'])); ?><?php if (!empty($l['provisorio'])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td>
       <td class="text-right">
         <?php echo($l['total'] === null
                    ? '<span class="text-muted">&mdash;</span>'
@@ -295,6 +296,9 @@
     </tr>
   </tbody>
 </table>
+<?php } ?>
+<?php if (!empty($tem_prov)) { ?>
+<p class="small text-muted">* <?php echo(h($leg_prov)); ?></p>
 <?php } ?>
 
 <p class="small text-muted">

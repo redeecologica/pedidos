@@ -115,6 +115,7 @@
 </p>
 
 <div class="tabela-rolante">
+<?php $leg_prov = marca_provisoria()['legenda']; $tem_prov = false;   // correção na avaliação ?>
 <table class="table table-bordered table-condensed fluxo-caixa">
   <thead>
     <tr>
@@ -150,7 +151,9 @@
     <tr>
       <td class="coluna-rotulo">&nbsp;&nbsp;<?php echo(h($l['rotulo'])); ?></td>
       <?php foreach ($fluxo['meses'] as $m) { ?>
-      <td class="text-right"><?php celula($l['meses'][$m]); ?></td>
+      <td class="text-right"><?php celula($l['meses'][$m]); ?><?php
+        // a marca de valor que ainda poderá ser alterado (correção na avaliação)
+        if (!empty($l['provisorio'][$m])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td>
       <?php } ?>
       <td class="text-right"><strong><?php celula($l['total']); ?></strong></td>
     </tr>
@@ -185,6 +188,9 @@
   </tbody>
 </table>
 </div>
+<?php if (!empty($tem_prov)) { ?>
+<p class="small text-muted">* <?php echo(h($leg_prov)); ?></p>
+<?php } ?>
 
 <p class="small text-muted">
   <strong>Em caixa</strong> é quanto dinheiro estava com o núcleo ao fim daquele mês — a
