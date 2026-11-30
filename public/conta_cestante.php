@@ -237,14 +237,20 @@
 
 	<div class="row">
 	  <div class="col-md-6">
-		<strong>Situação:</strong>
+		<?php
+		  // A SITUAÇÃO EM TEXTO, como no caixa do núcleo, e não em selo colorido: ficar em aberto
+		  // depois de uma entrega é o normal de quem paga depois, e o selo vermelho fazia parecer
+		  // erro. O valor vai em negrito; o verde fica para o "em dia".
+		?>
+		<p id="situacao-conta" style="font-size:larger;">
 		<?php if ($resumo['estado'] === 'devedor') { ?>
-		  <span class="label label-danger" style="font-size:larger;">em aberto: R$ <?php echo(formata_moeda(-$resumo['saldo'])); ?></span>
+		  Em aberto: <strong>R$ <?php echo(formata_moeda(-$resumo['saldo'])); ?></strong>
 		<?php } else if ($resumo['estado'] === 'credor') { ?>
-		  <span class="label label-info" style="font-size:larger;">crédito: R$ <?php echo(formata_moeda($resumo['saldo'])); ?></span>
+		  Crédito: <strong>R$ <?php echo(formata_moeda($resumo['saldo'])); ?></strong>
 		<?php } else { ?>
-		  <span class="label label-success" style="font-size:larger;">em dia</span>
+		  <strong class="text-success">Em dia</strong>
 		<?php } ?>
+		</p>
 	  </div>
 	</div>
 
