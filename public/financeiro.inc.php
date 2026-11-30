@@ -2329,6 +2329,29 @@ function sinal_de_exibicao($con_tipo)
 }
 
 
+// A conta de uma abertura: a perna que não é a contrapartida. É dela que o endpoint de correção
+// tira o tipo de conta, e do tipo o sinal com que a tela mostrou o valor (sinal_de_exibicao).
+//
+// CONTRATO: con_id, ou null quando não é abertura, não existe, ou a consulta não roda.
+function conta_da_abertura($tra_id)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return null;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return null;
+
+	$contra = conta_de_contrapartida();
+	if (!$contra) return null;
+
+	$sql = "SELECT l.lan_con FROM lancamentos l JOIN transacoes t ON t.tra_id = l.lan_tra ";
+	$sql.= "WHERE t.tra_id = " . prep_para_bd((int)$tra_id) . " AND t.tra_tipo = 'abertura' ";
+	$sql.= "AND l.lan_con <> " . prep_para_bd((int)$contra);
+	$res = executa_sql($sql);
+	if (!$res) return null;
+	$row = mysqli_fetch_array($res, MYSQLI_NUM);
+
+	return $row ? (int)$row[0] : null;
+}
+
+
 // CORRIGE O VALOR DE UMA ABERTURA, só pela Rede e até o fim do prazo. Nenhuma tela lança abertura
 // (ela entra pelo scripts/carga-abertura.php), então apagar e lançar de novo não serve: a correção
 // é no lugar.

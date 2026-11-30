@@ -6011,6 +6011,9 @@ sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
 verifica("o nucleo nao corrige abertura", $tem_ea && edita_abertura($t_ab, -1, '2026-12-01') === false);
 verifica("e nada mudou nas recusas", pernas_de($t_ab) == array($con_a1 => 25.50, conta_de_contrapartida() => -25.50),
     var_export(pernas_de($t_ab), true));
+verifica("conta_da_abertura acha a conta do outro lado da contrapartida",
+    function_exists('conta_da_abertura') && conta_da_abertura($t_ab) === (int)$con_a1
+    && conta_da_abertura($t_desp) === null && conta_da_abertura('1 abc') === null);
 
 echo "\ncorrecao na avaliacao: o que as marcas precisam saber\n";
 $tem_mk = function_exists('ids_corrigidos') && function_exists('marca_provisoria');
