@@ -45,7 +45,12 @@
 
   $volta = "despesas_rede.php?ano=" . urlencode($ano) . "&mes=" . urlencode($mes);
 
-  if (request_get("action", "") == ACAO_SALVAR)
+  // SÓ POR POST. request_get() lê também a URL, e o cookie de sessão (SameSite=Lax) vai junto num
+  // link aberto de outro site: sem esta trava, um link forjado corrigiria qualquer despesa desde
+  // setembro, que é a janela da correção na avaliação. Os formulários desta tela são todos POST; o
+  // único GET é o seletor de mês, que não grava nada.
+  if (request_get("action", "") == ACAO_SALVAR
+      && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
   {
       $o_que = campo("o_que");
 
@@ -107,15 +112,32 @@
           $ok = ($sugerido === null) ? false
               : edita_despesa_da_rede(campo("tra_id"), $data,
                     campo("categoria"), $valor, campo("origem"), campo("historico"), $sugerido,
-                    campo("comprovante"), campo("provisorio") === "1");
+                    campo("comprovante"),
+                    // depois do prazo a caixa não aparece: null deixa a marca como está
+                    correcao_livre() ? (campo("provisorio") === "1") : null);
+
+          // A RECUSA DIZ A CAUSA CERTA. "Mais de um mês atrás, lance um ajuste" só vale para a
+          // despesa que está mesmo fora da janela (conferida pela data GRAVADA); dentro dela, inclusive
+          // na correção na avaliação, o problema é o que foi digitado, e mandar lançar ajuste seria
+          // indicar justamente o remédio que não conserta despesa.
+          $fora_da_janela = false;
+          if (!$ok && $data)
+          {
+              $r_dt = executa_sql("SELECT tra_dt FROM transacoes WHERE tra_id = " . prep_para_bd((int)campo("tra_id")));
+              $l_dt = $r_dt ? mysqli_fetch_array($r_dt, MYSQLI_NUM) : null;
+              $fora_da_janela = $l_dt && !despesa_da_rede_editavel($l_dt[0]);
+          }
 
           // Data que não se lê tem recusa própria: a de baixo manda lançar ajuste, e quem
           // só digitou 31/02 ou o ano com dois dígitos faria um ajuste à toa.
           adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
               $ok ? ($manter ? "Despesa corrigida." : "Despesa corrigida, e o rateio refeito com o valor novo.")
                   : (!$data ? "Não foi possível corrigir. Confira a data (dd/mm/aaaa)."
-                            : "Não foi possível corrigir. Despesa de mais de um mês atrás não muda"
-                            . " mais — para corrigi-la, lance um ajuste."));
+                            : ($fora_da_janela
+                                ? "Não foi possível corrigir. Despesa de mais de um mês atrás não muda"
+                                  . " mais — para corrigi-la, lance um ajuste."
+                                : "Não foi possível corrigir. Confira o valor, a área, a conta de origem"
+                                  . " e a regra de rateio.")));
       }
       else if ($o_que === "repetir")
       {

@@ -21,7 +21,8 @@
   if ($valor !== null)
   {
       $conta = conta_da_abertura($tra_id);
-      if ($conta) $ok = edita_abertura($tra_id, sinal_de_exibicao(tipo_de_conta($conta)) * $valor);
+      $sinal = $conta ? sinal_de_exibicao(tipo_de_conta($conta)) : null;   // null: tipo que não se sabe, recusa
+      if ($sinal !== null) $ok = edita_abertura($tra_id, $sinal * $valor);
   }
 
   adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,

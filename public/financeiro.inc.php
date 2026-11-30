@@ -2328,9 +2328,14 @@ function marca_provisoria($hoje = null)
 // extrato de banco — conta_nucleo.php faz $valor_visto = -$linha['valor'], e
 // extrato_da_conta_da_rede() já devolve invertido. Cestante e produtor aparecem como estão.
 // É o que converte "o valor como a tela mostra" no delta do razão, na correção da abertura.
+//
+// Tipo desconhecido — ou null, quando a consulta do tipo não rodou — devolve null, e quem chama
+// recusa: na dúvida, um sinal chutado gravaria a abertura invertida e diria "corrigida".
 function sinal_de_exibicao($con_tipo)
 {
-	return ($con_tipo === 'nucleo' || $con_tipo === 'rede') ? -1 : 1;
+	if ($con_tipo === 'nucleo' || $con_tipo === 'rede')       return -1;
+	if ($con_tipo === 'cestante' || $con_tipo === 'produtor') return 1;
+	return null;
 }
 
 
@@ -4156,7 +4161,9 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	$sql.= "tra_historico = " . prep_para_bd(trim((string)$historico)) . ", ";
 	$sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
 	$sql.= "tra_categoria = " . prep_para_bd($categoria) . ", ";
-	$sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";
+	// null = "deixe a marca como está": depois do prazo a caixa some do formulário, e uma correção
+	// que não a mostrou não pode apagar o "não confirmado" que ficou.
+	if ($provisorio !== null) $sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";
 	$sql.= "tra_usr_alteracao = " . $usr . ", tra_dt_alteracao = NOW() ";
 	$sql.= "WHERE tra_id = " . prep_para_bd($tra_id);
 	if (!$falhou && executa_sql($sql) !== true) $falhou = true;

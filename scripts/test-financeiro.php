@@ -5871,6 +5871,22 @@ verifica("pode_apagar_lancamento concorda com apagaveis",
 verifica("ids malformados sao ignorados",
     $tem_ap && apagaveis(array('1 abc', array(9), -3, 0), '2026-12-01') === array() && apagaveis('nada', '2026-12-01') === array());
 
+// UMA PERNA EM CADA NÚCLEO: o pagamento do cestante de B entrou no caixa de A. Nenhum dos dois núcleos
+// alcança sozinho — só a Rede. E conta de cestante sem cadastro conta como de outro núcleo.
+$t_viz = registra_pagamento($usr_b1, '2026-10-18 09:00:00', 13.00, $cx_a, null, null);
+$con_fant = insere("INSERT INTO contas (con_tipo, con_usr) VALUES ('cestante', 999999990)");
+$t_fant = lanca_transacao('2026-10-18 10:00:00', 'pagamento', $cx_a, $con_fant, 3.00, 'pagamento de conta sem cadastro');
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
+$viz_a = $tem_ap && pode_apagar_lancamento($t_viz, '2026-12-01');
+$fant_a = $tem_ap && pode_apagar_lancamento($t_fant, '2026-12-01');
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_b);
+$viz_b = $tem_ap && pode_apagar_lancamento($t_viz, '2026-12-01');
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_a);
+$viz_r = $tem_ap && pode_apagar_lancamento($t_viz, '2026-12-01');
+verifica("lancamento com perna em dois nucleos: nenhum dos dois apaga, so a Rede",
+    $t_viz > 0 && !$viz_a && !$viz_b && $viz_r, var_export(array($t_viz, $viz_a, $viz_b, $viz_r), true));
+verifica("conta de cestante sem cadastro conta como de outro nucleo", $t_fant > 0 && !$fant_a);
+
 $con_pas_ap = conta_de_passagem();
 $t_pas4 = $con_pas_ap ? lanca_movimento_nucleo($nuc_a, 'repasse', '2026-10-15 12:00:00', 10.00, $con_pas_ap) : null;
 if ($t_pas4)   // o mesmo repasse para a conta de passagem que a suíte faz na linha ~2256
@@ -5990,11 +6006,22 @@ verifica("depois do prazo, setembro nao se corrige",
     $tem_re && edita_despesa_da_rede($t_r6, '2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'x', rateio_escalado($t_r6, 100.00),
                                      null, false, '2027-01-01') === false);
 
+// DEPOIS DO PRAZO a caixa some do formulário, e a correção chega sem ela: null quer dizer "deixe como
+// está". Sem isso, pôr em janeiro o comprovante de uma despesa provisória de dezembro apagaria a marca
+// "não confirmado" sem ninguém ter confirmado o valor.
+$t_dez = lanca_despesa_da_rede('2026-12-10', 'sistemas', 40.00, $con_ori_cna, 'dezembro provisoria', array($q_cna[0] => 40.00), null, true);
+verifica("depois do prazo, corrigir sem a caixa (null) mantem a marca",
+    $t_dez > 0 && edita_despesa_da_rede($t_dez, '2026-12-10', 'sistemas', 40.00, $con_ori_cna, 'dezembro provisoria',
+                                        rateio_escalado($t_dez, 40.00), 'https://ex.org/janeiro', null, '2027-01-15') === true
+    && valor_escalar("SELECT CONCAT(tra_provisorio, '|', tra_comprovante) FROM transacoes WHERE tra_id = " . (int)$t_dez) === '1|https://ex.org/janeiro');
+
 echo "\ncorrecao na avaliacao: corrigir abertura\n";
 $tem_ea = function_exists('edita_abertura') && function_exists('sinal_de_exibicao');
 // $t_ab: a abertura de a1 (-10,00), da seção "apagar" — e a única que a conta pode ter.
 verifica("sinal de exibicao", $tem_ea && sinal_de_exibicao('nucleo') === -1 && sinal_de_exibicao('rede') === -1
     && sinal_de_exibicao('cestante') === 1 && sinal_de_exibicao('produtor') === 1);
+verifica("sinal de exibicao desconhecido e null, e o endpoint recusa",
+    $tem_ea && sinal_de_exibicao(null) === null && sinal_de_exibicao('sistema') === null && sinal_de_exibicao('') === null);
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_a);
 verifica("Rede corrige a abertura e as duas pernas mudam",
     $tem_ea && edita_abertura($t_ab, -300.00, '2026-12-01') === true
