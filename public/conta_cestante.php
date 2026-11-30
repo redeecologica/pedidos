@@ -240,13 +240,13 @@
 		<?php
 		  // A SITUAÇÃO EM TEXTO, como no caixa do núcleo, e não em selo colorido: ficar em aberto
 		  // depois de uma entrega é o normal de quem paga depois, e o selo vermelho fazia parecer
-		  // erro. O valor vai em negrito; o verde fica para o "em dia".
+		  // erro. O valor vai em negrito; o verde fica para o crédito e o "em dia".
 		?>
 		<p id="situacao-conta" style="font-size:larger;">
 		<?php if ($resumo['estado'] === 'devedor') { ?>
-		  Em aberto: <strong>R$ <?php echo(formata_moeda(-$resumo['saldo'])); ?></strong>
+		  Débito em aberto: <strong>R$ <?php echo(formata_moeda(-$resumo['saldo'])); ?></strong>
 		<?php } else if ($resumo['estado'] === 'credor') { ?>
-		  Crédito: <strong>R$ <?php echo(formata_moeda($resumo['saldo'])); ?></strong>
+		  <span class="text-success">Crédito: <strong>R$ <?php echo(formata_moeda($resumo['saldo'])); ?></strong></span>
 		<?php } else { ?>
 		  <strong class="text-success">Em dia</strong>
 		<?php } ?>
