@@ -4986,7 +4986,8 @@ verifica("o que nao e data inteira nao vira data",
 // pagamentos do dia) e aceita data impossível: 31/02/2026 virava 03/03/2026 sem aviso.
 // A guarda é no texto das telas porque a leitura mora nelas; a regra de data_digitada()
 // está nos testes logo acima. O número de chamadas conta os campos de cada tela.
-$telas_data = array('conta_cestante.php' => 1, 'caixa_rede.php' => 1, 'conta_nucleo.php' => 2,
+// conta_nucleo.php tem 3: lançar, ajuste e a correção da despesa (correção na avaliação, até 31/12/2026)
+$telas_data = array('conta_cestante.php' => 1, 'caixa_rede.php' => 1, 'conta_nucleo.php' => 3,
                     'despesas_rede.php' => 2, 'contas_produtores.php' => 1, 'fechamento_chamada.php' => 1);
 $telas_fora = array();
 foreach ($telas_data as $tela => $n)
