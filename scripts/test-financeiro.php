@@ -3809,12 +3809,16 @@ verifica("despesa deste mes e do mes passado sao editaveis",
 // O ULTIMO DIA FORA DA JANELA, calculado em duas etapas de proposito: PHP le
 // 'first day of last month -1 day' como 'first day of last month' e ignora o resto —
 // devolve o dia 1o, nao o dia anterior a ele. A primeira versao deste teste caiu nisso.
-$primeiro_editavel = strtotime('first day of last month');
+//
+// Medido num dia DEPOIS da correção na avaliação (que abre tudo até 31/12/2026): é a janela de
+// sempre que este teste confere, e ela conta a partir do dia passado em $hoje_pos.
+$hoje_pos          = '2027-03-15';
+$primeiro_editavel = strtotime('first day of last month', strtotime($hoje_pos));
 $ultimo_congelado  = date('Y-m-d', strtotime('-1 day', $primeiro_editavel));
 
 verifica("despesa de dois meses atras ja esta congelada",
-    despesa_da_rede_editavel($ultimo_congelado) === false
- && despesa_da_rede_editavel('2019-06-01') === false,
+    despesa_da_rede_editavel($ultimo_congelado, $hoje_pos) === false
+ && despesa_da_rede_editavel('2019-06-01', $hoje_pos) === false,
     "primeiro editavel = " . date('Y-m-d', $primeiro_editavel)
     . " · ultimo congelado = " . $ultimo_congelado);
 
@@ -3867,7 +3871,7 @@ verifica("a edicao carimba quando foi alterada",
 $tra_velha = lanca_despesa_da_rede('2019-06-05', 'admin', 100.00, $con_origem, 'velha', array());
 executa_sql("UPDATE transacoes SET tra_dt = '2019-06-05 00:00:00' WHERE tra_id = " . (int)$tra_velha);
 verifica("despesa velha NAO se edita, mesmo com o POST chegando",
-    edita_despesa_da_rede($tra_velha, '2019-06-05', 'admin', 999.00, $con_origem, 'x', array()) === false
+    edita_despesa_da_rede($tra_velha, '2019-06-05', 'admin', 999.00, $con_origem, 'x', array(), null, false, $hoje_pos) === false
  && round((float)valor_escalar("SELECT -lan_valor FROM lancamentos WHERE lan_tra = " . (int)$tra_velha
         . " AND lan_con = " . (int)conta_da_rede()), 2) == 100.00);
 
@@ -5938,8 +5942,52 @@ verifica("a Rede corrige despesa de qualquer nucleo",
     && pernas_de($t_d5) == array($cx_a => 50.00, conta_de_contrapartida() => -50.00));
 verifica("comprovante vazio grava NULL (antes havia um)", $comp_antes_rede === 'https://ex.org/r'
     && valor_escalar("SELECT tra_comprovante IS NULL FROM transacoes WHERE tra_id = " . (int)$t_d5) === '1');
-verifica("descricao vazia volta ao rotulo da categoria", $hist_antes_rede === 'valor real'
+verifica("descricao vazia volta ao rotulo da categoria (correcao do nucleo)", $hist_antes_rede === 'valor real'
     && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$t_d5) === categorias_de_despesa()['passagens']);
+
+echo "\ncorrecao na avaliacao: despesa da Rede na janela\n";
+$tem_re = function_exists('rateio_escalado');
+verifica("setembro corrige dentro do prazo", despesa_da_rede_editavel('2026-09-15 10:00:00', '2026-11-30') === true);
+verifica("setembro nao corrige depois do prazo", despesa_da_rede_editavel('2026-09-15 10:00:00', '2027-01-01') === false);
+verifica("a regra de dois meses continua depois do prazo", despesa_da_rede_editavel('2026-12-10 10:00:00', '2027-01-05') === true);
+verifica("antes do corte nao corrige nem dentro do prazo", despesa_da_rede_editavel('2013-12-31 10:00:00', '2026-11-30') === false);
+
+$t_r6 = (count($q_cna) >= 3) ? lanca_despesa_da_rede('2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'rateio 60/40',
+            array($q_cna[0] => 60.00, $q_cna[1] => 40.00)) : null;
+$t_r3 = (count($q_cna) >= 3) ? lanca_despesa_da_rede('2026-09-16', 'sistemas', 100.00, $con_ori_cna, 'rateio em tres',
+            array($q_cna[0] => 33.33, $q_cna[1] => 33.33, $q_cna[2] => 33.34)) : null;
+verifica("fixture: as duas despesas da Rede", $t_r6 > 0 && $t_r3 > 0, var_export(array($t_r6, $t_r3), true));
+verifica("mesmo valor: rateio gravado intacto",
+    $tem_re && rateio_escalado($t_r6, 100.00) == array($q_cna[0] => 60.00, $q_cna[1] => 40.00));
+verifica("valor novo: as parcelas escalam",
+    $tem_re && rateio_escalado($t_r6, 150.00) == array($q_cna[0] => 90.00, $q_cna[1] => 60.00));
+verifica("tres parcelas fecham no centavo",
+    $tem_re && abs(array_sum(rateio_escalado($t_r3, 50.00)) - 50.00) < 0.005, $tem_re ? json_encode(rateio_escalado($t_r3, 50.00)) : '');
+verifica("rateio de despesa inexistente e null", $tem_re && rateio_escalado(999999999, 10) === null);
+
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_a);
+$arq_ok = executa_sql("UPDATE nucleos SET nuc_archive = 1 WHERE nuc_id = " . (int)$q_cna[1]) === true;
+verifica("nucleo que saiu das quotas nao impede manter a divisao",
+    $tem_re && $arq_ok && !isset(((array)quotas_de_rateio())[$q_cna[1]])
+    && edita_despesa_da_rede($t_r6, '2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'x', rateio_escalado($t_r6, 100.00),
+                             'https://ex.org/c', false, '2026-11-30') === true);
+executa_sql("UPDATE nucleos SET nuc_archive = 0 WHERE nuc_id = " . (int)$q_cna[1]);
+verifica("o rateio gravado ficou como estava",
+    rateio_da_despesa($t_r6) == array($q_cna[0] => 60.00, $q_cna[1] => 40.00), json_encode(rateio_da_despesa($t_r6)));
+verifica("o comprovante passado continua gravado",
+    valor_escalar("SELECT tra_comprovante FROM transacoes WHERE tra_id = " . (int)$t_r6) === 'https://ex.org/c');
+verifica("corrigir a despesa da Rede grava historico",
+    valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = " . (int)$t_r6 . " AND trh_acao = 'corrigido'") === '1');
+verifica("a marca entra e sai na despesa da Rede",
+    $tem_re && edita_despesa_da_rede($t_r6, '2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'x', rateio_escalado($t_r6, 100.00),
+                                     'https://ex.org/c', true, '2026-11-30') === true
+    && valor_escalar("SELECT tra_provisorio FROM transacoes WHERE tra_id = " . (int)$t_r6) === '1'
+    && edita_despesa_da_rede($t_r6, '2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'x', rateio_escalado($t_r6, 100.00),
+                             'https://ex.org/c', false, '2026-11-30') === true
+    && valor_escalar("SELECT tra_provisorio FROM transacoes WHERE tra_id = " . (int)$t_r6) === '0');
+verifica("depois do prazo, setembro nao se corrige",
+    $tem_re && edita_despesa_da_rede($t_r6, '2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'x', rateio_escalado($t_r6, 100.00),
+                                     null, false, '2027-01-01') === false);
 
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação

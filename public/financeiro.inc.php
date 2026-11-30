@@ -3773,6 +3773,58 @@ function rateio_da_despesa($tra_id)
 }
 
 
+// O RATEIO GRAVADO, LEVADO AO VALOR NOVO — o padrão da correção de despesa da Rede ("manter a
+// divisão gravada"). Refazer pelas quotas de hoje mudaria o Equilíbrio daquele mês de todos os
+// núcleos por causa de uma correção de valor, ou até de um comprovante; escalar preserva a decisão
+// tomada naquele mês, inclusive a divisão feita à mão.
+//
+//   mesmo valor   o rateio gravado, intacto
+//   valor novo    cada parcela × novo/antigo, em 2 casas; o centavo que sobrar do arredondamento
+//                 vai para a maior parcela, para a soma escalada fechar exata
+//
+// O valor antigo é o da perna do custo (a conta principal da Rede), de onde despesas_da_rede() lê.
+//
+// CONTRATO: array nuc_id => valor (vazio quando a despesa não foi rateada), ou null quando a
+// despesa não existe, o valor novo não é positivo, ou uma consulta não roda.
+function rateio_escalado($tra_id, $valor_novo)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return null;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return null;
+	$valor_novo = round((float)$valor_novo, 2);
+	if ($valor_novo <= 0) return null;
+
+	$con_rede = conta_da_rede();
+	if (!$con_rede) return null;
+
+	$res = executa_sql("SELECT ABS(lan_valor) FROM lancamentos WHERE lan_tra = " . prep_para_bd((int)$tra_id)
+	                   . " AND lan_con = " . prep_para_bd($con_rede));
+	if (!$res) return null;
+	$row = mysqli_fetch_array($res, MYSQLI_NUM);
+	if (!$row) return null;
+	$antigo = round((float)$row[0], 2);
+	if ($antigo <= 0) return null;
+
+	$gravado = rateio_da_despesa((int)$tra_id);
+	if ($gravado === null) return null;
+	if (!$gravado || abs($antigo - $valor_novo) < 0.005) return $gravado;
+
+	$fator = $valor_novo / $antigo;
+	$novo  = array();
+	foreach ($gravado as $nuc => $v) $novo[$nuc] = round($v * $fator, 2);
+
+	$alvo = round(array_sum($gravado) * $fator, 2);
+	$dif  = round($alvo - array_sum($novo), 2);
+	if (abs($dif) >= 0.005)
+	{
+		arsort($gravado);
+		$maior = key($gravado);
+		$novo[$maior] = round($novo[$maior] + $dif, 2);
+	}
+
+	return $novo;
+}
+
+
 // Qual regra de rateio produziu esta atribuição.
 //
 // A REGRA NÃO FICA GRAVADA — só o resultado dela. Guardá-la exigiria uma coluna nova, e
@@ -3822,12 +3874,23 @@ function regra_do_rateio($valor, $rateio)
 // Dois meses, e não trinta dias: quem fecha o mês trabalha nos primeiros dias do
 // seguinte, e uma janela de trinta dias fecharia a porta no dia 1º, justamente quando a
 // pessoa senta para conferir o mês que acabou.
-function despesa_da_rede_editavel($tra_dt)
+//
+// CORREÇÃO NA AVALIAÇÃO: até o fim do prazo (correcao_livre), qualquer despesa desde o corte se
+// corrige — a avaliação reconstrói setembro a novembro, e uma despesa de setembro lançada hoje
+// nasceria fora da janela de dois meses. Depois do prazo, volta a janela de sempre.
+//
+// $hoje é injetável para os testes; a janela de dois meses conta a partir dele.
+function despesa_da_rede_editavel($tra_dt, $hoje = null)
 {
 	$t = strtotime((string)$tra_dt);
 	if ($t === false) return false;
 
-	return date('Y-m', $t) >= date('Y-m', strtotime('first day of last month'));
+	$base = ($hoje === null) ? time() : strtotime((string)$hoje);
+	if ($base === false) return false;
+
+	if (date('Y-m', $t) >= date('Y-m', strtotime('first day of last month', $base))) return true;
+
+	return correcao_livre($hoje) && date('Y-m-d H:i:s', $t) >= DATA_CORTE_FINANCEIRO;
 }
 
 
@@ -3851,7 +3914,7 @@ function despesa_da_rede_editavel($tra_dt)
 // CONTRATO: true, ou false quando não pôde — fora da janela, transação que não é despesa
 // da Rede, valor não positivo, conta de origem inválida, rateio maior que o valor.
 function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $historico, $rateio,
-                              $comprovante = null)
+                              $comprovante = null, $provisorio = false, $hoje = null)
 {
 	if (!is_numeric($tra_id) || (int)$tra_id <= 0) return false;
 	$tra_id = (int)$tra_id;
@@ -3882,7 +3945,7 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	$row = mysqli_fetch_array($res, MYSQLI_ASSOC);
 	if (!$row) return false;
 	if ((string)$row['tra_tipo'] !== 'despesa_rede') return false;
-	if (!despesa_da_rede_editavel($row['tra_dt']))   return false;
+	if (!despesa_da_rede_editavel($row['tra_dt'], $hoje)) return false;
 
 	// EXATAMENTE DUAS PERNAS. O invariante do módulo é esse, e reescrever pelo valor uma
 	// transação com três deixaria as outras intactas e a soma fora de zero.
@@ -3895,10 +3958,16 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	$quotas = quotas_de_rateio();
 	if ($quotas === null) return false;
 
+	// O NÚCLEO QUE JÁ ESTAVA NO RATEIO GRAVADO continua aceito, mesmo fora das quotas de hoje
+	// (arquivado, ou com a quota zerada depois): manter a divisão daquele mês é o padrão da
+	// correção, e recusá-la por uma mudança posterior travaria justamente a despesa antiga.
+	$gravado = rateio_da_despesa($tra_id);
+	if ($gravado === null) return false;
+
 	$soma = 0.0; $limpo = array();
 	foreach ($rateio as $nuc => $v)
 	{
-		if (!isset($quotas[(int)$nuc])) return false;
+		if (!isset($quotas[(int)$nuc]) && !isset($gravado[(int)$nuc])) return false;
 		$v = round((float)$v, 2);
 		if ($v < 0) return false;
 		if ($v == 0) continue;
@@ -3907,13 +3976,17 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	}
 	if ($soma > $valor + 0.0001) return false;
 
+	// o antes, para o histórico (correção na avaliação)
+	$retrato = retrato_da_transacao($tra_id);
+	if ($retrato === null) return false;
+
 	global $conn_link, $financeiro_em_transacao;
 	$nossa = empty($financeiro_em_transacao);
 	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
 
 	$usr = isset($_SESSION['usr.id']) ? prep_para_bd($_SESSION['usr.id']) : "0";
 
-	$falhou = false;
+	$falhou = !grava_historico($tra_id, 'corrigido', $retrato);
 
 	// O comprovante costuma chegar DEPOIS da despesa, e é por aqui que ele entra. Vazio
 	// grava NULL, e não string vazia: "ainda não veio" e "veio em branco" seriam a mesma
@@ -3924,9 +3997,10 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	$sql.= "tra_historico = " . prep_para_bd(trim((string)$historico)) . ", ";
 	$sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
 	$sql.= "tra_categoria = " . prep_para_bd($categoria) . ", ";
+	$sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";
 	$sql.= "tra_usr_alteracao = " . $usr . ", tra_dt_alteracao = NOW() ";
 	$sql.= "WHERE tra_id = " . prep_para_bd($tra_id);
-	if (executa_sql($sql) !== true) $falhou = true;
+	if (!$falhou && executa_sql($sql) !== true) $falhou = true;
 
 	// As duas pernas são reescritas por inteiro — conta e valor —, porque a conta de
 	// origem também pode ter mudado. A perna do custo é a da conta principal da Rede; a
