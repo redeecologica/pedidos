@@ -428,7 +428,7 @@
     // abre, ver o script logo depois do formulário.
     $rotulo_dia = $um_so ? "Saldo do dia" : "Saldos do dia";
     $ajuda_dia  = "A lista mostra quanto cada pessoa devia ao fim deste dia, com as entregas e os pagamentos até ali. "
-                . "\"Pagou\" já vem com o que a pessoa devia, e \"Quando\" já vem com este dia. "
+                . "O valor de cada linha já vem com o que a pessoa devia, e a data, com este dia. "
                 . "Mude na linha se ela pagou outro valor ou em outro dia.\n\n"
                 . "Para os pagamentos de hoje, não precisa mudar nada. Para os de outro dia (por exemplo, os de setembro), "
                 . "escolha o dia e clique em \"atualizar lista\". Vale de " . $corte_br . " até hoje.\n\n"
@@ -583,8 +583,14 @@
       <div class="row">
         <div class="col-sm-2 col-xs-7 pg-nome">
           <a href="conta_cestante.php?usr_id=<?php echo(h($u)); ?>"><?php echo(h($nome)); ?></a>
-          <?php if ($ult_pg !== null) { ?>
-          <br><small class="text-muted">pagou R$ <?php echo(h(formata_moeda($ult_pg['valor']))); ?> em <?php echo(h(date('d/m', strtotime($ult_pg['dt'])))); ?></small>
+          <?php
+            // "último pagamento", e não "pagou": a coluna do valor que se registra agora se chama
+            // "Pagou", e os dois se confundiam. É o último de todos, mesmo depois do dia da lista:
+            // é o aviso de que o dinheiro talvez já tenha sido lançado com outra data. O &nbsp;
+            // prende o "R$" ao valor e o "em" à data: a coluna é estreita, e a quebra deixava o
+            // "R$" sozinho no fim de uma linha e o número na outra.
+            if ($ult_pg !== null) { ?>
+          <br><small class="text-muted">último pagamento: R$&nbsp;<?php echo(h(formata_moeda($ult_pg['valor']))); ?> em&nbsp;<?php echo(h(date('d/m', strtotime($ult_pg['dt'])))); ?></small>
           <?php } ?>
         </div>
         <div class="col-sm-2 col-xs-5 text-right pg-saldo<?php echo($deve ? ' text-danger' : ''); ?>">
