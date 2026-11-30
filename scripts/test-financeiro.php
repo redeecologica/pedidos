@@ -5898,6 +5898,49 @@ sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
 verifica("o nucleo dono apaga o pagamento do proprio cestante", $tem_ap && apaga_lancamento($t_pg_cx, null, '2026-12-01') === true
     && valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = " . (int)$t_pg_cx) === '0');
 
+echo "\ncorrecao na avaliacao: corrigir despesa do nucleo\n";
+$tem_edn = function_exists('edita_despesa_do_nucleo');
+$t_d5 = $d_prov;   // despesa de A: 45,00, passagens, com a marca de provisória
+$edn  = function () use ($tem_edn) { return $tem_edn ? call_user_func_array('edita_despesa_do_nucleo', func_get_args()) : null; };
+
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
+verifica("corrige valor, dia e categoria, e as duas pernas mudam juntas",
+    $edn($t_d5, '2026-10-20', 52.30, 'expediente', 'motorista', 'valor real', '', false, '2026-12-01') === true
+    && pernas_de($t_d5) == array($cx_a => 52.30, conta_de_contrapartida() => -52.30),
+    var_export(pernas_de($t_d5), true));
+verifica("a marca sai, a categoria muda e os carimbos entram",
+    valor_escalar("SELECT CONCAT(tra_provisorio, '|', tra_categoria, '|', tra_favorecido, '|', LEFT(tra_dt, 10), '|',
+                   tra_usr_alteracao IS NOT NULL AND tra_dt_alteracao IS NOT NULL) FROM transacoes WHERE tra_id = " . (int)$t_d5)
+    === '0|expediente|motorista|2026-10-20|1');
+$antes5 = json_decode((string)valor_escalar("SELECT trh_antes FROM transacoes_historico WHERE trh_tra = " . (int)$t_d5
+                                            . " AND trh_acao = 'corrigido'"), true);
+verifica("o historico guarda o valor e a marca antigos",
+    is_array($antes5) && max(array_map(function ($p) { return abs($p['lan_valor']); }, $antes5['pernas'])) == 45.00
+    && (string)$antes5['transacao']['tra_provisorio'] === '1');
+verifica("a marca volta quando se pede",
+    $edn($t_d5, '2026-10-20', 52.30, 'expediente', 'motorista', 'valor real', 'https://ex.org/r', true, '2026-12-01') === true
+    && valor_escalar("SELECT CONCAT(tra_provisorio, '|', tra_comprovante) FROM transacoes WHERE tra_id = " . (int)$t_d5) === '1|https://ex.org/r');
+verifica("categoria fora da lista recusa", $edn($t_d5, '2026-10-20', 1, 'inventada', '', '', '', false, '2026-12-01') === false);
+verifica("valor zero recusa", $edn($t_d5, '2026-10-20', 0, 'passagens', '', '', '', false, '2026-12-01') === false);
+verifica("dia no futuro recusa",
+    $edn($t_d5, date('Y-m-d', strtotime('+2 days')), 1, 'passagens', '', '', '', false, '2026-12-01') === false);
+verifica("dia malformado recusa", $edn($t_d5, '20/10/2026', 1, 'passagens', '', '', '', false, '2026-12-01') === false);
+verifica("depois do prazo recusa", $edn($t_d5, '2026-10-20', 1, 'passagens', '', '', '', false, '2027-01-01') === false);
+verifica("nao corrige repasse", $edn($t_rep, '2026-10-20', 1, 'passagens', '', '', '', false, '2026-12-01') === false);
+verifica("e nada mudou nas recusas", pernas_de($t_d5) == array($cx_a => 52.30, conta_de_contrapartida() => -52.30));
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_b);
+verifica("outro nucleo recusa", $edn($t_d5, '2026-10-20', 1, 'passagens', '', '', '', false, '2026-12-01') === false);
+$comp_antes_rede = valor_escalar("SELECT tra_comprovante FROM transacoes WHERE tra_id = " . (int)$t_d5);
+$hist_antes_rede = valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$t_d5);
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_b);
+verifica("a Rede corrige despesa de qualquer nucleo",
+    $edn($t_d5, '2026-10-21', 50.00, 'passagens', '', '', '', false, '2026-12-01') === true
+    && pernas_de($t_d5) == array($cx_a => 50.00, conta_de_contrapartida() => -50.00));
+verifica("comprovante vazio grava NULL (antes havia um)", $comp_antes_rede === 'https://ex.org/r'
+    && valor_escalar("SELECT tra_comprovante IS NULL FROM transacoes WHERE tra_id = " . (int)$t_d5) === '1');
+verifica("descricao vazia volta ao rotulo da categoria", $hist_antes_rede === 'valor real'
+    && valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$t_d5) === categorias_de_despesa()['passagens']);
+
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
 

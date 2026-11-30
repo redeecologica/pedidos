@@ -2186,6 +2186,103 @@ function apaga_lancamento($tra_id, $motivo = null, $hoje = null)
 }
 
 
+// CORRIGE UMA DESPESA DO NÚCLEO NO LUGAR, até o fim do prazo: dia, valor, categoria, favorecido,
+// descrição, comprovante e a marca de valor que ainda poderá ser alterado. É a despesa estimada
+// que a avaliação acerta depois — e ajuste não serve, porque o Fluxo e o Equilíbrio leem a despesa
+// pela categoria.
+//
+// Valida como o lançamento: valor positivo, categoria da lista, dia do corte até hoje ('Y-m-d',
+// como sai de data_digitada()). A contraparte não muda: continua a contrapartida.
+//
+// As DUAS PERNAS mudam juntas, mantendo os sinais de uma despesa (o caixa +valor, a outra
+// −valor): mudar uma só deixaria a transação somando fora de zero. O retrato vai para o histórico
+// na mesma transação do banco, e quem corrigiu fica carimbado em tra_usr_alteracao.
+//
+// CONTRATO: true quando corrigiu; false quando não pôde (e aí nada muda).
+function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, $historico, $comprovante,
+                                 $provisorio, $hoje = null)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return false;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return false;
+	$tra_id = (int)$tra_id;
+	if (!correcao_livre($hoje)) return false;
+
+	if (!data_aceita_para_pagamento($dt)) return false;
+	$valor = round((float)$valor, 2);
+	if ($valor <= 0) return false;
+	$categorias = categorias_de_despesa();
+	$categoria  = (is_string($categoria) || is_int($categoria)) ? trim((string)$categoria) : '';
+	if (!isset($categorias[$categoria])) return false;
+
+	// Despesa de núcleo, com as duas pernas de sempre: o caixa de um núcleo e a contrapartida.
+	$sql = "SELECT t.tra_tipo, l.lan_con, c.con_tipo, c.con_nuc ";
+	$sql.= "FROM transacoes t JOIN lancamentos l ON l.lan_tra = t.tra_id ";
+	$sql.= "LEFT JOIN contas c ON c.con_id = l.lan_con ";
+	$sql.= "WHERE t.tra_id = " . prep_para_bd($tra_id);
+	$res = executa_sql($sql);
+	if (!$res) return false;
+	$caixa = null; $outra = null; $n = 0;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$n++;
+		if ((string)$r['tra_tipo'] !== 'despesa') return false;
+		if ((string)$r['con_tipo'] === 'nucleo') $caixa = $r; else $outra = $r;
+	}
+	if ($n !== 2 || !$caixa || !$outra) return false;
+	if (!pode_lancar_no_caixa((int)$caixa['con_nuc'])) return false;
+
+	$retrato = retrato_da_transacao($tra_id);
+	if ($retrato === null) return false;
+
+	$texto = function ($v, $max) {
+		$v = (is_string($v) || is_int($v)) ? trim((string)$v) : '';
+		return mb_substr($v, 0, $max, 'UTF-8');
+	};
+	$favorecido  = $texto($favorecido, 120);
+	$historico   = $texto($historico, 200);
+	$comprovante = $texto($comprovante, 300);
+	if ($historico === '') $historico = $categorias[$categoria];   // o rótulo padrão do lançamento
+
+	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0;
+	if ((!is_string($usr) && !is_int($usr)) || !ctype_digit((string)$usr)) $usr = 0;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$ok = grava_historico($tra_id, 'corrigido', $retrato);
+
+	if ($ok)
+	{
+		$sql = "UPDATE transacoes SET tra_dt = " . prep_para_bd($dt) . ", ";
+		$sql.= "tra_categoria = " . prep_para_bd($categoria) . ", ";
+		$sql.= "tra_favorecido = " . ($favorecido === '' ? "NULL" : prep_para_bd($favorecido)) . ", ";
+		$sql.= "tra_historico = " . prep_para_bd($historico) . ", ";
+		$sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
+		$sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";
+		$sql.= "tra_usr_alteracao = " . prep_para_bd((int)$usr) . ", tra_dt_alteracao = NOW() ";
+		$sql.= "WHERE tra_id = " . prep_para_bd($tra_id);
+		$ok = executa_sql($sql) === true;
+	}
+	// UPDATE de valor igual muda zero linhas, e isso não é falha: confere-se só que rodou.
+	if ($ok)
+		$ok = executa_sql("UPDATE lancamentos SET lan_valor = " . prep_para_bd($valor) . " WHERE lan_tra = "
+		                  . prep_para_bd($tra_id) . " AND lan_con = " . prep_para_bd((int)$caixa['lan_con'])) === true;
+	if ($ok)
+		$ok = executa_sql("UPDATE lancamentos SET lan_valor = " . prep_para_bd(-$valor) . " WHERE lan_tra = "
+		                  . prep_para_bd($tra_id) . " AND lan_con = " . prep_para_bd((int)$outra['lan_con'])) === true;
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return (bool)$ok;
+}
+
+
 // ============================================================================
 // CAIXA DO NÚCLEO (spec §4)
 //
