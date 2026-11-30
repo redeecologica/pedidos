@@ -5989,6 +5989,29 @@ verifica("depois do prazo, setembro nao se corrige",
     $tem_re && edita_despesa_da_rede($t_r6, '2026-09-15', 'sistemas', 100.00, $con_ori_cna, 'x', rateio_escalado($t_r6, 100.00),
                                      null, false, '2027-01-01') === false);
 
+echo "\ncorrecao na avaliacao: corrigir abertura\n";
+$tem_ea = function_exists('edita_abertura') && function_exists('sinal_de_exibicao');
+// $t_ab: a abertura de a1 (-10,00), da seção "apagar" — e a única que a conta pode ter.
+verifica("sinal de exibicao", $tem_ea && sinal_de_exibicao('nucleo') === -1 && sinal_de_exibicao('rede') === -1
+    && sinal_de_exibicao('cestante') === 1 && sinal_de_exibicao('produtor') === 1);
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_a);
+verifica("Rede corrige a abertura e as duas pernas mudam",
+    $tem_ea && edita_abertura($t_ab, -300.00, '2026-12-01') === true
+    && pernas_de($t_ab) == array($con_a1 => -300.00, conta_de_contrapartida() => 300.00), var_export(pernas_de($t_ab), true));
+verifica("a abertura pode trocar de sinal (devia, passa a ter credito)",
+    $tem_ea && edita_abertura($t_ab, 25.50, '2026-12-01') === true
+    && pernas_de($t_ab) == array($con_a1 => 25.50, conta_de_contrapartida() => -25.50));
+verifica("corrigir a abertura grava historico e carimbo",
+    valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = " . (int)$t_ab . " AND trh_acao = 'corrigido'") === '2'
+    && valor_escalar("SELECT tra_usr_alteracao IS NOT NULL AND tra_dt_alteracao IS NOT NULL FROM transacoes WHERE tra_id = " . (int)$t_ab) === '1');
+verifica("abertura zero recusa", $tem_ea && edita_abertura($t_ab, 0, '2026-12-01') === false);
+verifica("depois do prazo recusa", $tem_ea && edita_abertura($t_ab, -1, '2027-01-01') === false);
+verifica("nao corrige o que nao e abertura", $tem_ea && edita_abertura($t_desp, -1, '2026-12-01') === false);
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
+verifica("o nucleo nao corrige abertura", $tem_ea && edita_abertura($t_ab, -1, '2026-12-01') === false);
+verifica("e nada mudou nas recusas", pernas_de($t_ab) == array($con_a1 => 25.50, conta_de_contrapartida() => -25.50),
+    var_export(pernas_de($t_ab), true));
+
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
 

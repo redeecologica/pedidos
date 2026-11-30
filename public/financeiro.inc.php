@@ -2283,6 +2283,84 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 }
 
 
+// O SINAL COM QUE CADA TELA MOSTRA O SALDO de um tipo de conta. No razão, quem SEGURA dinheiro
+// fica negativo (o caixa do núcleo, as contas da Rede); as telas desses dois invertem para ler como
+// extrato de banco — conta_nucleo.php faz $valor_visto = -$linha['valor'], e
+// extrato_da_conta_da_rede() já devolve invertido. Cestante e produtor aparecem como estão.
+// É o que converte "o valor como a tela mostra" no delta do razão, na correção da abertura.
+function sinal_de_exibicao($con_tipo)
+{
+	return ($con_tipo === 'nucleo' || $con_tipo === 'rede') ? -1 : 1;
+}
+
+
+// CORRIGE O VALOR DE UMA ABERTURA, só pela Rede e até o fim do prazo. Nenhuma tela lança abertura
+// (ela entra pelo scripts/carga-abertura.php), então apagar e lançar de novo não serve: a correção
+// é no lugar.
+//
+// $delta segue a convenção de lanca_abertura_da_conta(): a perna da conta vale $delta, e a da
+// contrapartida, -$delta. Zero recusa — abertura zerada é a que não devia existir, e essa se apaga.
+//
+// CONTRATO: true quando corrigiu; false quando não pôde (e aí nada muda).
+function edita_abertura($tra_id, $delta, $hoje = null)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return false;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return false;
+	$tra_id = (int)$tra_id;
+
+	if (!financas_da_rede_na_sessao()) return false;
+	if (!correcao_livre($hoje)) return false;
+
+	$delta = round((float)$delta, 2);
+	if (abs($delta) < 0.005) return false;
+
+	$contra = conta_de_contrapartida();
+	if (!$contra) return false;
+
+	$res = executa_sql("SELECT t.tra_tipo, l.lan_con FROM transacoes t JOIN lancamentos l ON l.lan_tra = t.tra_id "
+	                   . "WHERE t.tra_id = " . prep_para_bd($tra_id));
+	if (!$res) return false;
+	$conta = null; $tem_contra = false; $n = 0;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$n++;
+		if ((string)$r['tra_tipo'] !== 'abertura') return false;
+		if ((int)$r['lan_con'] === (int)$contra) $tem_contra = true; else $conta = (int)$r['lan_con'];
+	}
+	if ($n !== 2 || !$tem_contra || !$conta) return false;
+
+	$retrato = retrato_da_transacao($tra_id);
+	if ($retrato === null) return false;
+
+	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0;
+	if ((!is_string($usr) && !is_int($usr)) || !ctype_digit((string)$usr)) $usr = 0;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$ok = grava_historico($tra_id, 'corrigido', $retrato);
+	if ($ok)
+		$ok = executa_sql("UPDATE lancamentos SET lan_valor = " . prep_para_bd($delta) . " WHERE lan_tra = "
+		                  . prep_para_bd($tra_id) . " AND lan_con = " . prep_para_bd($conta)) === true;
+	if ($ok)
+		$ok = executa_sql("UPDATE lancamentos SET lan_valor = " . prep_para_bd(-$delta) . " WHERE lan_tra = "
+		                  . prep_para_bd($tra_id) . " AND lan_con = " . prep_para_bd((int)$contra)) === true;
+	if ($ok)
+		$ok = executa_sql("UPDATE transacoes SET tra_usr_alteracao = " . prep_para_bd((int)$usr)
+		                  . ", tra_dt_alteracao = NOW() WHERE tra_id = " . prep_para_bd($tra_id)) === true;
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return (bool)$ok;
+}
+
+
 // ============================================================================
 // CAIXA DO NÚCLEO (spec §4)
 //
