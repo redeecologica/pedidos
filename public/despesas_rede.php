@@ -1,6 +1,7 @@
 <?php
   require  "common.inc.php";
   require_once(__DIR__ . "/financeiro.inc.php");
+  require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
 
   verifica_seguranca();
 
@@ -59,9 +60,11 @@
           $data     = data_digitada(campo("dt"));   // como no pagamento: 31/02 é recusado
           $sugerido = $data ? sugere_rateio($valor, campo("regra")) : null;
 
+          // O comprovante estava no formulário e não chegava à gravação (correção na avaliação).
           $tra = ($sugerido === null) ? null
                : lanca_despesa_da_rede($data, campo("categoria"), $valor,
-                     campo("origem"), campo("historico"), $sugerido);
+                     campo("origem"), campo("historico"), $sugerido,
+                     campo("comprovante"), campo("provisorio") === "1" && correcao_livre());
 
           adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
               $tra ? "Despesa lançada e rateada. Confira o rateio antes de fechar o mês."
@@ -93,16 +96,23 @@
           // fora da janela, mas o POST chega igual.
           $valor    = valor_digitado(campo("valor"));
           $data     = data_digitada(campo("dt"));   // como no pagamento: 31/02 é recusado
-          $sugerido = $data ? sugere_rateio($valor, campo("regra")) : null;
+          // MANTER A DIVISÃO GRAVADA é o padrão (correção na avaliação): refazer pelas quotas de
+          // hoje mudaria o Equilíbrio daquele mês de todos os núcleos por causa de um valor, ou
+          // até de um comprovante. Escolher uma regra continua refazendo, como antes.
+          $manter   = (campo("regra") === "manter");
+          $sugerido = !$data ? null
+                    : ($manter ? rateio_escalado(campo("tra_id"), $valor) : sugere_rateio($valor, campo("regra")));
 
+          // O comprovante vem do formulário: antes ele não chegava, e corrigir apagava o que havia.
           $ok = ($sugerido === null) ? false
               : edita_despesa_da_rede(campo("tra_id"), $data,
-                    campo("categoria"), $valor, campo("origem"), campo("historico"), $sugerido);
+                    campo("categoria"), $valor, campo("origem"), campo("historico"), $sugerido,
+                    campo("comprovante"), campo("provisorio") === "1");
 
           // Data que não se lê tem recusa própria: a de baixo manda lançar ajuste, e quem
           // só digitou 31/02 ou o ano com dois dígitos faria um ajuste à toa.
           adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-              $ok ? "Despesa corrigida, e o rateio refeito com o valor novo."
+              $ok ? ($manter ? "Despesa corrigida." : "Despesa corrigida, e o rateio refeito com o valor novo.")
                   : (!$data ? "Não foi possível corrigir. Confira a data (dd/mm/aaaa)."
                             : "Não foi possível corrigir. Despesa de mais de um mês atrás não muda"
                             . " mais — para corrigi-la, lance um ajuste."));
@@ -147,6 +157,7 @@
   }
 
   top();
+  aviso_da_correcao_livre();
   abas_financeiras('rede', 'despesas');
 
   $despesas  = despesas_da_rede($de, $ate);
@@ -252,6 +263,14 @@
     </tr>
   </thead>
   <tbody>
+  <?php
+    // Correção na avaliação: quem pode apagar o quê, e o que já foi corrigido — uma pergunta
+    // para a página inteira, a mesma regra do endpoint.
+    $ids_pagina = array();
+    foreach ($despesas as $d_) $ids_pagina[] = $d_['tra_id'];
+    $apag = apagaveis($ids_pagina);
+    $corr = ids_corrigidos($ids_pagina);
+  ?>
   <?php foreach ($despesas as $d) {
         $em_edicao   = ((string)$d['tra_id'] === (string)$editar);
         $em_correcao = ((string)$d['tra_id'] === (string)$corrigir);
@@ -283,6 +302,10 @@
           &nbsp;<small class="text-muted" title="<?php echo(h($d['comprovante'])); ?>"><i class="glyphicon glyphicon-paperclip"></i></small>
           <?php } ?>
         <?php } ?>
+        <?php if (!empty($d['provisorio'])) selo_provisorio(); ?>
+        <?php if (!empty($d['editado_em']) && isset($corr[$d['tra_id']])) { ?>
+          <br><small class="text-muted"><em>corrigido em <?php echo(h(date('d/m', strtotime($d['editado_em'])))); ?></em></small>
+        <?php } ?>
       </td>
       <td><?php echo(h($d['origem_nome'])); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($d['valor']))); ?></td>
@@ -298,6 +321,9 @@
         <?php } else { ?>
         <span class="text-muted small" title="despesa de mais de um mês atrás: para corrigir, lance um ajuste">congelada</span>
         <?php } ?>
+        <?php // numa linha própria: a célula não quebra (text-nowrap), e ao lado de rateio e corrigir
+              // o apagar alargava a tabela no celular
+          if (isset($apag[$d['tra_id']])) { echo('<br>'); botao_apagar_lancamento($d['tra_id'], $volta, $apag[$d['tra_id']]['par_de_passagem']); } ?>
         <?php } ?>
       </td>
     </tr>
@@ -326,8 +352,9 @@
 
           <p class="small text-muted" style="margin-bottom:8px;">
             Corrigindo <strong><?php echo(h($d['historico'] !== '' ? $d['historico'] : 'despesa sem descrição')); ?></strong>.
-            O rateio é <strong>refeito</strong> com o valor novo, pela regra escolhida — e
-            depois pode ser conferido no botão de rateio, como sempre.
+            Com <strong>manter a divisão gravada</strong>, o rateio fica como foi decidido e só
+            acompanha o valor novo, na mesma proporção. Escolhendo uma regra, ele é <strong>refeito</strong>
+            pelas quotas de hoje. Depois, confira no botão de rateio, como sempre.
           </p>
 
           <div class="row">
@@ -359,11 +386,14 @@
                 $regra_atual = regra_do_rateio($d['valor'], $rat_atual);
               ?>
               <select id="c_regra" name="regra" class="form-control" required="required">
-                <?php if ($regra_atual === '') { ?>
-                <option value="">escolha</option>
-                <?php } ?>
+                <?php
+                  // MANTER A DIVISÃO GRAVADA vem primeiro e escolhida (correção na avaliação): o
+                  // rateio daquele mês fica como foi decidido, e só escala se o valor mudar. As
+                  // regras abaixo refazem pelas quotas de hoje, como sempre fizeram.
+                ?>
+                <option value="manter" selected>manter a divisão gravada</option>
                 <?php foreach ($regras as $rk => $rr) { ?>
-                <option value="<?php echo(h($rk)); ?>"<?php echo($rk === $regra_atual ? ' selected' : ''); ?>><?php echo(h($rr)); ?></option>
+                <option value="<?php echo(h($rk)); ?>"><?php echo(h($rr)); ?></option>
                 <?php } ?>
               </select>
               <?php if ($regra_atual === '') { ?>
@@ -399,6 +429,10 @@
               <input type="text" id="c_comprovante" name="comprovante" class="form-control" maxlength="300"
                      placeholder="link, ou como achá-lo"
                      value="<?php echo(h($d['comprovante'])); ?>" />
+              <?php if (correcao_livre()) { ?>
+              <div class="checkbox"><label><input type="checkbox" name="provisorio" value="1"<?php echo(!empty($d['provisorio']) ? ' checked' : ''); ?> />
+                valor ainda poderá ser alterado</label></div>
+              <?php } ?>
             </div>
           </div>
 
@@ -633,6 +667,10 @@
           <label for="comprovante">Comprovante <small class="text-muted">(opcional)</small></label>
           <input type="text" id="comprovante" name="comprovante" class="form-control" maxlength="300"
                  placeholder="link, ou como achá-lo — pode vir depois" />
+          <?php if (correcao_livre()) { ?>
+          <div class="checkbox"><label><input type="checkbox" name="provisorio" value="1" />
+            valor ainda poderá ser alterado</label></div>
+          <?php } ?>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 <?php
   require  "common.inc.php";
   require_once(__DIR__ . "/financeiro.inc.php");
+  require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
 
   verifica_seguranca();
 
@@ -111,6 +112,7 @@
   }
 
   top();
+  aviso_da_correcao_livre();
   abas_financeiras('rede', 'contas');
 
   $nome_mes = array(1=>'janeiro',2=>'fevereiro',3=>'março',4=>'abril',5=>'maio',6=>'junho',
@@ -227,6 +229,14 @@
       </tr>
     </thead>
     <tbody>
+    <?php
+      // Correção na avaliação: quem pode apagar o quê, o que já foi corrigido, e a abertura (só a Rede).
+      $ids_pagina = array();
+      foreach ($ext['linhas'] as $l_) if (!empty($l_['tra_id'])) $ids_pagina[] = $l_['tra_id'];
+      $apag  = apagaveis($ids_pagina);
+      $corr  = ids_corrigidos($ids_pagina);
+      $volta_cr = "contas_rede.php?con=" . urlencode($con) . "&ano=" . urlencode($ano) . "&mes=" . urlencode($mes);
+    ?>
     <?php foreach ($ext['linhas'] as $l) {
         $tipo = isset($rotulo_tipo[$l['tipo']]) ? $rotulo_tipo[$l['tipo']] : $l['tipo'];
         // A outra ponta só diz algo quando é gente, núcleo, produtor ou a outra conta. Na
@@ -260,6 +270,17 @@
           <?php } else if ($l['comprovante'] !== '') { ?>
             <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($l['comprovante'])); ?></small>
           <?php } ?>
+          <?php if (!empty($l['editado_em']) && isset($corr[$l['tra_id']])) { ?>
+            <br><small class="text-muted"><em>corrigido em <?php echo(h(date('d/m', strtotime($l['editado_em'])))); ?></em></small>
+          <?php } ?>
+          <?php
+            // Correção na avaliação: apagar (a mesma regra do endpoint) e, na abertura, corrigir o
+            // valor como esta tela o mostra (o extrato já vem com o sinal invertido).
+            if (!empty($l['tra_id']) && isset($apag[$l['tra_id']]))
+                botao_apagar_lancamento($l['tra_id'], $volta_cr, $apag[$l['tra_id']]['par_de_passagem']);
+            if (!empty($l['tra_id']) && $l['tipo'] === 'abertura' && correcao_livre() && financas_da_rede_na_sessao())
+                formulario_corrigir_abertura($l['tra_id'], $l['valor'], $volta_cr);
+          ?>
         </td>
         <td><?php echo(h($outra)); ?></td>
         <td class="text-right"><?php echo($l['valor'] > 0 ? h(formata_moeda($l['valor'])) : ''); ?></td>

@@ -1,6 +1,7 @@
 <?php
   require  "common.inc.php";
   require_once(__DIR__ . "/financeiro.inc.php");
+  require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
 
   verifica_seguranca();
 
@@ -19,6 +20,7 @@
   $ext     = extrato_do_produtor($forn_id);
 
   top();
+  aviso_da_correcao_livre();
   abas_financeiras('rede', 'produtores');
 
   // Os rótulos de cada tipo de lançamento, no vocabulário da tela.
@@ -90,6 +92,13 @@
       </tr>
     </thead>
     <tbody>
+    <?php
+      // Correção na avaliação: quem pode apagar o quê, numa pergunta para a página inteira.
+      $ids_pagina = array();
+      foreach ($ext['linhas'] as $l_) if (!empty($l_['tra_id'])) $ids_pagina[] = $l_['tra_id'];
+      $apag = apagaveis($ids_pagina);
+      $volta_pr = "conta_produtor.php?forn_id=" . urlencode($forn_id);
+    ?>
     <?php foreach ($ext['linhas'] as $l) {
         $tipo = isset($rotulo_tipo[$l['tipo']]) ? $rotulo_tipo[$l['tipo']] : $l['tipo'];
         $link = comprovante_como_link($l['comprovante']);
@@ -118,6 +127,12 @@
             <?php } else if ($l['comprovante'] !== '') { ?>
               <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($l['comprovante'])); ?></small>
             <?php } ?>
+            <?php
+              // Correção na avaliação: apagar, pela mesma regra do endpoint. A entrega e o estoque vêm
+              // do fechamento da chamada e não se apagam por aqui.
+              if (!empty($l['tra_id']) && isset($apag[$l['tra_id']]))
+                  botao_apagar_lancamento($l['tra_id'], $volta_pr, $apag[$l['tra_id']]['par_de_passagem']);
+            ?>
           <?php } ?>
         </td>
         <td><?php echo(h($l['quem'])); ?></td>

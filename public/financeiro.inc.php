@@ -3508,6 +3508,7 @@ function extrato_da_conta_da_rede($con_id, $de, $ate)
 	// A contraparte sai do JOIN com a OUTRA perna da mesma transação, como em
 	// extrato_do_nucleo().
 	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_historico, t.tra_comprovante, t.tra_favorecido, ";
+	$sql.= "t.tra_dt_alteracao, ";   // correção na avaliação: o "corrigido em" da abertura
 	$sql.= "t.tra_categoria, l.lan_valor, ";
 	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, ";
 	$sql.= "n.nuc_nome_curto, f.forn_nome_curto, u.usr_nome_curto ";
@@ -3541,6 +3542,7 @@ function extrato_da_conta_da_rede($con_id, $de, $ate)
 			// o que se confere com a despesa da Rede na hora de casar a conta de passagem
 			'favorecido'  => trim((string)$r['tra_favorecido']),
 			'comprovante' => trim((string)$r['tra_comprovante']),
+			'editado_em'  => $r['tra_dt_alteracao'],
 			'categoria'   => (string)$r['tra_categoria'],
 			'contraparte' => rotulo_de_contraparte($r),
 			'valor'       => $valor,
@@ -3851,6 +3853,7 @@ function despesas_da_rede($de, $ate)
 	if (!$con_rede) return null;
 
 	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_categoria, t.tra_historico, t.tra_comprovante, ";
+	$sql.= "t.tra_provisorio, t.tra_dt_alteracao, ";   // correção na avaliação: a marca e o "corrigido em"
 	$sql.= "ABS(l.lan_valor) valor, ";
 	$sql.= "(SELECT IFNULL(SUM(r.rat_valor),0) FROM rateios r WHERE r.rat_tra = t.tra_id) rateado, ";
 	// DE ONDE O DINHEIRO SAIU: é a outra perna, a que não é a conta principal da Rede.
@@ -3898,6 +3901,8 @@ function despesas_da_rede($de, $ate)
 			'categoria_rotulo' => isset($categorias[$cat]) ? $categorias[$cat] : $cat,
 			'historico' => (string)$row['tra_historico'],
 			'comprovante' => (string)$row['tra_comprovante'],
+			'provisorio'  => !empty($row['tra_provisorio']),
+			'editado_em'  => $row['tra_dt_alteracao'],
 			// null quando a outra perna não existe — transação de três pernas, ou meia
 			// gravada. A tela cai no primeiro destino em vez de mostrar campo vazio.
 			'origem'    => ($row['origem'] === null) ? null : (int)$row['origem'],

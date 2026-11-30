@@ -6057,6 +6057,11 @@ $ext8 = extrato_do_nucleo($nuc_a); $lin8 = null; $lin8f = null;
 foreach ((array)$ext8 as $l) { if ((int)$l['tra_id'] === (int)$d8) $lin8 = $l; if ((int)$l['tra_id'] === (int)$t_desp) $lin8f = $l; }
 verifica("o extrato do caixa traz a marca em cada linha",
     $lin8 !== null && $lin8f !== null && ($lin8['provisorio'] ?? null) === true && ($lin8f['provisorio'] ?? null) === false);
+$dr11 = despesas_da_rede('2026-10-01 00:00:00', '2026-11-01 00:00:00'); $l11p = null; $l11f = null;
+foreach ((array)$dr11 as $l) { if ((int)$l['tra_id'] === (int)$dr_prov) $l11p = $l; if ((int)$l['tra_id'] === (int)$t_rfirme) $l11f = $l; }
+verifica("a lista de despesas da Rede traz a marca e a data da alteracao",
+    $l11p !== null && $l11f !== null && ($l11p['provisorio'] ?? null) === true && ($l11f['provisorio'] ?? null) === false
+    && array_key_exists('editado_em', $l11p));
 
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
