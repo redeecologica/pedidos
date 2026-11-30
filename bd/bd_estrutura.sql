@@ -318,10 +318,24 @@ CREATE TABLE IF NOT EXISTS `transacoes` (
   `tra_dt_registro`  timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `tra_usr_alteracao` mediumint(6) unsigned DEFAULT NULL COMMENT 'quem editou a descricao; nulo = nunca editada',
   `tra_dt_alteracao`  datetime DEFAULT NULL COMMENT 'quando a descricao foi editada',
+  `tra_provisorio`    tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = valor ainda podera ser alterado',
   PRIMARY KEY (`tra_id`),
   KEY `transacao_data`    (`tra_dt`),
   KEY `transacao_chamada` (`tra_cha`),
   KEY `transacao_tipo`    (`tra_tipo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- O retrato de um lançamento ANTES de ser corrigido ou apagado (bd/migracao-correcao-na-avaliacao.sql).
+CREATE TABLE IF NOT EXISTS `transacoes_historico` (
+  `trh_id`     int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `trh_tra`    int(10) unsigned NOT NULL COMMENT 'o lancamento; depois de apagado, nao existe mais',
+  `trh_acao`   varchar(10) NOT NULL COMMENT 'corrigido | apagado',
+  `trh_usr`    mediumint(6) unsigned NOT NULL,
+  `trh_dt`     timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `trh_motivo` varchar(200) DEFAULT NULL,
+  `trh_antes`  mediumtext NOT NULL COMMENT 'JSON: a transacao, as pernas e o rateio, como eram',
+  PRIMARY KEY (`trh_id`),
+  KEY `trh_tra` (`trh_tra`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- --------------------------------------------------------

@@ -5846,6 +5846,18 @@ verifica("lado fora da lista e ignorado, e nada dele chega ao HTML",
 verifica("texto vazio continua sem balao", $balao("x", "", "bottom") === "");
 
 
+// ============================================================================
+// CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): docs/superpowers/specs/2026-11-30-correcao-na-avaliacao-design.md
+// ============================================================================
+echo "\ncorrecao na avaliacao: esquema\n";
+verifica("transacoes tem tra_provisorio, default 0",
+    valor_escalar("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE()
+                   AND table_name = 'transacoes' AND column_name = 'tra_provisorio'") === '0');
+verifica("transacoes_historico existe com as 7 colunas",
+    (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                        AND table_name = 'transacoes_historico'") === 7);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
