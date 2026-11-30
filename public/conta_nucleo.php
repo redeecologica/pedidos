@@ -208,6 +208,9 @@
   }
 
   $rotulo_tipo = array(
+      // O pagamento de cestante se lança em Pagamentos Cestantes e só aparece aqui, no extrato.
+      // Sem rótulo, a linha mostrava o nome interno do tipo, "pagamento", sem dizer de quem.
+      'pagamento'          => 'pagamento de cestante',
       'despesa'            => 'despesa',
       'repasse'            => 'repasse à Rede',
       'custo_rede'         => 'custo da Rede pago pelo núcleo',
@@ -501,7 +504,12 @@
                          && $tipo_linha !== 'custo_rede') { ?>
           <small class="text-muted">&middot; <?php echo(h($linha['contraparte'])); ?></small>
         <?php } ?>
-        <?php if (trim((string)$linha['historico']) !== '') { ?>
+        <?php
+          // A descrição padrão do pagamento de cestante é "pagamento" (registra_pagamento()), e
+          // aqui ela só repetiria o rótulo da linha. No extrato do cestante ela continua: lá é o
+          // texto da linha. Descrição escrita por alguém aparece sempre.
+          if (trim((string)$linha['historico']) !== ''
+              && !($linha['tipo'] === 'pagamento' && trim((string)$linha['historico']) === 'pagamento')) { ?>
           <br><small><?php echo(h($linha['historico'])); ?></small>
         <?php } ?>
 
