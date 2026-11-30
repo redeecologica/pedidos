@@ -6090,6 +6090,17 @@ verifica("a lista de despesas da Rede traz a marca e a data da alteracao",
     $l11p !== null && $l11f !== null && ($l11p['provisorio'] ?? null) === true && ($l11f['provisorio'] ?? null) === false
     && array_key_exists('editado_em', $l11p));
 
+// O resultado mensal do Caixa da Rede soma as despesas dos núcleos e as da Rede: marca o mês que tem
+// alguma provisória, em cada uma das duas colunas, e o ano diz se houve alguma (pedido de 30/11).
+$rr = resultado_da_rede(2026);
+verifica("o resultado da Rede marca o mes com despesa da Rede provisoria, e so ele",
+    is_array($rr) && !empty($rr['meses'][10]['provisorio_rede']) && empty($rr['meses'][9]['provisorio_rede']),
+    is_array($rr) ? json_encode(array($rr['meses'][9]['provisorio_rede'] ?? null, $rr['meses'][10]['provisorio_rede'] ?? null)) : 'null');
+verifica("o resultado da Rede marca o mes com despesa de nucleo provisoria",
+    is_array($rr) && !empty($rr['meses'][10]['provisorio_nucleos']));
+verifica("e o ano diz se houve alguma, nas duas colunas",
+    is_array($rr) && !empty($rr['provisorio_ano']['rede']) && !empty($rr['provisorio_ano']['nucleos']));
+
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
 

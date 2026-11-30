@@ -347,6 +347,8 @@
   <?php
     $algum = false;
     $pulados_corte = 0;
+    $leg_prov = marca_provisoria()['legenda'];   // correção na avaliação: o texto muda com o prazo
+    $tem_prov = false;
     foreach ($des['meses'] as $m => $x) {
         // MÊS ANTES DO CORTE não vira linha, e é contado à parte: ali a receita existe e
         // o custo não, porque o razão ainda não tinha começado. Mostrá-lo daria um mês
@@ -364,8 +366,8 @@
       <td class="text-right"><?php echo(h(formata_moeda($x['margem_nao_associado'] + $x['margem_produto']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['outras']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($x['receitas_rede']))); ?></td>
-      <td class="text-right"><?php echo(h(formata_moeda($x['despesas_nucleos']))); ?></td>
-      <td class="text-right"><?php echo(h(formata_moeda($x['despesas_rede']))); ?></td>
+      <td class="text-right"><?php echo(h(formata_moeda($x['despesas_nucleos']))); ?><?php if (!empty($x['provisorio_nucleos'])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td>
+      <td class="text-right"><?php echo(h(formata_moeda($x['despesas_rede']))); ?><?php if (!empty($x['provisorio_rede'])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td>
       <?php
         // TOM. Mês no vermelho não é acusação — a Rede opera perto do equilíbrio de
         // propósito. O número colorido diz o que precisa dizer sem levantar a voz, como
@@ -395,8 +397,8 @@
       <th class="text-right"><?php echo(h(formata_moeda($a['margem_nao_associado'] + $a['margem_produto']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['outras']))); ?></th>
       <th class="text-right"><?php echo(h(formata_moeda($a['receitas_rede']))); ?></th>
-      <th class="text-right"><?php echo(h(formata_moeda($a['despesas_nucleos']))); ?></th>
-      <th class="text-right"><?php echo(h(formata_moeda($a['despesas_rede']))); ?></th>
+      <th class="text-right"><?php echo(h(formata_moeda($a['despesas_nucleos']))); ?><?php if (!empty($des['provisorio_ano']['nucleos'])) { ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></th>
+      <th class="text-right"><?php echo(h(formata_moeda($a['despesas_rede']))); ?><?php if (!empty($des['provisorio_ano']['rede'])) { ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></th>
       <th class="text-right"><strong class="<?php echo($a['resultado'] < -0.005 ? 'text-danger' : ($a['resultado'] > 0.005 ? 'text-success' : '')); ?>">
         <?php echo(h(formata_moeda($a['resultado']))); ?>
       </strong></th>
@@ -405,6 +407,9 @@
   </tbody>
 </table>
 </div>
+<?php if (!empty($tem_prov) || !empty($des['provisorio_ano']['nucleos']) || !empty($des['provisorio_ano']['rede'])) { ?>
+<p class="small text-muted">* <?php echo(h(marca_provisoria()['legenda'])); ?></p>
+<?php } ?>
 
 <p class="small text-muted">
   <strong>Esta receita não é dinheiro novo.</strong> É a mesma associação, taxa e margem

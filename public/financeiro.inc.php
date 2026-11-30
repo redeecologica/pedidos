@@ -5079,8 +5079,15 @@ function resultado_da_rede($ano)
 	foreach ($acrescimo as $m => $valor)
 		if (isset($mes[$m])) $mes[$m]['taxa_nucleos'] = round($valor, 2);
 
+	// Os meses com valor que ainda poderá ser alterado, fora do molde $zeros de propósito: o total do
+	// ano SOMA as chaves do molde, e uma marca não se soma.
+	$prov_nucleos = array();
+	$prov_rede    = array();
+
 	// ---- despesas e outras receitas lançadas nos caixas dos núcleos ----
-	$sql = "SELECT MONTH(t.tra_dt) m, t.tra_tipo tipo, SUM(ABS(l.lan_valor)) v ";
+	// MAX(tra_provisorio): basta uma despesa com valor que ainda poderá ser alterado no mês para a
+	// coluna levar a marca (correção na avaliação, até 31/12/2026).
+	$sql = "SELECT MONTH(t.tra_dt) m, t.tra_tipo tipo, SUM(ABS(l.lan_valor)) v, MAX(t.tra_provisorio) prov ";
 	$sql.= "FROM lancamentos l ";
 	$sql.= "JOIN transacoes t ON t.tra_id = l.lan_tra ";
 	$sql.= "JOIN contas c     ON c.con_id = l.lan_con AND c.con_tipo = 'nucleo' ";
@@ -5095,14 +5102,18 @@ function resultado_da_rede($ano)
 		$m = (int)$r['m'];
 		if (!isset($mes[$m])) continue;
 		if ((string)$r['tipo'] === 'receita') $mes[$m]['outras']           = $v($r['v']);
-		else                                  $mes[$m]['despesas_nucleos'] = $v($r['v']);
+		else
+		{
+			$mes[$m]['despesas_nucleos'] = $v($r['v']);
+			if (!empty($r['prov'])) $prov_nucleos[$m] = true;
+		}
 	}
 
 	// ---- despesas centrais da Rede, e quanto delas foi rateado ----
 	$con_rede_r = conta_da_rede();
 	if (!$con_rede_r) return null;
 
-	$sql = "SELECT MONTH(t.tra_dt) m, SUM(ABS(l.lan_valor)) v, ";
+	$sql = "SELECT MONTH(t.tra_dt) m, SUM(ABS(l.lan_valor)) v, MAX(t.tra_provisorio) prov, ";
 	$sql.= "IFNULL((SELECT SUM(r.rat_valor) FROM rateios r ";
 	$sql.= "        WHERE r.rat_tra IN (SELECT t2.tra_id FROM transacoes t2 ";
 	$sql.= "          WHERE t2.tra_tipo = 'despesa_rede' AND MONTH(t2.tra_dt) = MONTH(t.tra_dt) ";
@@ -5121,6 +5132,7 @@ function resultado_da_rede($ano)
 		if (!isset($mes[$m])) continue;
 		$mes[$m]['despesas_rede'] = $v($r['v']);
 		$mes[$m]['rateado']       = $v($r['rateado']);
+		if (!empty($r['prov'])) $prov_rede[$m] = true;
 	}
 
 	// ---- receitas da própria Rede (rendimento), numa linha só delas ----
@@ -5160,8 +5172,21 @@ function resultado_da_rede($ano)
 		foreach ($ano_tot as $k => $_) $ano_tot[$k] = round($ano_tot[$k] + $mes[$m][$k], 2);
 	}
 
+	foreach ($mes as $m => $x)
+	{
+		$mes[$m]['provisorio_nucleos'] = !empty($prov_nucleos[$m]);
+		$mes[$m]['provisorio_rede']    = !empty($prov_rede[$m]);
+	}
+	$ano_prov = array('nucleos' => false, 'rede' => false);
+	foreach ($mes as $x)
+	{
+		if (!empty($x['antes_do_corte'])) continue;   // como o total: mês fora do razão não entra
+		if ($x['provisorio_nucleos']) $ano_prov['nucleos'] = true;
+		if ($x['provisorio_rede'])    $ano_prov['rede']    = true;
+	}
+
 	return array('ano' => $ano, 'meses' => $mes, 'ano_total' => $ano_tot,
-	             'corte' => $corte);
+	             'corte' => $corte, 'provisorio_ano' => $ano_prov);
 }
 
 
