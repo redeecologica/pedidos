@@ -2045,6 +2045,147 @@ function grava_historico($tra_id, $acao, $retrato, $motivo = null)
 }
 
 
+// QUEM APAGA O QUÊ, para uma lista de lançamentos de uma vez. A tela pergunta por todas as linhas
+// numa consulta só, e o endpoint que apaga pergunta pela mesma função (pode_apagar_lancamento):
+// regra num lugar só, para o botão e o POST nunca discordarem.
+//
+//   nunca              debito_entrega, estoque e estoque_abertura: vêm do fechamento da chamada,
+//                      que continua sendo o único jeito de mexer neles
+//   a Rede             Finanças ou Administrador com Beta Tester: todo o resto
+//   o núcleo N         quem tem o papel do núcleo N, nos tipos que o núcleo lança (pagamento,
+//                      despesa, repasse, pagamento a produtor, receita, ajuste), quando o
+//                      lançamento toca o caixa de N ou um cestante de N e não toca caixa nem
+//                      cestante de outro núcleo. Abertura e os tipos só da Rede ficam com a Rede.
+//
+// O núcleo do cestante é o do cadastro hoje (usuarios.usr_nuc), conferido no banco. Conta de
+// cestante sem cadastro conta como de outro núcleo: na dúvida, nega.
+//
+// par_de_passagem avisa que existe o outro lançamento do par (o custo da Rede pago por núcleo
+// passa pela conta de passagem): apagar um não apaga o outro.
+//
+// CONTRATO: array tra_id => array('par_de_passagem' => bool), só com os permitidos. Id que não é
+// inteiro positivo é ignorado; consulta que não roda devolve array() — nega tudo.
+function apagaveis($tra_ids, $hoje = null)
+{
+	if (!is_array($tra_ids)) return array();
+
+	$ids = array();
+	foreach ($tra_ids as $t)
+	{
+		if (!is_string($t) && !is_int($t)) continue;
+		if (!ctype_digit((string)$t) || (int)$t <= 0) continue;
+		$ids[(int)$t] = true;
+	}
+	if (!$ids) return array();
+	if (!correcao_livre($hoje)) return array();
+
+	$da_rede = financas_da_rede_na_sessao();
+	$nuc_fin = nucleo_das_financas_da_sessao();
+	if (!$da_rede && !$nuc_fin) return array();
+
+	$passagem = conta_de_passagem();   // 0 sem a migração; null se a consulta não roda — aí ninguém tem par
+
+	$sql = "SELECT t.tra_id, t.tra_tipo, l.lan_con, c.con_tipo, c.con_nuc, u.usr_nuc ";
+	$sql.= "FROM transacoes t JOIN lancamentos l ON l.lan_tra = t.tra_id ";
+	$sql.= "LEFT JOIN contas c ON c.con_id = l.lan_con ";
+	$sql.= "LEFT JOIN usuarios u ON c.con_tipo = 'cestante' AND u.usr_id = c.con_usr ";
+	$sql.= "WHERE t.tra_id IN (" . implode(',', array_map('intval', array_keys($ids))) . ")";
+	$res = executa_sql($sql);
+	if (!$res) return array();
+
+	$por = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$id = (int)$r['tra_id'];
+		if (!isset($por[$id])) $por[$id] = array('tipo' => (string)$r['tra_tipo'], 'pernas' => array());
+		$por[$id]['pernas'][] = $r;
+	}
+
+	$congelados = array('debito_entrega', 'estoque', 'estoque_abertura');
+	$do_nucleo  = array('pagamento', 'despesa', 'repasse', 'pagamento_produtor', 'receita', 'ajuste');
+
+	$saida = array();
+	foreach ($por as $id => $t)
+	{
+		if (in_array($t['tipo'], $congelados, true)) continue;
+
+		$par = false; $toca = false; $alheio = false;
+		foreach ($t['pernas'] as $p)
+		{
+			if ($passagem && (int)$p['lan_con'] === (int)$passagem) $par = true;
+
+			if ((string)$p['con_tipo'] === 'nucleo')        $nuc_perna = (int)$p['con_nuc'];
+			else if ((string)$p['con_tipo'] === 'cestante') $nuc_perna = (int)$p['usr_nuc'];
+			else continue;   // Rede, contrapartida, produtor, estoque: não são de núcleo nenhum
+
+			if ($nuc_fin && $nuc_perna === (int)$nuc_fin) $toca = true;
+			else $alheio = true;
+		}
+
+		$pode = $da_rede
+		     || ($nuc_fin && in_array($t['tipo'], $do_nucleo, true) && $toca && !$alheio);
+		if ($pode) $saida[$id] = array('par_de_passagem' => $par);
+	}
+
+	return $saida;
+}
+
+
+function pode_apagar_lancamento($tra_id, $hoje = null)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return false;
+	$a = apagaveis(array($tra_id), $hoje);
+
+	return isset($a[(int)$tra_id]);
+}
+
+
+// APAGA UM LANÇAMENTO, com o retrato no histórico, no padrão de desfaz_pagamento(): a conferência
+// e a remoção na mesma transação, e cada DELETE conferido pelo número de linhas que o retrato
+// mostrou — um apagamento pela metade deixaria o razão torto (perna sem transação, ou rateio de
+// despesa que não existe mais).
+//
+// O motivo é opcional; vai para o histórico, cortado em 200 caracteres.
+//
+// CONTRATO: true quando apagou; false quando não pôde — sem permissão, fora do prazo, tipo
+// congelado, já apagado, ou uma gravação falhou (e aí nada muda).
+function apaga_lancamento($tra_id, $motivo = null, $hoje = null)
+{
+	if (!pode_apagar_lancamento($tra_id, $hoje)) return false;
+	$tra_id = (int)$tra_id;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	// trava a linha: entre conferir e apagar, ninguém mexe nela
+	$res = executa_sql("SELECT tra_id FROM transacoes WHERE tra_id = " . prep_para_bd($tra_id) . " FOR UPDATE");
+	$ok  = ($res && mysqli_fetch_array($res, MYSQLI_NUM));
+
+	$retrato = $ok ? retrato_da_transacao($tra_id) : null;
+	$ok = $ok && $retrato !== null;
+
+	if ($ok) $ok = grava_historico($tra_id, 'apagado', $retrato, $motivo);
+	if ($ok) $ok = executa_sql("DELETE FROM rateios WHERE rat_tra = " . prep_para_bd($tra_id)) === true
+	            && mysqli_affected_rows($conn_link) === count($retrato['rateios']);
+	if ($ok) $ok = executa_sql("DELETE FROM lancamentos WHERE lan_tra = " . prep_para_bd($tra_id)) === true
+	            && mysqli_affected_rows($conn_link) === count($retrato['pernas']);
+	if ($ok) $ok = executa_sql("DELETE FROM transacoes WHERE tra_id = " . prep_para_bd($tra_id)) === true
+	            && mysqli_affected_rows($conn_link) === 1;
+
+	// O COMMIT TAMBÉM PODE FALHAR, e aí o lançamento continua lá: dizer "apagado" levaria a
+	// pessoa a lançar o certo por cima, e ficaria em dobro.
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return (bool)$ok;
+}
+
+
 // ============================================================================
 // CAIXA DO NÚCLEO (spec §4)
 //

@@ -5734,6 +5734,11 @@ verifica("e com o historico de volta, as cinco respondem",
 // ============================================================================
 // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): docs/superpowers/specs/2026-11-30-correcao-na-avaliacao-design.md
 // ============================================================================
+// A sessão é guardada aqui e devolvida no fim do bloco: os testes de permissão abaixo ligam
+// papéis, e o "caminho de producao", depois do rollback, confere que nenhum usuário de fixture
+// sobrou na sessão.
+$sessao_cna = isset($_SESSION) ? $_SESSION : array();
+
 echo "\ncorrecao na avaliacao: esquema\n";
 verifica("transacoes tem tra_provisorio, default 0",
     valor_escalar("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE()
@@ -5818,6 +5823,83 @@ verifica("repasse ignora a marca", $prov($rep_prov) === '0');
 verifica("despesa da Rede marcada nasce provisoria", $prov($dr_prov) === '1');
 verifica("despesa da Rede sem marca nasce 0", $prov($tra_cna) === '0');
 
+echo "\ncorrecao na avaliacao: apagar\n";
+$tem_ap = function_exists('apagaveis') && function_exists('pode_apagar_lancamento') && function_exists('apaga_lancamento');
+$t_pg_cx = registra_pagamento($usr_a1, '2026-10-14 09:00:00', 25.00, $cx_a, null, null);
+$t_pg_rd = registra_pagamento($usr_a1, '2026-10-15 09:00:00', 15.00, $con_ori_cna, null, null);
+$t_desp  = $d_firme;                      // despesa de A, da seção anterior
+$t_rep   = $rep_prov;                     // repasse de A para a conta da Rede da seção
+$t_aj    = lanca_ajuste($cx_a, '2026-10-16 10:00:00', 5.00, 'ajuste de teste');
+$t_ab    = lanca_abertura_da_conta($con_a1, -10.00);
+$t_dr    = $tra_cna;                      // despesa da Rede 60/40
+$t_deb   = lanca_transacao('2026-10-17 10:00:00', 'debito_entrega', $con_a1, $con_ori_cna, 12.00, 'entrega teste');
+$t_est   = lanca_transacao('2026-10-17 11:00:00', 'estoque', $con_ori_cna, conta_de_contrapartida(), 7.00, 'estoque teste');
+$todos_ap = array($t_pg_cx, $t_pg_rd, $t_desp, $t_rep, $t_aj, $t_ab, $t_dr, $t_deb, $t_est);
+verifica("fixture: os nove lancamentos de tipos diferentes", count(array_filter($todos_ap, 'is_numeric')) === 9,
+    var_export($todos_ap, true));
+
+// Confere o conjunto INTEIRO: quem tem de entrar e, tão importante, quem tem de ficar de fora.
+$so_estes = function ($ids) use ($todos_ap, $tem_ap) {
+    if (!$tem_ap) return false;
+    $a = apagaveis($todos_ap, '2026-12-01');
+    foreach ($todos_ap as $t) if (isset($a[$t]) !== in_array($t, $ids)) return false;
+    return true;
+};
+
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_a);
+verifica("Rede apaga tudo menos o congelado",
+    $so_estes(array($t_pg_cx, $t_pg_rd, $t_desp, $t_rep, $t_aj, $t_ab, $t_dr)));
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
+verifica("nucleo A apaga o que e dele, sem abertura nem despesa da Rede",
+    $so_estes(array($t_pg_cx, $t_pg_rd, $t_desp, $t_rep, $t_aj)));
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_b);
+verifica("nucleo B nao apaga nada de A", $so_estes(array()));
+sessao_de_teste(array(), $nuc_a);
+verifica("cestante comum nao apaga nada", $so_estes(array()));
+sessao_de_teste(array(PAP_BETA_TESTER), $nuc_a);
+verifica("so Beta Tester, sem papel de financas, nao apaga nada", $so_estes(array()));
+
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_a);
+verifica("depois do prazo ninguem apaga", $tem_ap && apagaveis($todos_ap, '2027-01-01') === array());
+verifica("pode_apagar_lancamento concorda com apagaveis",
+    $tem_ap && pode_apagar_lancamento($t_desp, '2026-12-01') === true && pode_apagar_lancamento($t_deb, '2026-12-01') === false);
+verifica("ids malformados sao ignorados",
+    $tem_ap && apagaveis(array('1 abc', array(9), -3, 0), '2026-12-01') === array() && apagaveis('nada', '2026-12-01') === array());
+
+$con_pas_ap = conta_de_passagem();
+$t_pas4 = $con_pas_ap ? lanca_movimento_nucleo($nuc_a, 'repasse', '2026-10-15 12:00:00', 10.00, $con_pas_ap) : null;
+if ($t_pas4)   // o mesmo repasse para a conta de passagem que a suíte faz na linha ~2256
+    verifica("perna na conta de passagem marca o par",
+        $tem_ap && apagaveis(array($t_pas4), '2026-12-01')[$t_pas4]['par_de_passagem'] === true
+        && apagaveis(array($t_desp), '2026-12-01')[$t_desp]['par_de_passagem'] === false);
+
+$saldo_antes_ap  = saldo_da_conta($con_ori_cna);
+$perna_origem_ap = (float)pernas_de($t_dr)[$con_ori_cna];
+verifica("apagar a despesa da Rede some com transacao, pernas e rateio",
+    $tem_ap && apaga_lancamento($t_dr, 'lançada em dobro', '2026-12-01') === true
+    && valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = " . (int)$t_dr) === '0'
+    && valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . (int)$t_dr) === '0'
+    && valor_escalar("SELECT COUNT(*) FROM rateios WHERE rat_tra = " . (int)$t_dr) === '0');
+$antes_ap = json_decode((string)valor_escalar("SELECT trh_antes FROM transacoes_historico WHERE trh_tra = " . (int)$t_dr
+                                              . " AND trh_acao = 'apagado'"), true);
+verifica("o historico guarda o retrato com o rateio e o motivo",
+    valor_escalar("SELECT trh_motivo FROM transacoes_historico WHERE trh_tra = " . (int)$t_dr . " AND trh_acao = 'apagado'") === 'lançada em dobro'
+    && is_array($antes_ap) && count($antes_ap['rateios']) === 2 && count($antes_ap['pernas']) === 2);
+verifica("o saldo da conta de origem volta",
+    abs(saldo_da_conta($con_ori_cna) - ($saldo_antes_ap - $perna_origem_ap)) < 0.005,
+    "antes $saldo_antes_ap, perna $perna_origem_ap, depois " . saldo_da_conta($con_ori_cna));
+verifica("apagar de novo o mesmo id da false", $tem_ap && apaga_lancamento($t_dr, null, '2026-12-01') === false);
+verifica("congelado nao se apaga nem pela Rede", $tem_ap && apaga_lancamento($t_deb, null, '2026-12-01') === false
+    && valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = " . (int)$t_deb) === '1');
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_b);
+verifica("nucleo vizinho nao apaga, e nada some", $tem_ap && apaga_lancamento($t_pg_cx, null, '2026-12-01') === false
+    && valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = " . (int)$t_pg_cx) === '2');
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_a);
+verifica("o nucleo dono apaga o pagamento do proprio cestante", $tem_ap && apaga_lancamento($t_pg_cx, null, '2026-12-01') === true
+    && valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = " . (int)$t_pg_cx) === '0');
+
+
+$_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
 
 mysqli_rollback($conn_link);
 
