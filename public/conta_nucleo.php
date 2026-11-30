@@ -3,6 +3,7 @@
   // require_once e __DIR__ pelo mesmo motivo do conta_cestante.php: a página que
   // alcançar o menu antes daqui morreria por redeclaração de função.
   require_once(__DIR__ . "/financeiro.inc.php");
+  require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
 
   // DEPOIS DE GRAVAR, A TELA VOLTA NO MESMO RECORTE. Com um mês escolhido, volta no mês da data
   // lançada, para o lançamento novo aparecer na tabela: quem está em setembro e lança com a
@@ -93,6 +94,29 @@
       exit();
   }
 
+  // CORRIGIR UMA DESPESA NO LUGAR — correção na avaliação, até 31/12/2026. A regra (quem pode,
+  // o prazo, o que vale) é toda de edita_despesa_do_nucleo(): a tela só lê o formulário. Só por
+  // POST, e com ação própria, para não se confundir com o lançar logo abaixo.
+  if (request_get("action", "") === "corrigir_despesa"
+      && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
+  {
+      $data  = data_digitada(request_get("cd_dt", ""));
+      $valor = request_get("cd_valor", "");
+      $valor = is_string($valor) || is_int($valor) || is_float($valor)
+             ? (float)str_replace(',', '.', str_replace('.', '', trim((string)$valor))) : 0;
+
+      $ok = $data && edita_despesa_do_nucleo(request_get("tra_id", ""), $data, $valor,
+                request_get("cd_categoria", ""), request_get("cd_favorecido", ""),
+                request_get("cd_historico", ""), request_get("cd_comprovante", ""),
+                request_get("cd_provisorio", "") === "1");
+
+      adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
+          $ok ? "Despesa corrigida."
+              : "Não foi possível corrigir. Confira a data (dd/mm/aaaa, do corte até hoje), o valor e a categoria.");
+      redireciona(url_de_volta_ao_caixa($nuc_id, $ok ? $data : null));
+      exit();
+  }
+
   if (request_get("action", "") == ACAO_SALVAR)
   {
       // O nuc_id do POST NÃO é consultado aqui: o núcleo é o que já foi imposto e
@@ -123,6 +147,8 @@
                   'favorecido'  => request_get("mv_favorecido", ""),
                   'historico'   => request_get("mv_historico", ""),
                   'comprovante' => request_get("mv_comprovante", ""),
+                  // valor que ainda poderá ser alterado; a função só aceita em despesa
+                  'provisorio'  => request_get("mv_provisorio", "") === "1" && correcao_livre(),
               ));
 
       // A recusa não diz QUAL guarda barrou, de propósito: lanca_movimento_nucleo()
@@ -162,6 +188,7 @@
           'favorecido'  => campo_texto("mv_favorecido"),
           'historico'   => campo_texto("mv_historico"),
           'comprovante' => campo_texto("mv_comprovante"),
+          'provisorio'  => campo_texto("mv_provisorio"),
       );
 
       redireciona(url_de_volta_ao_caixa($nuc_id, $tra ? $data : null));
@@ -170,6 +197,7 @@
 
   top();
   abas_financeiras('nucleo', 'caixa');
+  aviso_da_correcao_livre();
 
   $extrato = extrato_do_nucleo($nuc_id);
   $nao_deu = ($extrato === null);
@@ -335,6 +363,15 @@
           </select>
         </div>
 
+        <?php if (correcao_livre()) { ?>
+        <div class="col-sm-4" id="bloco_provisorio">
+          <div class="checkbox" style="margin-top:25px;">
+            <label><input type="checkbox" id="mv_provisorio" name="mv_provisorio" value="1"<?php echo(rasc($rascunho, 'provisorio') === '1' ? ' checked' : ''); ?> />
+              valor ainda poderá ser alterado</label>
+          </div>
+        </div>
+        <?php } ?>
+
         <div class="col-sm-4" id="bloco_favorecido">
           <label for="mv_favorecido" id="rotulo_favorecido">Quem recebeu</label>
           <input type="text" id="mv_favorecido" name="mv_favorecido" class="form-control" maxlength="120"
@@ -415,6 +452,7 @@
     // Cada campo aparece só onde significa alguma coisa. Conta da Rede em despesa era
     // uma escolha que não mudava nada — o dinheiro foi para o motorista, não para lá.
     mostra('bloco_categoria',   v === 'despesa');
+    mostra('bloco_provisorio',  v === 'despesa');
     mostra('bloco_favorecido',  v === 'despesa' || v === 'receita' || v === 'custo_rede');
     mostra('bloco_rede',        v === 'repasse');
     mostra('bloco_produtor',    v === 'pagamento_produtor');
@@ -478,6 +516,19 @@
     // Mais recente primeiro na EXIBIÇÃO, como no extrato do cestante. O saldo corrente
     // de cada linha já veio somado em ordem cronológica por extrato_do_nucleo(); inverter
     // aqui não o recalcula — e é por isso que a soma acontece lá, e não na tela.
+    // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026). Uma pergunta para a página inteira: quem pode apagar
+    // o quê (apagaveis, a mesma regra do endpoint) e o que já foi corrigido (ids_corrigidos).
+    $ids_pagina = array();
+    foreach ($linhas_extrato as $l_) $ids_pagina[] = $l_['tra_id'];
+    $apag     = apagaveis($ids_pagina);
+    $corr     = ids_corrigidos($ids_pagina);
+    $corr_desp = correcao_livre() && pode_lancar_no_caixa($nuc_id);
+    $corr_ab   = correcao_livre() && financas_da_rede_na_sessao();
+    $volta_cx  = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id) . ($mes_extrato !== "" ? "&mes=" . urlencode($mes_extrato) : "");
+    $corrigir  = request_get("corrigir", "");
+    if (!is_string($corrigir) || !ctype_digit($corrigir)) $corrigir = "";
+    $categorias_cd = categorias_de_despesa();
+
     foreach (array_reverse($linhas_extrato) as $linha)
     {
         $comp      = trim((string)$linha['comprovante']);
@@ -493,6 +544,7 @@
         <?php if ($linha['categoria_rotulo'] !== '') { ?>
           <span class="label label-default"><?php echo(h($linha['categoria_rotulo'])); ?></span>
         <?php } ?>
+        <?php if (!empty($linha['provisorio'])) selo_provisorio(); ?>
         <?php
           // Em despesa e outra receita a contraparte é a conta de encanamento, cujo nome
           // não diz nada a ninguém: ali o que interessa é QUEM recebeu. No custo da Rede pago
@@ -523,8 +575,23 @@
         <?php } ?>
 
         <?php if (!empty($linha['editado_em'])) { ?>
-          <br><small class="text-muted"><em>descrição editada em <?php echo(h(date('d/m/Y', strtotime($linha['editado_em'])))); ?></em></small>
+          <br><small class="text-muted"><em><?php echo(isset($corr[$linha['tra_id']])
+              ? 'corrigido em ' . h(date('d/m', strtotime($linha['editado_em'])))
+              : 'descrição editada em ' . h(date('d/m/Y', strtotime($linha['editado_em'])))); ?></em></small>
         <?php } ?>
+
+        <?php
+          // As ações da correção na avaliação. "corrigir" só em despesa (as outras se apagam e se
+          // lançam de novo); a abertura se corrige pela Rede, com o valor como esta tela o mostra.
+          if ($linha['tipo'] === 'despesa' && $corr_desp && (string)$linha['tra_id'] !== $corrigir) { ?>
+          <br><a class="btn btn-link btn-xs" href="<?php echo(h($volta_cx)); ?>&amp;corrigir=<?php echo(h($linha['tra_id'])); ?>#cx-<?php echo(h($linha['tra_id'])); ?>"
+                 title="corrigir dia, valor, categoria ou descrição desta despesa">corrigir</a>
+        <?php }
+          if (isset($apag[$linha['tra_id']]))
+              botao_apagar_lancamento($linha['tra_id'], $volta_cx, $apag[$linha['tra_id']]['par_de_passagem']);
+          if ($linha['tipo'] === 'abertura' && $corr_ab)
+              formulario_corrigir_abertura($linha['tra_id'], -$linha['valor'], $volta_cx);
+        ?>
       </td>
       <?php
         // SINAL INVERTIDO NA EXIBIÇÃO, e só aqui. No razão a perna do caixa é negativa
@@ -543,6 +610,36 @@
       <td class="text-right<?php echo($valor_visto < 0 ? ' text-danger' : ''); ?>"><?php echo(formata_moeda($valor_visto)); ?></td>
       <td class="text-right<?php echo($saldo_visto < 0 ? ' text-danger' : ''); ?>"><?php echo(formata_moeda($saldo_visto)); ?></td>
     </tr>
+    <?php if ($linha['tipo'] === 'despesa' && $corr_desp && (string)$linha['tra_id'] === $corrigir) { ?>
+    <tr class="info" id="cx-<?php echo(h($linha['tra_id'])); ?>">
+      <td colspan="4">
+        <form method="post" action="conta_nucleo.php" class="form-inline">
+          <input type="hidden" name="action" value="corrigir_despesa" />
+          <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+          <?php if ($mes_extrato !== "") { ?><input type="hidden" name="mes" value="<?php echo(h($mes_extrato)); ?>" /><?php } ?>
+          <input type="hidden" name="tra_id" value="<?php echo(h($linha['tra_id'])); ?>" />
+          <label class="small">Dia <input type="text" name="cd_dt" class="form-control input-sm data" size="10"
+                 value="<?php echo(h(date('d/m/Y', strtotime($linha['dt'])))); ?>" /></label>
+          <label class="small">Valor <input type="text" name="cd_valor" inputmode="decimal" class="form-control input-sm" size="8"
+                 value="<?php echo(h(formata_moeda(abs($linha['valor'])))); ?>" /></label>
+          <label class="small">Categoria <select name="cd_categoria" class="form-control input-sm">
+            <?php foreach ($categorias_cd as $ch => $rot) { ?>
+            <option value="<?php echo(h($ch)); ?>"<?php echo($ch === $linha['categoria'] ? ' selected' : ''); ?>><?php echo(h($rot)); ?></option>
+            <?php } ?></select></label>
+          <label class="small">Quem recebeu <input type="text" name="cd_favorecido" maxlength="120" class="form-control input-sm"
+                 value="<?php echo(h($linha['favorecido'])); ?>" /></label>
+          <label class="small">Descrição <input type="text" name="cd_historico" maxlength="200" class="form-control input-sm"
+                 value="<?php echo(h($linha['historico'])); ?>" /></label>
+          <label class="small">Comprovante <input type="text" name="cd_comprovante" maxlength="300" class="form-control input-sm"
+                 value="<?php echo(h($linha['comprovante'])); ?>" placeholder="link ou como identificá-lo" /></label>
+          <div class="checkbox"><label class="small"><input type="checkbox" name="cd_provisorio" value="1"<?php echo(!empty($linha['provisorio']) ? ' checked' : ''); ?> />
+            valor ainda poderá ser alterado</label></div>
+          <button type="submit" class="btn btn-primary btn-sm">Salvar correção</button>
+          <a class="btn btn-link btn-sm" href="<?php echo(h($volta_cx)); ?>">cancelar</a>
+        </form>
+      </td>
+    </tr>
+    <?php } ?>
   <?php } ?>
   <?php if ($recorte) {
       // O PONTO DE PARTIDA do mês, na ponta de baixo (a mais antiga), como num extrato de banco.

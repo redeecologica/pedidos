@@ -6052,6 +6052,10 @@ if ($eq8r) foreach ($eq8r['custo']['rateio'] as $l) {
 }
 verifica("o equilibrio marca a linha de rateio provisoria, e so ela",
     $lin_p !== null && $lin_f !== null && ($lin_p['provisorio'] ?? null) === true && ($lin_f['provisorio'] ?? null) === false);
+$ext8 = extrato_do_nucleo($nuc_a); $lin8 = null; $lin8f = null;
+foreach ((array)$ext8 as $l) { if ((int)$l['tra_id'] === (int)$d8) $lin8 = $l; if ((int)$l['tra_id'] === (int)$t_desp) $lin8f = $l; }
+verifica("o extrato do caixa traz a marca em cada linha",
+    $lin8 !== null && $lin8f !== null && ($lin8['provisorio'] ?? null) === true && ($lin8f['provisorio'] ?? null) === false);
 
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação

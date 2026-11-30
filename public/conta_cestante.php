@@ -5,6 +5,7 @@
   // seguro; a simetria é para a página que vier depois e alcançar o menu antes daqui —
   // essa morreria por redeclaração de função.
   require_once(__DIR__ . "/financeiro.inc.php");
+  require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
 
   $usr_id = request_get("usr_id", isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : "");
 
@@ -147,6 +148,8 @@
   }
 
   top();
+  // o aviso é para quem corrige; o próprio cestante (Meu Saldo) não corrige nada
+  if (pode_lancar_pagamento()) aviso_da_correcao_livre();
 
   // A tela não decide nada sobre o saldo por conta própria: resumo_do_extrato()
   // traduz o extrato — inclusive o null de "a consulta não rodou" — num estado, e
@@ -278,6 +281,16 @@
 	    // atual como end($extrato)['saldo']. Inverter no modelo faria o resumo ler
 	    // a linha mais antiga como se fosse a de hoje — e em silêncio, porque a
 	    // lista continuaria ordenada, só que ao contrário.
+	    // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): uma pergunta para a página inteira — quem pode apagar
+	    // o quê (apagaveis, a mesma regra do endpoint) e o que já foi corrigido. Linha derivada da
+	    // entrega não tem tra_id e não entra.
+	    $ids_pagina = array();
+	    foreach ($extrato as $l_) if (!empty($l_['tra_id'])) $ids_pagina[] = $l_['tra_id'];
+	    $apag     = apagaveis($ids_pagina);
+	    $corr     = ids_corrigidos($ids_pagina);
+	    $corr_ab  = correcao_livre() && financas_da_rede_na_sessao();
+	    $volta_ex = "conta_cestante.php?usr_id=" . urlencode($usr_id);
+
 	    foreach (array_reverse($extrato) as $linha) {
 	      $em_edicao_tra = ($editar_tra !== "" && (int)$linha['tra_id'] === (int)$editar_tra
 	                        && !empty($linha['editavel']));
@@ -312,7 +325,9 @@
 			  // existir com carimbo: sem isto, o texto mudaria e a linha continuaria
 			  // dizendo que foi registrada por quem a criou, na data original.
 			  if (!empty($linha['editado_em'])) { ?>
-			  <br><small class="text-muted"><em>descrição editada em <?php echo(h(date('d/m/Y', strtotime($linha['editado_em'])))); ?></em></small>
+			  <br><small class="text-muted"><em><?php echo((!empty($linha['tra_id']) && isset($corr[$linha['tra_id']]))
+			      ? 'corrigido em ' . h(date('d/m', strtotime($linha['editado_em'])))
+			      : 'descrição editada em ' . h(date('d/m/Y', strtotime($linha['editado_em'])))); ?></em></small>
 			<?php } ?>
 
 			<?php
@@ -322,6 +337,15 @@
 			  if ($linha['situacao'] === 'gravado' && !empty($linha['editavel']) && !$em_edicao_tra && $pode_editar) { ?>
 			  &nbsp;<a class="btn btn-default btn-xs" href="conta_cestante.php?usr_id=<?php echo(h($usr_id)); ?>&amp;editar_tra=<?php echo(h($linha['tra_id'])); ?>" title="editar descrição e comprovante"><i class="glyphicon glyphicon-pencil"></i></a>
 			<?php } ?>
+
+			<?php
+			  // As ações da correção na avaliação: apagar (quem pode, pela mesma regra do endpoint) e, na
+			  // abertura, corrigir o valor (só a Rede). Aqui o valor aparece como está no razão.
+			  if (!empty($linha['tra_id']) && isset($apag[$linha['tra_id']]))
+			      botao_apagar_lancamento($linha['tra_id'], $volta_ex, $apag[$linha['tra_id']]['par_de_passagem']);
+			  if (!empty($linha['tra_id']) && $linha['tipo'] === 'abertura' && $corr_ab)
+			      formulario_corrigir_abertura($linha['tra_id'], $linha['valor'], $volta_ex);
+			?>
 		  </td>
 		  <td class="text-right"><?php echo(formata_moeda($linha['valor'])); ?></td>
 		  <td class="text-right"><?php echo(formata_moeda($linha['saldo'])); ?></td>

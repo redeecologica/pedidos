@@ -2296,8 +2296,13 @@ function ids_corrigidos($tra_ids)
 		if ((is_string($t) || is_int($t)) && ctype_digit((string)$t) && (int)$t > 0) $ids[(int)$t] = true;
 	if (!$ids) return array();
 
-	$res = executa_sql("SELECT DISTINCT trh_tra FROM transacoes_historico WHERE trh_acao = 'corrigido' "
-	                   . "AND trh_tra IN (" . implode(',', array_keys($ids)) . ")");
+	// O histórico tem de ser POSTERIOR ao lançamento: depois de um reinício do MySQL 5.6 o
+	// AUTO_INCREMENT volta a MAX(id)+1, e um id apagado no fim da tabela pode renascer noutro
+	// lançamento — que não pode herdar o "corrigido" do antigo.
+	$sql = "SELECT DISTINCT h.trh_tra FROM transacoes_historico h ";
+	$sql.= "JOIN transacoes t ON t.tra_id = h.trh_tra AND h.trh_dt >= t.tra_dt_registro ";
+	$sql.= "WHERE h.trh_acao = 'corrigido' AND h.trh_tra IN (" . implode(',', array_keys($ids)) . ")";
+	$res = executa_sql($sql);
 	if (!$res) return array();
 
 	$saida = array();
@@ -2709,7 +2714,7 @@ function extrato_do_nucleo($nuc_id)
 	// diria "despesa 45,00" sem dizer contra quem, e duas contas da Rede tornam isso
 	// ambíguo justamente onde a prestação de contas precisa ser específica.
 	$sql = "SELECT t.tra_id, t.tra_dt, t.tra_tipo, t.tra_categoria, t.tra_historico, ";
-	$sql.= "t.tra_comprovante, t.tra_dt_alteracao, t.tra_favorecido, l.lan_valor, ";
+	$sql.= "t.tra_comprovante, t.tra_dt_alteracao, t.tra_favorecido, t.tra_provisorio, l.lan_valor, ";
 	$sql.= "co.con_tipo contra_tipo, co.con_nome contra_nome, co.con_chave contra_chave, ";
 	$sql.= "n.nuc_nome_curto, f.forn_nome_curto, u.usr_nome_curto ";
 	$sql.= "FROM lancamentos l ";
@@ -2757,6 +2762,8 @@ function extrato_do_nucleo($nuc_id)
 			'valor'       => round((float)$row['lan_valor'], 2),
 			'comprovante' => (string)$row['tra_comprovante'],
 			'editado_em'  => $row['tra_dt_alteracao'],
+			// valor que ainda poderá ser alterado (correção na avaliação)
+			'provisorio'  => !empty($row['tra_provisorio']),
 		);
 	}
 

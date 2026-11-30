@@ -98,6 +98,11 @@ function script_da_correcao()
 	if ($saiu) return;
 	$saiu = true;
 ?>
+<style>
+  /* O .btn do Bootstrap põe display:inline-block e vence o atributo hidden (mesma especificidade,
+     declarado depois): sem isto o botão que abriu a confirmação continuaria na linha. */
+  .cna-acao [hidden] { display: none !important; }
+</style>
 <script>
   // Correção na avaliação: abre e fecha a confirmação na própria linha. O Enter não confirma.
   $(function () {
