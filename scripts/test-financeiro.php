@@ -5730,6 +5730,62 @@ verifica("e com o historico de volta, as cinco respondem",
     && is_array(resultado_do_nucleo($nuc_e2, $ano_eq, $mes_eq)) && is_array(resultado_da_rede($ano_eq))
     && is_array(balanco_da_chamada($cha_eq)));
 
+
+// ============================================================================
+// CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): docs/superpowers/specs/2026-11-30-correcao-na-avaliacao-design.md
+// ============================================================================
+echo "\ncorrecao na avaliacao: esquema\n";
+verifica("transacoes tem tra_provisorio, default 0",
+    valor_escalar("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE()
+                   AND table_name = 'transacoes' AND column_name = 'tra_provisorio'") === '0');
+verifica("transacoes_historico existe com as 7 colunas",
+    (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                        AND table_name = 'transacoes_historico'") === 7);
+
+echo "\ncorrecao na avaliacao: prazo, retrato e historico\n";
+$tem_cl = function_exists('correcao_livre');
+$tem_rt = function_exists('retrato_da_transacao') && function_exists('grava_historico');
+
+// A despesa da Rede de teste: 100,00 rateados 60/40 entre os dois primeiros núcleos das quotas de
+// hoje, saindo de uma conta de origem DESTA seção. A $con_origem de mais acima não serve: no meio
+// da suíte há trechos que desfazem a transação e recomeçam, e a conta já não existe aqui.
+$con_ori_cna = cria_conta('rede', array('con_nome' => 'Rede Origem Correcao', 'con_chave' => 'rede_origem_correcao'));
+if (!$con_ori_cna) $con_ori_cna = valor_escalar("SELECT con_id FROM contas WHERE con_chave = 'rede_origem_correcao'");
+$q_cna   = array_keys((array)quotas_de_rateio());
+$tra_cna = (count($q_cna) >= 2 && $con_ori_cna)
+    ? lanca_despesa_da_rede('2026-10-05', 'sistemas', 100.00, $con_ori_cna, 'Ação de março',
+                            array($q_cna[0] => 60.00, $q_cna[1] => 40.00))
+    : null;
+verifica("fixture: a despesa da Rede de teste foi lancada", $tra_cna > 0, var_export($tra_cna, true));
+
+verifica("prazo: 31/12/2026 ainda vale", $tem_cl && correcao_livre('2026-12-31') === true);
+verifica("prazo: 01/01/2027 ja nao vale", $tem_cl && correcao_livre('2027-01-01') === false);
+verifica("prazo: sem argumento e o dia de hoje no fuso do app",
+    $tem_cl && correcao_livre() === correcao_livre(date('Y-m-d')));
+verifica("prazo: data malformada nega", $tem_cl && correcao_livre('31/12/2026') === false
+    && correcao_livre(array('2026-12-01')) === false);
+
+$ret = $tem_rt ? retrato_da_transacao($tra_cna) : null;
+verifica("retrato traz a transacao, as duas pernas e o rateio",
+    $ret && $ret['transacao']['tra_tipo'] === 'despesa_rede' && count($ret['pernas']) === 2 && count($ret['rateios']) === 2,
+    var_export($ret, true));
+verifica("historico grava e o JSON volta igual, com acento",
+    $tem_rt && grava_historico($tra_cna, 'corrigido', $ret, 'teste') === true
+    && json_decode((string)valor_escalar("SELECT trh_antes FROM transacoes_historico WHERE trh_tra = " . (int)$tra_cna
+                                         . " ORDER BY trh_id DESC LIMIT 1"), true)['transacao']['tra_historico'] === 'Ação de março');
+verifica("o retrato vai escapado (\\u00e7), e cabe em utf8mb3",
+    strpos((string)valor_escalar("SELECT trh_antes FROM transacoes_historico WHERE trh_tra = " . (int)$tra_cna
+                                 . " ORDER BY trh_id DESC LIMIT 1"), chr(92) . 'u00e7') !== false);   // chr(92) é a barra: o texto escapado, e não o ç
+verifica("historico guarda o motivo e quem fez",
+    valor_escalar("SELECT CONCAT(trh_acao, '|', IFNULL(trh_motivo,''), '|', trh_usr) FROM transacoes_historico WHERE trh_tra = "
+                  . (int)$tra_cna . " ORDER BY trh_id DESC LIMIT 1")
+    === 'corrigido|teste|' . (int)(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0));
+verifica("historico recusa acao fora da lista", $tem_rt && grava_historico($tra_cna, 'sumiu', $ret) === false);
+verifica("retrato de id inexistente e null", $tem_rt && retrato_da_transacao(999999999) === null);
+verifica("retrato de id malformado e null", $tem_rt && retrato_da_transacao('1 abc') === null
+    && retrato_da_transacao(array(1)) === null);
+
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
@@ -5844,18 +5900,6 @@ verifica("sem o lado, o balao sai como sempre saiu (sem data-placement)",
 verifica("lado fora da lista e ignorado, e nada dele chega ao HTML",
     strpos($bal_estrano, "data-placement") === false && strpos($bal_estrano, "onmouseover") === false, $bal_estrano);
 verifica("texto vazio continua sem balao", $balao("x", "", "bottom") === "");
-
-
-// ============================================================================
-// CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): docs/superpowers/specs/2026-11-30-correcao-na-avaliacao-design.md
-// ============================================================================
-echo "\ncorrecao na avaliacao: esquema\n";
-verifica("transacoes tem tra_provisorio, default 0",
-    valor_escalar("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'transacoes' AND column_name = 'tra_provisorio'") === '0');
-verifica("transacoes_historico existe com as 7 colunas",
-    (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
-                        AND table_name = 'transacoes_historico'") === 7);
 
 
 echo "\n";

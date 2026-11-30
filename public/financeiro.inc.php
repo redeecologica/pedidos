@@ -1059,7 +1059,7 @@ function pode_lancar_ajuste($con_id)
 {
 	// Finanças e Administrador passam pelo Beta Tester; o papel do núcleo, não. Sem nenhum dos
 	// dois, nega antes de consultar.
-	$da_rede = pode_ver_financeiro() && (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
+	$da_rede = financas_da_rede_na_sessao();
 	$nuc_fin = nucleo_das_financas_da_sessao();
 	if (!$da_rede && !$nuc_fin) return false;
 
@@ -1932,6 +1932,113 @@ function desfaz_pagamento($tra_id)
 	}
 
 	return (bool)$ok;
+}
+
+
+// ============================================================================
+// CORREÇÃO NA AVALIAÇÃO (até 31/12/2026)
+//
+// A avaliação do piloto reconstrói setembro a novembro com números que chegam incompletos ou
+// estimados e só depois se acertam. Até o fim do prazo, quem lança pode corrigir a despesa (do
+// núcleo e da Rede) e a abertura no próprio lançamento, e apagar qualquer lançamento que não venha
+// do fechamento da chamada. Ajuste não serve para isso: o Fluxo o põe num bloco à parte e o
+// Equilíbrio não o soma, então a despesa estimada continuaria com o valor errado na categoria.
+//
+// A regra de sempre — dinheiro lançado não se reescreve — protege um número que alguém já leu e
+// discutiu. Na reconstrução, ninguém leu ainda. Por isso o prazo é uma data, e não uma janela pela
+// data do fato: em 1º/01 tudo volta sozinho, sem deploy.
+//
+// TODA correção e todo apagamento deixam o retrato do antes em transacoes_historico, gravado na
+// MESMA transação do banco que muda o lançamento: ou ele muda e o retrato fica, ou nada acontece.
+// Spec: docs/superpowers/specs/2026-11-30-correcao-na-avaliacao-design.md
+// ============================================================================
+
+if (!defined('CORRECAO_LIVRE_ATE')) define('CORRECAO_LIVRE_ATE', '2026-12-31');
+
+
+// O prazo vale até o dia, inclusive, no fuso do app (America/Sao_Paulo, em common.inc.php).
+// $hoje é injetável para os testes passarem pelos dois lados da virada sem mexer no relógio; em
+// produção vem vazio. O que não é 'Y-m-d' nega: prazo que não se lê não abre nada.
+function correcao_livre($hoje = null)
+{
+	if ($hoje === null) $hoje = date('Y-m-d');
+	if (!is_string($hoje) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $hoje)) return false;
+
+	return $hoje <= CORRECAO_LIVRE_ATE;
+}
+
+
+// Finanças ou Administrador da Rede, com Beta Tester: quem concilia o dinheiro da Rede. A mesma
+// condição que pode_lancar_ajuste() usa para "da Rede", agora num lugar só, porque a correção
+// também precisa dela (abertura, despesa da Rede, apagar o que é só da Rede).
+function financas_da_rede_na_sessao()
+{
+	return pode_ver_financeiro() && (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
+}
+
+
+// O RETRATO de um lançamento como ele está: a linha inteira de transacoes, as pernas e, na despesa
+// da Rede, o rateio. É o que vai para o histórico antes de corrigir ou apagar, e é com ele que um
+// apagamento errado se recoloca exatamente como era.
+//
+// CONTRATO: array('transacao' => array, 'pernas' => list, 'rateios' => list), ou null quando o
+// lançamento não existe, o id não é id, ou uma das consultas não roda.
+function retrato_da_transacao($tra_id)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return null;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return null;
+	$id = prep_para_bd((int)$tra_id);
+
+	$res = executa_sql("SELECT * FROM transacoes WHERE tra_id = " . $id);
+	if (!$res) return null;
+	$transacao = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$transacao) return null;
+
+	$res = executa_sql("SELECT lan_con, lan_valor FROM lancamentos WHERE lan_tra = " . $id . " ORDER BY lan_id");
+	if (!$res) return null;
+	$pernas = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$pernas[] = array('lan_con' => (int)$r['lan_con'], 'lan_valor' => round((float)$r['lan_valor'], 2));
+
+	$res = executa_sql("SELECT rat_nuc, rat_valor FROM rateios WHERE rat_tra = " . $id . " ORDER BY rat_nuc");
+	if (!$res) return null;
+	$rateios = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$rateios[] = array('rat_nuc' => (int)$r['rat_nuc'], 'rat_valor' => round((float)$r['rat_valor'], 2));
+
+	return array('transacao' => $transacao, 'pernas' => $pernas, 'rateios' => $rateios);
+}
+
+
+// Grava o retrato no histórico. Quem chama abre a transação: o retrato tem de entrar junto com a
+// mudança, e não antes nem depois dela.
+//
+// O JSON sai SEM JSON_UNESCAPED_UNICODE de propósito: o acento vira á, e o texto cabe em
+// utf8mb3 sem perda — a coluna é utf8, e caractere de quatro bytes seria cortado em silêncio.
+//
+// CONTRATO: true quando gravou; false quando a ação não é uma das duas, o retrato não é retrato,
+// o JSON não sai ou a gravação falha.
+function grava_historico($tra_id, $acao, $retrato, $motivo = null)
+{
+	if (!is_string($tra_id) && !is_int($tra_id)) return false;
+	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return false;
+	if ($acao !== 'corrigido' && $acao !== 'apagado') return false;
+	if (!is_array($retrato) || !isset($retrato['transacao'])) return false;
+
+	$json = json_encode($retrato);
+	if ($json === false) return false;
+
+	$motivo = (is_string($motivo) || is_int($motivo)) ? trim((string)$motivo) : '';
+	$motivo = mb_substr($motivo, 0, 200, 'UTF-8');
+
+	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0;
+	if ((!is_string($usr) && !is_int($usr)) || !ctype_digit((string)$usr)) $usr = 0;
+
+	$sql = "INSERT INTO transacoes_historico (trh_tra, trh_acao, trh_usr, trh_motivo, trh_antes) VALUES (";
+	$sql.= prep_para_bd((int)$tra_id) . ", " . prep_para_bd($acao) . ", " . prep_para_bd((int)$usr) . ", ";
+	$sql.= ($motivo === '' ? "NULL" : prep_para_bd($motivo)) . ", " . prep_para_bd($json) . ")";
+
+	return executa_sql($sql) === true;
 }
 
 
