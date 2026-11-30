@@ -5785,6 +5785,39 @@ verifica("retrato de id inexistente e null", $tem_rt && retrato_da_transacao(999
 verifica("retrato de id malformado e null", $tem_rt && retrato_da_transacao('1 abc') === null
     && retrato_da_transacao(array(1)) === null);
 
+echo "\ncorrecao na avaliacao: valor que ainda podera ser alterado\n";
+// Os núcleos A e B desta seção, cada um com caixa e um cestante. Servem às seções seguintes.
+$nuc_a = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuccna_a', 'Nucleo correcao A', 0)");
+$nuc_b = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuccna_b', 'Nucleo correcao B', 0)");
+$cx_a  = conta_do_nucleo($nuc_a) ?: cria_conta('nucleo', array('con_nuc' => $nuc_a, 'con_nome' => 'Caixa correcao A'));
+$cx_b  = conta_do_nucleo($nuc_b) ?: cria_conta('nucleo', array('con_nuc' => $nuc_b, 'con_nome' => 'Caixa correcao B'));
+$usr_a1 = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Cestante correcao A1','cnaa1','cna-a1@dev.local','x','0'," . (int)$nuc_a . ")");
+$usr_b1 = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Cestante correcao B1','cnab1','cna-b1@dev.local','x','0'," . (int)$nuc_b . ")");
+$con_a1 = conta_do_cestante($usr_a1, true);
+$con_b1 = conta_do_cestante($usr_b1, true);
+verifica("fixture: nucleos, caixas e cestantes da secao", $nuc_a && $nuc_b && $cx_a && $cx_b && $con_a1 && $con_b1,
+    var_export(array($nuc_a, $nuc_b, $cx_a, $cx_b, $con_a1, $con_b1), true));
+
+$prov = function ($id) { return (string)valor_escalar("SELECT tra_provisorio FROM transacoes WHERE tra_id = " . (int)$id); };
+$d_prov   = lanca_movimento_nucleo($nuc_a, 'despesa', '2026-10-10 10:00:00', 45.00, null,
+                array('categoria' => 'passagens', 'provisorio' => true));
+$d_firme  = lanca_movimento_nucleo($nuc_a, 'despesa', '2026-10-11 10:00:00', 30.00, null,
+                array('categoria' => 'passagens'));
+$rep_prov = lanca_movimento_nucleo($nuc_a, 'repasse', '2026-10-12 10:00:00', 20.00, $con_ori_cna,
+                array('provisorio' => true));
+$dr_prov  = (count($q_cna) >= 1)
+    ? lanca_despesa_da_rede('2026-10-13', 'sistemas', 50.00, $con_ori_cna, 'provisoria', array($q_cna[0] => 50.00), null, true)
+    : null;
+verifica("fixture: os quatro lancamentos", $d_prov && $d_firme && $rep_prov && $dr_prov,
+    var_export(array($d_prov, $d_firme, $rep_prov, $dr_prov), true));
+verifica("despesa do nucleo marcada nasce provisoria", $prov($d_prov) === '1');
+verifica("despesa do nucleo sem marca nasce 0", $prov($d_firme) === '0');
+verifica("repasse ignora a marca", $prov($rep_prov) === '0');
+verifica("despesa da Rede marcada nasce provisoria", $prov($dr_prov) === '1');
+verifica("despesa da Rede sem marca nasce 0", $prov($tra_cna) === '0');
+
 
 mysqli_rollback($conn_link);
 

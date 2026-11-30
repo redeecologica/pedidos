@@ -40,6 +40,9 @@ function lanca_transacao($dt, $tipo, $con_debitada, $con_creditada, $valor, $his
 	$categoria    = isset($extras['categoria'])    ? prep_para_bd($extras['categoria'])    : "NULL";
 	// quem recebeu, quando o outro lado não tem conta — o motorista, quem levou a carga
 	$favorecido   = isset($extras['favorecido'])   ? prep_para_bd($extras['favorecido'])   : "NULL";
+	// valor que ainda poderá ser alterado (correção na avaliação). Quem decide se o tipo aceita a
+	// marca é quem chama: só despesa a repassa.
+	$provisorio   = !empty($extras['provisorio']) ? "1" : "0";
 	$usr          = isset($_SESSION['usr.id'])     ? prep_para_bd($_SESSION['usr.id'])     : "0";
 
 	// MySQL não aninha transação: um BEGIN dentro de outra faz COMMIT implícito
@@ -50,9 +53,9 @@ function lanca_transacao($dt, $tipo, $con_debitada, $con_creditada, $valor, $his
 	$nossa = empty($financeiro_em_transacao);
 	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
 
-	$sql = "INSERT INTO transacoes (tra_dt, tra_tipo, tra_cha, tra_historico, tra_comprovante, tra_obs, tra_categoria, tra_favorecido, tra_usr_registro) ";
+	$sql = "INSERT INTO transacoes (tra_dt, tra_tipo, tra_cha, tra_historico, tra_comprovante, tra_obs, tra_categoria, tra_favorecido, tra_provisorio, tra_usr_registro) ";
 	$sql.= "VALUES (" . prep_para_bd($dt) . ", " . prep_para_bd($tipo) . ", $cha, ";
-	$sql.= prep_para_bd($historico) . ", $comprovante, $obs, $categoria, $favorecido, $usr)";
+	$sql.= prep_para_bd($historico) . ", $comprovante, $obs, $categoria, $favorecido, $provisorio, $usr)";
 
 	if (!executa_sql($sql)) { if ($nossa) { mysqli_rollback($conn_link); $financeiro_em_transacao = false; } return null; }
 	$tra_id = id_inserido();
@@ -2263,6 +2266,9 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 		'obs'         => isset($extras['obs'])         ? $extras['obs']         : null,
 	);
 	if ($tipo === 'despesa') $campos['categoria'] = $categoria;
+	// A marca de valor que ainda poderá ser alterado é só de despesa: é a despesa estimada que a
+	// avaliação corrige depois. Nos outros tipos o extra é ignorado.
+	if ($tipo === 'despesa' && !empty($extras['provisorio'])) $campos['provisorio'] = true;
 
 	// Quem recebeu, quando o outro lado não tem conta. Só faz sentido nos dois tipos que
 	// usam a contrapartida: em repasse e pagamento a produtor o favorecido É a conta, e
@@ -2804,7 +2810,7 @@ function sugere_rateio($valor, $regra)
 //
 // CONTRATO: tra_id, ou null quando não pôde virar lançamento.
 function lanca_despesa_da_rede($dt, $categoria, $valor, $con_origem, $historico, $rateio,
-                              $comprovante = null)
+                              $comprovante = null, $provisorio = false)
 {
 	$categorias = categorias_de_despesa_da_rede();
 	$categoria  = (is_string($categoria) || is_int($categoria)) ? trim((string)$categoria) : '';
@@ -2858,6 +2864,8 @@ function lanca_despesa_da_rede($dt, $categoria, $valor, $con_origem, $historico,
 	$extras = array('categoria' => $categoria);
 	$comprovante = (is_string($comprovante) || is_int($comprovante)) ? trim((string)$comprovante) : '';
 	if ($comprovante !== '') $extras['comprovante'] = $comprovante;
+	// valor que ainda poderá ser alterado (correção na avaliação)
+	if ($provisorio) $extras['provisorio'] = true;
 
 	$tra = lanca_transacao($dt, 'despesa_rede', $con_rede, $con_origem, $valor, $historico, $extras);
 
