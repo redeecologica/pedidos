@@ -6196,8 +6196,17 @@ verifica("mes sem lancamento: nenhuma linha, e o saldo de antes e o ultimo saldo
 verifica("mes invalido e recusado (null): 13, sem zero, texto e array",
     recorte_do_mes($ext_fx, '2026-13') === null && recorte_do_mes($ext_fx, '2026-9') === null
         && recorte_do_mes($ext_fx, 'setembro') === null && recorte_do_mes($ext_fx, array('2026-09')) === null);
-verifica("extrato vazio: nenhum mes, e o recorte parte do zero",
-    meses_do_extrato(array()) === array() && recorte_do_mes(array(), '2026-09') === array('linhas' => array(), 'saldo_anterior' => 0.0));
+verifica("extrato vazio: nenhum mes, e o recorte parte do zero e termina no zero",
+    meses_do_extrato(array()) === array()
+    && recorte_do_mes(array(), '2026-09') === array('linhas' => array(), 'saldo_anterior' => 0.0, 'saldo_final' => 0.0));
+// O SALDO NO FIM DO MÊS, para o topo do caixa mostrar ao lado do de hoje: é o da última linha do mês,
+// e o mês sem lançamento termina com o saldo com que começou.
+verifica("o recorte diz o saldo no fim do mes: o da ultima linha dele",
+    isset($rec_out['saldo_final'], $rec_set['saldo_final'])
+    && abs($rec_out['saldo_final'] - (-120.00)) < 0.005 && abs($rec_set['saldo_final'] - (-70.00)) < 0.005,
+    json_encode(array($rec_out, $rec_set)));
+verifica("mes sem lancamento termina com o saldo com que comecou",
+    isset($rec_dez['saldo_final']) && abs($rec_dez['saldo_final'] - (-100.00)) < 0.005, json_encode($rec_dez));
 verifica("o mes por extenso, e vazio quando nao e mes",
     rotulo_do_mes('2026-09') === 'setembro de 2026' && rotulo_do_mes('2026-03') === 'março de 2026' && rotulo_do_mes('x') === '');
 

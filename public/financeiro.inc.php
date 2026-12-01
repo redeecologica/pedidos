@@ -5524,8 +5524,12 @@ function extrato_do_produtor($forn_id, $de = null)
 // que é o saldo da última linha anterior a ele (zero quando não há nenhuma). As linhas precisam
 // vir em ordem cronológica, como extrato_do_nucleo() as devolve.
 //
+// O SALDO NO FIM DO MÊS vem junto: é o da última linha do mês, e o mês sem lançamento termina com o
+// saldo com que começou. É o que o topo do caixa mostra ao lado do saldo de hoje quando há um mês
+// escolhido — "em 30/09", com a data, e não "saldo do mês", que se leria como o resultado do mês.
+//
 // CONTRATO: $mes no formato 'AAAA-MM'. Devolve array('linhas' => as linhas do mês, na mesma
-// ordem, 'saldo_anterior' => float), ou null quando $mes não é um mês válido.
+// ordem, 'saldo_anterior' => float, 'saldo_final' => float), ou null quando $mes não é um mês válido.
 function recorte_do_mes($extrato, $mes)
 {
 	if (!mes_valido($mes)) return null;
@@ -5537,7 +5541,8 @@ function recorte_do_mes($extrato, $mes)
 		if ($m < $mes) $anterior = (float)$l['saldo'];
 		else if ($m === $mes) $linhas[] = $l;
 	}
-	return array('linhas' => $linhas, 'saldo_anterior' => round($anterior, 2));
+	$final = $linhas ? (float)$linhas[count($linhas) - 1]['saldo'] : $anterior;
+	return array('linhas' => $linhas, 'saldo_anterior' => round($anterior, 2), 'saldo_final' => round($final, 2));
 }
 
 // Os meses que têm lançamento no extrato, do mais novo para o mais antigo, como 'AAAA-MM'.

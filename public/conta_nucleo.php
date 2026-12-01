@@ -274,24 +274,49 @@
 <br>
 <?php } ?>
 
+<?php
+  // O SALDO DE HOJE, SEMPRE. Com um mês PASSADO escolhido, o saldo no último dia dele vem ao lado,
+  // com a data ("em 31/10"). "Saldo do mês" ficou de fora de propósito: lê-se como o resultado do
+  // mês (o que entrou menos o que saiu), e não como o saldo no fim dele — e é justamente leitura
+  // diferente por pessoa diferente que o topo não pode ter. No mês corrente os dois seriam o mesmo.
+  $fim_mes = (!$nao_deu && $recorte && $mes_extrato !== "" && $mes_extrato < date('Y-m'))
+           ? array('saldo'  => $recorte['saldo_final'],
+                   'quando' => 'em ' . date('d/m', strtotime($mes_extrato . '-01 +1 month -1 day')))
+           : null;
+
+  // saldo null é "a consulta não rodou", e não "o caixa está zerado". Numa tela de
+  // caixa a segunda leitura vira "não deve nada", que é a mentira mais cara do módulo.
+  //
+  // A SITUAÇÃO EM TEXTO, e não em selo colorido: dinheiro em caixa é o estado normal de
+  // um núcleo, e o selo vermelho fazia parecer erro. O vermelho fica só para quando o
+  // saldo não pôde ser calculado, que é erro de verdade.
+  //
+  // Cada cifra é um bloco que não quebra por dentro (inline-block + nowrap): no celular a segunda
+  // desce inteira para a linha de baixo, em vez de partir "Em caixa em" de "31/10: R$ 80,00".
+  $mostra_saldo = function ($saldo, $quando) {
+      echo('<span style="display:inline-block; white-space:nowrap; margin-right:2em;">');
+      if ($saldo < -0.005)
+          echo('Em caixa ' . h($quando) . ': <strong>R$ ' . h(formata_moeda(-$saldo)) . '</strong>');
+      else if ($saldo > 0.005)
+          echo('A receber da Rede ' . h($quando) . ': <strong>R$ ' . h(formata_moeda($saldo)) . '</strong>');
+      else
+          echo('<strong class="text-success">Em dia ' . h($quando) . '</strong>');
+      echo('</span>');
+  };
+  $explica_hoje = $nao_deu ? '' : (($saldo < -0.005) ? 'dinheiro que entrou e ainda não saiu — vai virar repasse ou despesa'
+                                : (($saldo > 0.005) ? 'o núcleo gastou mais do que recebeu' : ''));
+?>
 <p id="situacao-caixa" style="font-size:larger;">
-  <?php
-    // saldo null é "a consulta não rodou", e não "o caixa está zerado". Numa tela de
-    // caixa a segunda leitura vira "não deve nada", que é a mentira mais cara do módulo.
-    //
-    // A SITUAÇÃO EM TEXTO, e não em selo colorido: dinheiro em caixa é o estado normal de
-    // um núcleo, e o selo vermelho fazia parecer erro. O vermelho fica só para quando o
-    // saldo não pôde ser calculado, que é erro de verdade.
-    if ($nao_deu) { ?>
+  <?php if ($nao_deu) { ?>
     <span class="label label-danger">não foi possível calcular o saldo</span>
-  <?php } else if ($saldo < -0.005) { ?>
-    Em caixa: <strong>R$ <?php echo(formata_moeda(-$saldo)); ?></strong>
-    <small class="text-muted">&nbsp;dinheiro que entrou e ainda não saiu — vai virar repasse ou despesa</small>
-  <?php } else if ($saldo > 0.005) { ?>
-    A receber da Rede: <strong>R$ <?php echo(formata_moeda($saldo)); ?></strong>
-    <small class="text-muted">&nbsp;o núcleo gastou mais do que recebeu</small>
   <?php } else { ?>
-    <strong class="text-success">Em dia</strong>
+    <?php $mostra_saldo($saldo, 'hoje'); ?>
+    <?php if (!$fim_mes && $explica_hoje !== '') { ?><small class="text-muted"><?php echo(h($explica_hoje)); ?></small><?php } ?>
+    <?php if ($fim_mes) { ?>
+    <?php $mostra_saldo($fim_mes['saldo'], $fim_mes['quando']); ?>
+    <br><small class="text-muted">"hoje" conta todos os lançamentos até agora;
+      <span style="white-space:nowrap;">"<?php echo(h($fim_mes['quando'])); ?>"</span> é o saldo no último dia do mês escolhido.</small>
+    <?php } ?>
   <?php } ?>
 </p>
 
