@@ -6229,6 +6229,24 @@ verifica("lado fora da lista e ignorado, e nada dele chega ao HTML",
 verifica("texto vazio continua sem balao", $balao("x", "", "bottom") === "");
 
 
+// ---------------------------------------------------------------------------
+echo "\naviso da correcao livre: o texto do topo das telas\n";
+// ---------------------------------------------------------------------------
+// Até o prazo, o aviso diz o que vem depois dele: o congelamento dos valores passados dos
+// cestantes, e não mais "as regras de sempre". O dia entra por parâmetro, como em
+// correcao_livre(), para o teste não depender da data de hoje.
+require_once "/var/www/html/correcao.inc.php";
+$aviso = function ($hoje) { ob_start(); aviso_da_correcao_livre($hoje); return ob_get_clean(); };
+$av_dentro = $aviso('2026-12-01');
+verifica("dentro do prazo, o aviso diz ate quando se corrige",
+    strpos($av_dentro, 'Até 31/12, lançamentos podem ser corrigidos ou apagados.') !== false, $av_dentro);
+verifica("e diz que depois vem o congelamento dos valores passados dos cestantes",
+    strpos($av_dentro, 'Depois dessa data, adotaremos um padrão de congelamento para evitar mudanças em '
+                     . 'valores passados de débitos e créditos de cestantes.') !== false
+    && strpos($av_dentro, 'regras de sempre') === false, $av_dentro);
+verifica("depois do prazo, nenhum aviso", $aviso('2027-01-01') === '', $aviso('2027-01-01'));
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";

@@ -11,14 +11,19 @@
 
 
 // O aviso no topo das telas, só enquanto a correção está aberta. A data vem da constante, para o
-// texto acompanhar se o prazo for prorrogado.
-function aviso_da_correcao_livre()
+// texto acompanhar se o prazo for prorrogado. Depois do prazo vem o congelamento dos valores
+// passados dos cestantes, e o aviso já diz isso. O texto é longo para o celular, então sai em letra
+// um pouco menor que a da tela (13px em vez de 14px) e com menos margem interna.
+//
+// $hoje ('Y-m-d') existe para os testes, como em correcao_livre().
+function aviso_da_correcao_livre($hoje = null)
 {
-	if (!correcao_livre()) return;
+	if (!correcao_livre($hoje)) return;
 
 	$ate = date('d/m', strtotime(CORRECAO_LIVRE_ATE));
-	echo('<div class="alert alert-info cna-aviso">Até ' . h($ate) . ', lançamentos podem ser corrigidos ou apagados. '
-	   . 'Depois dessa data, voltam as regras de sempre.</div>');
+	echo('<div class="alert alert-info cna-aviso" style="font-size: 13px; padding: 10px 15px;">Até ' . h($ate)
+	   . ', lançamentos podem ser corrigidos ou apagados. Depois dessa data, adotaremos um padrão de '
+	   . 'congelamento para evitar mudanças em valores passados de débitos e créditos de cestantes.</div>');
 }
 
 
