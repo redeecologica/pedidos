@@ -3771,6 +3771,30 @@ verifica("e a posicao do produtor ja conta esse pagamento, sem precisar saber qu
     $linha_pp !== null && round($linha_pp['pago'], 2) == 250.00,
     var_export($linha_pp, true));
 
+// QUANTO A POSICAO LE DO BANCO. Ela filtra pela data da entrega, mas chamadas nao tem indice
+// nessa data, e o MySQL 5.6 comecava a juncao pelos fornecedores: lia toda a chamadaprodutos
+// desde 2013, uma vez por versao de produto, para jogar quase tudo fora na ultima juncao. Na
+// producao eram ~1,6 s por chamada, duas por abertura de A Pagar Produtores (504 em 02/12/2026).
+// Comecando pelas chamadas do periodo, le so as entregas dele.
+$linhas_lidas = function () {
+	$s = 0;
+	$res = executa_sql("SHOW SESSION STATUS LIKE 'Handler_read%'");
+	while ($res && ($r = mysqli_fetch_array($res, MYSQLI_NUM))) $s += (int)$r[1];
+	return $s;
+};
+$lidas_antes = $linhas_lidas();
+posicao_dos_produtores('2026-04-01', '2026-05-01');
+$lidas = $linhas_lidas() - $lidas_antes;
+verifica("a posicao dos produtores le so as entregas do periodo (menos de 100 mil linhas do banco)",
+    $lidas < 100000, "linhas lidas: $lidas");
+// A ORDEM NAO PODE DEPENDER DAS ESTATISTICAS. Aqui o otimizador ja comeca pelas chamadas, e a
+// contagem acima passa; na producao, com as estatisticas velhas, ele comecava pelos fornecedores.
+// Duas execucoes de ANALYZE TABLE seguidas chegaram a dar planos opostos. A consulta fixa a ordem.
+$sql_ar = function_exists('sql_a_receber_dos_produtores') ? sql_a_receber_dos_produtores('2026-04-01', '2026-05-01') : '';
+verifica("o a receber dos produtores comeca pelas chamadas do periodo e fixa a ordem da juncao (STRAIGHT_JOIN)",
+    strpos($sql_ar, 'STRAIGHT_JOIN') !== false && preg_match('/FROM\s+chamadas\s+c\s+JOIN\s+chamadaprodutos\s+cp/', $sql_ar) === 1,
+    $sql_ar);
+
 // COMPROVANTE, como no pagamento de cestante: e o que transforma "consta que pagamos" em
 // "aqui esta". Quem cobra de novo por engano e justamente quem nao achou o registro.
 $tra_comp = lanca_pagamento_a_produtor_da_rede('2026-04-17', $con_forn_t, 15.00, $con_origem,

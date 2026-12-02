@@ -5374,15 +5374,19 @@ function posicao_da_rede()
 // como "—", porque lá só o lado do PAGO existe e um número isolado diria o inverso da
 // verdade: que o produtor deve à Rede.
 //
-// CONTRATO: array (vazio quando não há produtor com movimento), ou null quando a consulta
-// não roda.
-function posicao_dos_produtores($de, $ate)
+// O A RECEBER DE CADA PRODUTOR NO PERÍODO, em SQL. A junção COMEÇA PELAS CHAMADAS do período e a
+// ordem é fixa (STRAIGHT_JOIN). chamadas não tem índice em cha_dt_entrega, e com as estatísticas
+// velhas da produção o MySQL 5.6 começava pelos fornecedores: lia toda a chamadaprodutos desde
+// 2013, uma vez por versão de produto (~1,5 milhão de leituras), para filtrar a data só na última
+// junção. Eram ~1,6 s por consulta, duas por abertura de A Pagar Produtores (504 em 02/12/2026);
+// começando pelas chamadas, ~0,03 s, com o mesmo resultado. A ordem não pode ficar a critério do
+// otimizador: duas execuções seguidas de ANALYZE TABLE chegaram a dar planos opostos.
+function sql_a_receber_dos_produtores($de, $ate)
 {
-	// ---- o que ele tem a receber pelo que entregou ----
-	$sql = "SELECT f.forn_id, f.forn_nome_curto nome, f.forn_archive, ";
+	$sql = "SELECT STRAIGHT_JOIN f.forn_id, f.forn_nome_curto nome, f.forn_archive, ";
 	$sql.= "SUM(cp.chaprod_recebido_confirmado * p.prod_valor_compra) v ";
-	$sql.= "FROM chamadaprodutos cp ";
-	$sql.= "JOIN chamadas c   ON c.cha_id = cp.chaprod_cha ";
+	$sql.= "FROM chamadas c ";
+	$sql.= "JOIN chamadaprodutos cp ON cp.chaprod_cha = c.cha_id ";
 	$sql.= "JOIN produtos p   ON p.prod_id = cp.chaprod_prod ";
 	$sql.= "  AND p.prod_ini_validade <= c.cha_dt_entrega AND p.prod_fim_validade >= c.cha_dt_entrega ";
 	$sql.= "JOIN fornecedores f ON f.forn_id = p.prod_forn ";
@@ -5390,8 +5394,15 @@ function posicao_dos_produtores($de, $ate)
 	$sql.= "AND c.cha_dt_entrega >= " . prep_para_bd($de) . " ";
 	$sql.= "AND c.cha_dt_entrega <  " . prep_para_bd($ate) . " ";
 	$sql.= "GROUP BY f.forn_id";
+	return $sql;
+}
 
-	$res = executa_sql($sql);
+// CONTRATO: array (vazio quando não há produtor com movimento), ou null quando a consulta
+// não roda.
+function posicao_dos_produtores($de, $ate)
+{
+	// ---- o que ele tem a receber pelo que entregou ----
+	$res = executa_sql(sql_a_receber_dos_produtores($de, $ate));
 	if (!$res) return null;
 
 	$linhas = array();
