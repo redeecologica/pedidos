@@ -1822,18 +1822,32 @@ function ultimo_pagamento($extrato)
 }
 
 
-// JÁ HÁ UM PAGAMENTO IGUAL? Mesmo cestante, mesmo dia, mesmo valor.
+// Quantos dias, para cada lado, um pagamento igual ainda parece o mesmo.
+//
+// SEIS, e não sete: no histórico real (367 pagamentos de setembro a novembro de 2026,
+// inclusive os apagados), todo par legítimo de pagamentos iguais do mesmo cestante estava
+// a exatamente 7 dias — quem paga o mesmo valor toda semana. Com 6 dias, o único aviso
+// teria sido uma duplicata de verdade (o mesmo pagamento lançado com um dia de
+// diferença); com 7, mais dez alarmes falsos, e um aviso que toca toda semana deixa de
+// ser lido. A duplicata de exatamente uma semana não se distingue do pagamento semanal
+// pelos dados do sistema (nem pelo saldo); quem a pega é a conferência com a planilha.
+if (!defined('JANELA_PAGAMENTO_REPETIDO_DIAS')) define('JANELA_PAGAMENTO_REPETIDO_DIAS', 6);
+
+
+// JÁ HÁ UM PAGAMENTO IGUAL POR PERTO? Mesmo cestante, mesmo valor, até
+// JANELA_PAGAMENTO_REPETIDO_DIAS dias antes ou depois.
 //
 // A tela registra com um Enter, e duas pessoas recuperando o mesmo mês — ou a mesma
-// pessoa depois de recarregar a página — lançariam o mesmo pagamento duas vezes. A
-// pergunta é só a do caso inequívoco, dia e valor iguais: uma janela de dias pegaria
-// quem paga o mesmo valor toda semana.
+// pessoa depois de recarregar a página, ou com a data trocada por um dia — lançariam
+// o mesmo pagamento duas vezes.
 //
 // NÃO RECUSA NADA. Devolve a suspeita, e quem decide é a pessoa, na tela. Só o TIPO
 // pagamento conta: crédito por ajuste soma do mesmo lado na conta do cestante, e não é
-// o mesmo fato.
+// o mesmo fato. Pagamento apagado também não: ele sai de transacoes.
 //
-// CONTRATO: bool; null quando a consulta não roda.
+// CONTRATO: o dia ('Y-m-d') do pagamento igual mais próximo — no empate, o mais
+// antigo —, para a pergunta dizer qual é; false quando não há nenhum ou a entrada não
+// serve; null quando a consulta não roda (e a tela registra sem perguntar, como antes).
 function pagamento_repetido($usr_id, $dt, $valor)
 {
 	if (!is_string($usr_id) && !is_int($usr_id)) return false;
@@ -1843,21 +1857,47 @@ function pagamento_repetido($usr_id, $dt, $valor)
 	if ($valor <= 0) return false;
 
 	$dia = substr($dt, 0, 10);
+	$t   = strtotime($dia);
+	if ($t === false) return false;
+	$de  = date('Y-m-d', strtotime('-' . JANELA_PAGAMENTO_REPETIDO_DIAS . ' days', $t));
+	$ate = date('Y-m-d', strtotime('+' . JANELA_PAGAMENTO_REPETIDO_DIAS . ' days', $t));
 
 	// a perna do cestante num pagamento é +valor: ele passa a dever menos
-	$sql = "SELECT 1 FROM transacoes t ";
+	$sql = "SELECT DATE(t.tra_dt) FROM transacoes t ";
 	$sql.= "JOIN lancamentos l ON l.lan_tra = t.tra_id ";
 	$sql.= "JOIN contas c ON c.con_id = l.lan_con AND c.con_tipo = 'cestante' ";
 	$sql.= "WHERE c.con_usr = " . prep_para_bd((int)$usr_id) . " AND t.tra_tipo = 'pagamento' ";
-	$sql.= "AND t.tra_dt >= " . prep_para_bd($dia . " 00:00:00") . " ";
-	$sql.= "AND t.tra_dt <= " . prep_para_bd($dia . " 23:59:59") . " ";
+	$sql.= "AND t.tra_dt >= " . prep_para_bd($de . " 00:00:00") . " ";
+	$sql.= "AND t.tra_dt <= " . prep_para_bd($ate . " 23:59:59") . " ";
 	$sql.= "AND ABS(l.lan_valor - " . prep_para_bd($valor) . ") < 0.005 ";
+	$sql.= "ORDER BY ABS(DATEDIFF(t.tra_dt, " . prep_para_bd($dia) . ")), t.tra_dt ";
 	$sql.= "LIMIT 1";
 
 	$res = executa_sql($sql);
 	if (!$res) return null;
 
-	return (bool)mysqli_fetch_array($res, MYSQLI_NUM);
+	$achado = mysqli_fetch_array($res, MYSQLI_NUM);
+	return $achado ? (string)$achado[0] : false;
+}
+
+
+// A PERGUNTA da tela quando pagamento_repetido() aponta um dia. Diz o dia do pagamento
+// que já existe e, quando não é o mesmo, a distância ("1 dia antes deste"), para a
+// pessoa achar o outro no extrato sem fazer conta.
+function texto_do_pagamento_repetido($nome, $valor, $dt_existente, $dt_novo)
+{
+	$quem  = (is_string($nome) && trim($nome) !== '') ? $nome : "Esta pessoa";
+	$dia_e = substr((string)$dt_existente, 0, 10);
+	$dia_n = substr((string)$dt_novo, 0, 10);
+
+	$txt = $quem . " já tem um pagamento de R$ " . formata_moeda($valor)
+		 . " em " . date('d/m/Y', strtotime($dia_e));
+	$dif = (int)round((strtotime($dia_n) - strtotime($dia_e)) / 86400);
+	if ($dif !== 0)
+		$txt .= ", " . abs($dif) . (abs($dif) === 1 ? " dia " : " dias ")
+			  . ($dif > 0 ? "antes" : "depois") . " deste";
+
+	return $txt . ". Registrar outro igual?";
 }
 
 

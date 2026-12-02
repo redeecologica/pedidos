@@ -210,14 +210,15 @@
           $c    = cestante_da_conta($l['usr']);
           $nome = (is_array($c) && $c['estado'] === 'ok') ? $c['nome'] : '';
 
-          // REPETIDO? Com um Enter registrando, duas pessoas recuperando o mesmo mês
-          // lançariam o mesmo pagamento duas vezes. A tela pergunta; só a pessoa decide.
-          if ($do_post("confirmar_repetido") !== "1"
-              && pagamento_repetido($l['usr'], $l['dt'], $l['valor']) === true)
+          // REPETIDO? Com um Enter registrando, duas pessoas recuperando o mesmo mês — ou a
+          // mesma pessoa com a data trocada por um dia — lançariam o mesmo pagamento duas
+          // vezes. A tela pergunta, com o dia do que já existe; só a pessoa decide. Se a
+          // consulta não rodar (null), registra sem perguntar, como sempre foi.
+          $igual = ($do_post("confirmar_repetido") === "1") ? false
+                 : pagamento_repetido($l['usr'], $l['dt'], $l['valor']);
+          if (is_string($igual))
               responde_json(array('ok' => false, 'repetido' => true,
-                  'mensagem' => ($nome !== '' ? $nome : "Esta pessoa") . " já tem um pagamento de R$ "
-                              . formata_moeda($l['valor']) . " em " . date('d/m/Y', strtotime($l['dt']))
-                              . ". Registrar outro igual?"));
+                  'mensagem' => texto_do_pagamento_repetido($nome, $l['valor'], $igual, $l['dt'])));
 
           // O destino também não vem conferido do formulário — quem o confere contra
           // contas_de_destino() é registra_pagamento(), porque um POST carrega qualquer con_id.

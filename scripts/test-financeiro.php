@@ -5160,18 +5160,28 @@ $usr_pr  = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_
     VALUES ('Cestante do pagamento rapido','rapido','rapido@teste.local','x','0'," . (int)$nuc_ab . ")");
 $usr_pr2 = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
     VALUES ('Outro cestante rapido','rapido2','rapido2@teste.local','x','0'," . (int)$nuc_ab . ")");
+$usr_pr3 = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+    VALUES ('Terceiro cestante rapido','rapido3','rapido3@teste.local','x','0'," . (int)$nuc_ab . ")");
 $destinos_pr = contas_de_destino();
 verifica("o caixa do nucleo de teste e destino valido (pre-condicao do bloco)",
     is_array($destinos_pr) && isset($destinos_pr[$con_ab]));
 
 // ---- repeticao ----
+// A janela é de 6 dias para cada lado: 7 é onde cai quem paga o mesmo valor toda semana.
 $tra_pr1 = registra_pagamento($usr_pr, '2026-09-05', 87.50, $con_ab, '', '');
-verifica("mesmo cestante, mesmo dia e mesmo valor parece repeticao",
-    $tra_pr1 !== null && pagamento_repetido($usr_pr, '2026-09-05', 87.50) === true);
+verifica("mesmo cestante, mesmo dia e mesmo valor parece repeticao, e aponta o dia",
+    $tra_pr1 !== null && pagamento_repetido($usr_pr, '2026-09-05', 87.50) === '2026-09-05');
 verifica("valor diferente nao parece",
     pagamento_repetido($usr_pr, '2026-09-05', 80.00) === false);
-verifica("dia diferente nao parece",
-    pagamento_repetido($usr_pr, '2026-09-06', 87.50) === false);
+verifica("um dia depois parece, e aponta o dia do que ja existe",
+    pagamento_repetido($usr_pr, '2026-09-06', 87.50) === '2026-09-05'
+ && pagamento_repetido($usr_pr, '2026-09-06 10:30:00', 87.50) === '2026-09-05');
+verifica("ate seis dias antes ou depois ainda parece",
+    pagamento_repetido($usr_pr, '2026-09-11', 87.50) === '2026-09-05'
+ && pagamento_repetido($usr_pr, '2026-08-30', 87.50) === '2026-09-05');
+verifica("sete dias antes ou depois nao parece: e quem paga o mesmo valor toda semana",
+    pagamento_repetido($usr_pr, '2026-09-12', 87.50) === false
+ && pagamento_repetido($usr_pr, '2026-08-29', 87.50) === false);
 verifica("outro cestante nao parece, nem quem nunca teve conta",
     pagamento_repetido($usr_pr2, '2026-09-05', 87.50) === false);
 // credito por ajuste soma do mesmo lado que pagamento: so o TIPO separa os dois
@@ -5182,6 +5192,30 @@ verifica("id ou data que nao servem nao viram suspeita",
     pagamento_repetido('abc', '2026-09-05', 87.50) === false
  && pagamento_repetido(array($usr_pr), '2026-09-05', 87.50) === false
  && pagamento_repetido($usr_pr, '05/09/2026', 87.50) === false);
+// dois iguais dentro da janela, e um pagamento com hora no último dia dela
+$pr3_ok = registra_pagamento($usr_pr3, '2026-10-10', 30.00, $con_ab, '', '') !== null
+       && registra_pagamento($usr_pr3, '2026-10-13', 30.00, $con_ab, '', '') !== null
+       && registra_pagamento($usr_pr3, '2026-11-07 18:00:00', 45.00, $con_ab, '', '') !== null;
+verifica("com dois iguais na janela, aponta o mais proximo",
+    $pr3_ok
+ && pagamento_repetido($usr_pr3, '2026-10-11', 30.00) === '2026-10-10'
+ && pagamento_repetido($usr_pr3, '2026-10-12', 30.00) === '2026-10-13');
+verifica("pagamento com hora no ultimo dia da janela conta, dos dois lados",
+    pagamento_repetido($usr_pr3, '2026-11-01', 45.00) === '2026-11-07'
+ && pagamento_repetido($usr_pr3, '2026-11-13', 45.00) === '2026-11-07'
+ && pagamento_repetido($usr_pr3, '2026-11-14', 45.00) === false);
+// o texto da pergunta: com a data do que já existe e, se for outro dia, a distância
+verifica("o aviso no mesmo dia diz so a data",
+    texto_do_pagamento_repetido('Fulana', 54.43, '2026-10-17', '2026-10-17')
+    === "Fulana já tem um pagamento de R$ 54,43 em 17/10/2026. Registrar outro igual?");
+verifica("o aviso de outro dia diz a distancia, antes ou depois, no singular e no plural",
+    texto_do_pagamento_repetido('Fulana', 54.43, '2026-10-17', '2026-10-18')
+    === "Fulana já tem um pagamento de R$ 54,43 em 17/10/2026, 1 dia antes deste. Registrar outro igual?"
+ && texto_do_pagamento_repetido('Fulana', 1234.5, '2026-10-20 00:00:00', '2026-10-18')
+    === "Fulana já tem um pagamento de R$ 1.234,50 em 20/10/2026, 2 dias depois deste. Registrar outro igual?");
+verifica("sem nome, o aviso fala de 'esta pessoa'",
+    texto_do_pagamento_repetido('', 10, '2026-10-17', '2026-10-17')
+    === "Esta pessoa já tem um pagamento de R$ 10,00 em 17/10/2026. Registrar outro igual?");
 
 // ---- descricao ----
 $tra_pr_d = registra_pagamento($usr_pr, '2026-09-19', 10.00, $con_ab, '', '', '  entrega de 19/09 ');
