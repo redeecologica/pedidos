@@ -2851,6 +2851,8 @@ function sessao_de_teste($papeis, $nuc)
     foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO,
                    PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO) as $p)
         unset($_SESSION[$p]);
+    // os filtros lembrados entre as abas também não passam de um teste para o seguinte
+    unset($_SESSION['fin_nuc_pref'], $_SESSION['fin_mes_pref'], $_SESSION['fin_dia_pref']);
     foreach ($papeis as $p) $_SESSION[$p] = 1;
     $_SESSION['usr.id']  = 1;
     $_SESSION['usr.nuc'] = $nuc;
@@ -2877,8 +2879,28 @@ verifica("financas alcanca o nucleo que pedir",
     nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === (int)$nuc_livre[2],
     var_export(nucleo_do_caixa_em_foco((string)$nuc_livre[2]), true));
 
+// sessão nova: o pedido acima virou o lembrado, e esta asserção é sobre quem não pediu nada e não
+// tem núcleo lembrado
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_livre[3]);
 verifica("financas sem pedir nada cai no nucleo da propria sessao",
     nucleo_do_caixa_em_foco("") === (int)$nuc_livre[3]);
+
+// O NÚCLEO LEMBRADO ENTRE AS ABAS, como a chamada em Entregas: o que se pediu numa aba vale para as
+// outras. Só para quem alcança todo núcleo, e só se o lembrado ainda está na lista de caixas.
+nucleo_do_caixa_em_foco((string)$nuc_livre[2]);
+verifica("financas: o nucleo pedido vira o lembrado", nucleo_lembrado() === (string)$nuc_livre[2],
+    var_export(nucleo_lembrado(), true));
+verifica("financas sem pedir nada abre no nucleo lembrado", nucleo_do_caixa_em_foco("") === (int)$nuc_livre[2],
+    var_export(nucleo_do_caixa_em_foco(""), true));
+$_SESSION['fin_nuc_pref'] = '999999';
+verifica("lembrado que saiu da lista cai no nucleo da sessao, sem recusa",
+    nucleo_do_caixa_em_foco("") === (int)$nuc_livre[3], var_export(nucleo_do_caixa_em_foco(""), true));
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), $nuc_livre[3]);
+$_SESSION['fin_nuc_pref'] = (string)$nuc_livre[2];
+verifica("resp. financas do nucleo ignora o lembrado", nucleo_do_caixa_em_foco("") === (int)$nuc_livre[3]
+    && nucleo_lembrado_valido() === '');
+lembra_nucleo('abc'); lembra_nucleo(0); lembra_nucleo('-3');
+verifica("nucleo invalido nao se grava", nucleo_lembrado() === (string)$nuc_livre[2], var_export(nucleo_lembrado(), true));
 
 // RESPONSAVEL ENTREGA NAO ALCANCA MAIS AS FINANCAS. Com o papel Responsavel Financas do
 // Nucleo, o dinheiro de cada nucleo e de quem o tem; corrigir entrega nao e corrigir

@@ -48,7 +48,11 @@
   // Ela protege a LISTAGEM. Quem protege a gravação é pode_ver_conta_de(), chamada linha
   // a linha lá embaixo: o formulário não é fonte de verdade sobre a quem o responsável
   // alcança, e um POST não precisa ter vindo desta listagem.
-  $nuc_id = request_get("nuc_id", isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : "");
+  // O NÚCLEO LEMBRADO entre as abas (como a chamada em Entregas) é o padrão de quem alcança todo
+  // núcleo; o que vem no endereço manda e passa a ser o lembrado, mais abaixo.
+  $nuc_padrao = nucleo_lembrado_valido();
+  if ($nuc_padrao === "") $nuc_padrao = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : "";
+  $nuc_id = request_get("nuc_id", $nuc_padrao);
   if (!alcanca_todo_nucleo())
       $nuc_id = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : "";
 
@@ -60,6 +64,8 @@
   if (!ctype_digit((string)$nuc_id) || (int)$nuc_id <= 0) $nuc_id = "";
 
   $escolhe_nucleo = alcanca_todo_nucleo();
+  // a conta de um cestante só (usr_id) não é escolha de núcleo: não muda o lembrado
+  if ($escolhe_nucleo && !$um_so && $nuc_id !== "") lembra_nucleo($nuc_id);
 
   // O DIA DA LISTA, escolhido uma vez no topo, em "Saldos do dia". Ele decide duas coisas: a
   // data com que cada pagamento nasce (cada linha pode trocar a sua em "Quando") e o dia do

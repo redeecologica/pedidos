@@ -2845,9 +2845,12 @@ function nucleo_do_caixa_em_foco($nuc_pedido)
 
 	if (!is_string($nuc_pedido) && !is_int($nuc_pedido)) $nuc_pedido = "";
 
-	// quem responde por um núcleo só nem olha o pedido
+	// quem responde por um núcleo só nem olha o pedido. Quem manda em todos e não pediu nada abre no
+	// núcleo lembrado entre as abas (como a chamada em Entregas), se ele ainda está na lista; senão,
+	// no da própria sessão.
+	$lembrado = $manda_em_todos ? nucleo_lembrado_valido() : '';
 	$nuc = $manda_em_todos
-	     ? (trim((string)$nuc_pedido) !== "" ? $nuc_pedido : $nuc_sessao)
+	     ? (trim((string)$nuc_pedido) !== "" ? $nuc_pedido : ($lembrado !== '' ? $lembrado : $nuc_sessao))
 	     : $nuc_sessao;
 
 	if (!is_string($nuc) && !is_int($nuc)) $nuc = "";
@@ -2873,6 +2876,8 @@ function nucleo_do_caixa_em_foco($nuc_pedido)
 	// Tester, ou o papel Responsável Finanças do Núcleo no próprio núcleo.
 	if (!pode_lancar_no_caixa($nuc)) return "";
 
+	// o núcleo em foco passa a ser o lembrado das outras abas (só de quem escolhe núcleo)
+	if ($manda_em_todos) lembra_nucleo($nuc);
 	return (int)$nuc;
 }
 
@@ -5589,6 +5594,32 @@ function rotulo_do_mes($mes)
 if (!defined('FIN_PREF_NUC')) define('FIN_PREF_NUC', 'fin_nuc_pref');
 if (!defined('FIN_PREF_MES')) define('FIN_PREF_MES', 'fin_mes_pref');
 if (!defined('FIN_PREF_DIA')) define('FIN_PREF_DIA', 'fin_dia_pref');
+
+// O núcleo lembrado, só dígitos, ou ''.
+function nucleo_lembrado()
+{
+	$n = isset($_SESSION[FIN_PREF_NUC]) ? $_SESSION[FIN_PREF_NUC] : '';
+	if (!is_string($n) && !is_int($n)) return '';
+	return (ctype_digit((string)$n) && (int)$n > 0) ? (string)(int)$n : '';
+}
+
+function lembra_nucleo($nuc)
+{
+	if (!is_string($nuc) && !is_int($nuc)) return;
+	if (ctype_digit((string)$nuc) && (int)$nuc > 0) $_SESSION[FIN_PREF_NUC] = (string)(int)$nuc;
+}
+
+// O núcleo lembrado que ainda vale para abrir: só para quem alcança todo núcleo, e só se ele
+// continua na lista de caixas (núcleo arquivado ou sem caixa sai dela). Fora disso, ''. Quem
+// responde por um núcleo só nunca é levado a outro por um lembrado.
+function nucleo_lembrado_valido()
+{
+	if (!alcanca_todo_nucleo()) return '';
+	$n = nucleo_lembrado();
+	if ($n === '') return '';
+	$lista = nucleos_com_caixa();
+	return (is_array($lista) && isset($lista[(int)$n])) ? $n : '';
+}
 
 // O mês lembrado, 'AAAA-MM', ou '' quando não há (ou o que há não é mês).
 function mes_lembrado()
