@@ -382,6 +382,104 @@
 
 </script>
 
+<p>
+  <a class="btn btn-default btn-sm" href="<?php echo(h($volta)); ?>&amp;repetir=1">
+    <i class="glyphicon glyphicon-repeat"></i> repetir as despesas do mês anterior
+  </a>
+</p>
+
+<?php
+  if ($repetir)
+  {
+      $mes_ant = ($mes == 1) ? 12 : $mes - 1;
+      $ano_ant = ($mes == 1) ? $ano - 1 : $ano;
+      $de_ant  = sprintf('%04d-%02d-01 00:00:00', $ano_ant, $mes_ant);
+      $anteriores = despesas_da_rede($de_ant, $de);
+?>
+<div class="panel panel-default">
+  <div class="panel-heading">Repetir <?php echo(h($nome_mes[$mes_ant])); ?> em <?php echo(h($nome_mes[$mes])); ?></div>
+  <div class="panel-body">
+  <?php if (!is_array($anteriores) || !count($anteriores)) { ?>
+    <p class="text-muted">Não há despesas em <?php echo(h($nome_mes[$mes_ant] . ' de ' . $ano_ant)); ?> para repetir.</p>
+  <?php } else { ?>
+    <form method="post" action="despesas_rede.php">
+      <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
+      <input type="hidden" name="o_que" value="repetir" />
+      <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+      <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+
+      <table class="table table-condensed">
+        <thead><tr><th></th><th>Área</th><th>Descrição</th><th>Valor</th><th>Sai da conta</th><th>Rateio</th></tr></thead>
+        <tbody>
+        <?php foreach ($anteriores as $i => $a) { ?>
+          <tr>
+            <td><input type="checkbox" name="r_marcada[<?php echo($i); ?>]" value="1" checked /></td>
+            <td>
+              <select name="r_categoria[<?php echo($i); ?>]" class="form-control input-sm">
+                <?php foreach ($cats as $ck => $cr) { ?>
+                <option value="<?php echo(h($ck)); ?>"<?php echo($ck === $a['categoria'] ? ' selected' : ''); ?>><?php echo(h($cr)); ?></option>
+                <?php } ?>
+              </select>
+            </td>
+            <td><input type="text" name="r_historico[<?php echo($i); ?>]" class="form-control input-sm" maxlength="200" value="<?php echo(h($a['historico'])); ?>" /></td>
+            <td><input type="text" name="r_valor[<?php echo($i); ?>]" class="form-control input-sm numero" value="<?php echo(h(formata_moeda($a['valor']))); ?>" /></td>
+            <td>
+              <?php
+                // pré-selecionada com a do mês anterior, que é quase sempre a mesma; se a
+                // conta de então tiver sido arquivada, cai na primeira da lista
+              ?>
+              <select name="r_origem[<?php echo($i); ?>]" class="form-control input-sm">
+                <?php foreach ($origens as $cid => $rot) { ?>
+                <option value="<?php echo(h($cid)); ?>"<?php echo(((int)$cid === (int)$a['origem']) ? ' selected' : ''); ?>><?php echo(h($rot)); ?></option>
+                <?php } ?>
+              </select>
+            </td>
+            <td>
+              <?php
+                // A REGRA VEM HERDADA, descoberta a partir do rateio gravado — ela não
+                // fica guardada na despesa, só o resultado dela, e sugere_rateio() é
+                // determinística o bastante para o caminho de volta.
+                //
+                // Quando não dá para saber — rateio ajustado à mão, ou quotas que mudaram
+                // desde então — a linha vem SEM escolha, e o `required` obriga a decidir.
+                // É o mesmo princípio da área: campo que parece respondido sem ninguém
+                // ter respondido é pior do que campo em branco.
+                $regra_herdada = regra_do_rateio($a['valor'], (array)rateio_da_despesa($a['tra_id']));
+              ?>
+              <select name="r_regra[<?php echo($i); ?>]" class="form-control input-sm" required="required">
+                <?php if ($regra_herdada === '') { ?>
+                <option value="">escolha</option>
+                <?php } ?>
+                <?php foreach ($regras as $rk => $rr) { ?>
+                <option value="<?php echo(h($rk)); ?>"<?php echo($rk === $regra_herdada ? ' selected' : ''); ?>><?php echo(h($rr)); ?></option>
+                <?php } ?>
+              </select>
+            </td>
+          </tr>
+        <?php } ?>
+        </tbody>
+      </table>
+
+      <p class="small text-muted">
+        A regra de rateio vem <strong>descoberta</strong> a partir do rateio do mês
+        anterior: ela não fica gravada na despesa, só o resultado dela, e daí se deduz qual
+        regra o produziu. Confira mesmo assim — na planilha da Rede a mesma área aparece
+        nas duas regras, então a área não decide sozinha.
+        <br>Linha cujo rateio foi ajustado à mão vem <strong>sem regra escolhida</strong>:
+        ali ela se perdeu de verdade, e escolher uma por você seria afirmar o que ninguém
+        decidiu.
+      </p>
+
+      <div class="text-right">
+        <a class="btn btn-link" href="<?php echo(h($volta)); ?>">cancelar</a>
+        &nbsp;<button class="btn btn-success" type="submit"><i class="glyphicon glyphicon-ok glyphicon-white"></i> lançar as marcadas</button>
+      </div>
+    </form>
+  <?php } ?>
+  </div>
+</div>
+<?php } ?>
+
 <table class="table table-bordered table-condensed table-striped">
   <thead>
     <tr>
@@ -630,104 +728,6 @@
   <?php } ?>
   </tbody>
 </table>
-
-<p>
-  <a class="btn btn-default btn-sm" href="<?php echo(h($volta)); ?>&amp;repetir=1">
-    <i class="glyphicon glyphicon-repeat"></i> repetir as despesas do mês anterior
-  </a>
-</p>
-
-<?php
-  if ($repetir)
-  {
-      $mes_ant = ($mes == 1) ? 12 : $mes - 1;
-      $ano_ant = ($mes == 1) ? $ano - 1 : $ano;
-      $de_ant  = sprintf('%04d-%02d-01 00:00:00', $ano_ant, $mes_ant);
-      $anteriores = despesas_da_rede($de_ant, $de);
-?>
-<div class="panel panel-default">
-  <div class="panel-heading">Repetir <?php echo(h($nome_mes[$mes_ant])); ?> em <?php echo(h($nome_mes[$mes])); ?></div>
-  <div class="panel-body">
-  <?php if (!is_array($anteriores) || !count($anteriores)) { ?>
-    <p class="text-muted">Não há despesas em <?php echo(h($nome_mes[$mes_ant] . ' de ' . $ano_ant)); ?> para repetir.</p>
-  <?php } else { ?>
-    <form method="post" action="despesas_rede.php">
-      <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
-      <input type="hidden" name="o_que" value="repetir" />
-      <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
-      <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
-
-      <table class="table table-condensed">
-        <thead><tr><th></th><th>Área</th><th>Descrição</th><th>Valor</th><th>Sai da conta</th><th>Rateio</th></tr></thead>
-        <tbody>
-        <?php foreach ($anteriores as $i => $a) { ?>
-          <tr>
-            <td><input type="checkbox" name="r_marcada[<?php echo($i); ?>]" value="1" checked /></td>
-            <td>
-              <select name="r_categoria[<?php echo($i); ?>]" class="form-control input-sm">
-                <?php foreach ($cats as $ck => $cr) { ?>
-                <option value="<?php echo(h($ck)); ?>"<?php echo($ck === $a['categoria'] ? ' selected' : ''); ?>><?php echo(h($cr)); ?></option>
-                <?php } ?>
-              </select>
-            </td>
-            <td><input type="text" name="r_historico[<?php echo($i); ?>]" class="form-control input-sm" maxlength="200" value="<?php echo(h($a['historico'])); ?>" /></td>
-            <td><input type="text" name="r_valor[<?php echo($i); ?>]" class="form-control input-sm numero" value="<?php echo(h(formata_moeda($a['valor']))); ?>" /></td>
-            <td>
-              <?php
-                // pré-selecionada com a do mês anterior, que é quase sempre a mesma; se a
-                // conta de então tiver sido arquivada, cai na primeira da lista
-              ?>
-              <select name="r_origem[<?php echo($i); ?>]" class="form-control input-sm">
-                <?php foreach ($origens as $cid => $rot) { ?>
-                <option value="<?php echo(h($cid)); ?>"<?php echo(((int)$cid === (int)$a['origem']) ? ' selected' : ''); ?>><?php echo(h($rot)); ?></option>
-                <?php } ?>
-              </select>
-            </td>
-            <td>
-              <?php
-                // A REGRA VEM HERDADA, descoberta a partir do rateio gravado — ela não
-                // fica guardada na despesa, só o resultado dela, e sugere_rateio() é
-                // determinística o bastante para o caminho de volta.
-                //
-                // Quando não dá para saber — rateio ajustado à mão, ou quotas que mudaram
-                // desde então — a linha vem SEM escolha, e o `required` obriga a decidir.
-                // É o mesmo princípio da área: campo que parece respondido sem ninguém
-                // ter respondido é pior do que campo em branco.
-                $regra_herdada = regra_do_rateio($a['valor'], (array)rateio_da_despesa($a['tra_id']));
-              ?>
-              <select name="r_regra[<?php echo($i); ?>]" class="form-control input-sm" required="required">
-                <?php if ($regra_herdada === '') { ?>
-                <option value="">escolha</option>
-                <?php } ?>
-                <?php foreach ($regras as $rk => $rr) { ?>
-                <option value="<?php echo(h($rk)); ?>"<?php echo($rk === $regra_herdada ? ' selected' : ''); ?>><?php echo(h($rr)); ?></option>
-                <?php } ?>
-              </select>
-            </td>
-          </tr>
-        <?php } ?>
-        </tbody>
-      </table>
-
-      <p class="small text-muted">
-        A regra de rateio vem <strong>descoberta</strong> a partir do rateio do mês
-        anterior: ela não fica gravada na despesa, só o resultado dela, e daí se deduz qual
-        regra o produziu. Confira mesmo assim — na planilha da Rede a mesma área aparece
-        nas duas regras, então a área não decide sozinha.
-        <br>Linha cujo rateio foi ajustado à mão vem <strong>sem regra escolhida</strong>:
-        ali ela se perdeu de verdade, e escolher uma por você seria afirmar o que ninguém
-        decidiu.
-      </p>
-
-      <div class="text-right">
-        <a class="btn btn-link" href="<?php echo(h($volta)); ?>">cancelar</a>
-        &nbsp;<button class="btn btn-success" type="submit"><i class="glyphicon glyphicon-ok glyphicon-white"></i> lançar as marcadas</button>
-      </div>
-    </form>
-  <?php } ?>
-  </div>
-</div>
-<?php } ?>
 
 <p class="small text-muted">
   O rateio é <strong>sugerido</strong> ao lançar e fica sempre conferível no botão da linha —
