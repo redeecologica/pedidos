@@ -76,9 +76,14 @@
   // Data pedida que não vale (impossível, antes do corte, depois de hoje) NÃO vira "hoje"
   // calada: a lista mostraria saldos de outro dia e cada linha gravaria com outra data.
   // Vira hoje com aviso na tela.
-  $dt_pedida  = request_get("dt", "");
+  //
+  // SEM DIA NO ENDEREÇO, vale o dia lembrado entre as abas: o dia escolhido aqui antes, se ele cai
+  // no mês lembrado; senão o último dia desse mês, ou hoje (dia_padrao_dos_pagamentos()). O dia que
+  // vem no endereço manda e passa a ser o lembrado, com o mês dele.
+  $dt_veio    = request_get("dt", null);
+  $dt_pedida  = ($dt_veio === null) ? "" : $dt_veio;
   $dt_pedida  = (is_string($dt_pedida) || is_int($dt_pedida)) ? trim((string)$dt_pedida) : "";
-  $dt_ref     = data_digitada($dt_pedida);
+  $dt_ref     = ($dt_veio === null) ? dia_padrao_dos_pagamentos() : data_digitada($dt_pedida);
   $corte_br   = date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO));   // o aviso e o balão do topo
   $aviso_data = "";
   if ($dt_ref === null || !data_aceita_para_pagamento($dt_ref))
@@ -88,6 +93,8 @@
                       . $corte_br . " até hoje. A lista abaixo é de hoje.";
       $dt_ref = date('Y-m-d');
   }
+  // o dia escolhido (e válido) passa a ser o lembrado, e o mês dele também
+  if ($dt_veio !== null && $dt_pedida !== "" && $aviso_data === "") lembra_dia($dt_ref);
   $dt_ref_br    = date('d/m/Y', strtotime($dt_ref));
   $dt_ref_curta = date('d/m',   strtotime($dt_ref));
 

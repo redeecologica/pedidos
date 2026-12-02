@@ -30,10 +30,18 @@
       exit();
   }
 
-  $ano = request_get("ano", "");
-  if (!is_string($ano) && !is_int($ano)) $ano = "";
-  if (!ctype_digit((string)$ano) || (int)$ano < 2000 || (int)$ano > 2200) $ano = date('Y');
-  $ano = (int)$ano;
+  // SEM ANO NO ENDEREÇO, vale o do mês lembrado entre as abas (como a chamada em Entregas); sem ele,
+  // o corrente. Ano válido no endereço manda: muda o ano do mês lembrado e mantém o mês.
+  $ano_pedido = request_get("ano", null);
+  if ($ano_pedido === null) $ano = ano_padrao_do_fluxo();
+  else
+  {
+      $ano = $ano_pedido;
+      if (!is_string($ano) && !is_int($ano)) $ano = "";
+      if (!ctype_digit((string)$ano) || (int)$ano < 2000 || (int)$ano > 2200) $ano = date('Y');
+      else lembra_ano_do_fluxo((int)$ano);
+      $ano = (int)$ano;
+  }
 
   top();
   abas_financeiras('nucleo', 'fluxo');

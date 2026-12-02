@@ -12,7 +12,9 @@
   {
       $url = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id);
       $mes = request_get("mes", "");
-      if (!mes_valido($mes)) return $url;
+      // sem mês válido, quem lançou estava em "todos os meses": volta nele com mes= vazio, porque
+      // sem o parâmetro a tela abriria no mês lembrado entre as abas
+      if (!mes_valido($mes)) return $url . "&mes=";
       $mes_lancado = is_string($dt_lancada) ? substr($dt_lancada, 0, 7) : "";
       return $url . "&mes=" . urlencode(mes_valido($mes_lancado) ? $mes_lancado : $mes);
   }
@@ -206,8 +208,17 @@
   // O MÊS DO EXTRATO, quando escolhido. Sem mês (o padrão) a tabela mostra tudo, como sempre;
   // com mês, só as linhas dele e, na ponta de baixo, o saldo de antes, de onde o mês partiu.
   // O "Em caixa" do alto continua sendo o de hoje.
-  $mes_extrato = request_get("mes", "");
-  if (!mes_valido($mes_extrato)) $mes_extrato = "";
+  //
+  // SEM MÊS NO ENDEREÇO, vale o mês lembrado entre as abas (como a chamada em Entregas); sem mês
+  // lembrado, tudo. "Todos os meses" chega como mes= vazio: é escolha desta visão, e não apaga o
+  // mês lembrado. Mês válido no endereço manda e passa a ser o lembrado.
+  $mes_pedido = request_get("mes", null);
+  if ($mes_pedido === null) $mes_extrato = mes_lembrado();
+  else
+  {
+      $mes_extrato = (is_string($mes_pedido) && mes_valido($mes_pedido)) ? $mes_pedido : "";
+      if ($mes_extrato !== "") lembra_mes($mes_extrato);
+  }
   $recorte = (!$nao_deu && $mes_extrato !== "") ? recorte_do_mes($extrato, $mes_extrato) : null;
   $linhas_extrato = $recorte ? $recorte['linhas'] : (array)$extrato;
   $meses_extrato = $nao_deu ? array() : meses_do_extrato($extrato);
@@ -549,7 +560,8 @@
     $corr     = ids_corrigidos($ids_pagina);
     $corr_desp = correcao_livre() && pode_lancar_no_caixa($nuc_id);
     $corr_ab   = correcao_livre() && financas_da_rede_na_sessao();
-    $volta_cx  = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id) . ($mes_extrato !== "" ? "&mes=" . urlencode($mes_extrato) : "");
+    // sempre com mes=, mesmo vazio: sem ele a volta abriria no mês lembrado, e não em "todos os meses"
+    $volta_cx  = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id) . "&mes=" . urlencode($mes_extrato);
     $corrigir  = request_get("corrigir", "");
     if (!is_string($corrigir) || !ctype_digit($corrigir)) $corrigir = "";
     $categorias_cd = categorias_de_despesa();

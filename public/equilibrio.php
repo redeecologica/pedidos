@@ -26,10 +26,16 @@
       exit();
   }
 
-  $mes = (int)request_get("mes", date('n'));
-  $ano = (int)request_get("ano", date('Y'));
+  // SEM MÊS NEM ANO NO ENDEREÇO, vale o mês lembrado entre as abas (como a chamada em Entregas); sem
+  // ele, o corrente. O que vem no endereço manda e passa a ser o lembrado.
+  $mes_pedido = request_get("mes", null);
+  $ano_pedido = request_get("ano", null);
+  list($mes_padrao, $ano_padrao) = mes_padrao_do_equilibrio();
+  $mes = ($mes_pedido === null) ? $mes_padrao : (int)$mes_pedido;
+  $ano = ($ano_pedido === null) ? $ano_padrao : (int)$ano_pedido;
   if ($mes < 1 || $mes > 12)      $mes = (int)date('n');
   if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
+  if ($mes_pedido !== null || $ano_pedido !== null) lembra_mes(sprintf('%04d-%02d', $ano, $mes));
 
   top();
   abas_financeiras('nucleo', 'resultado');
