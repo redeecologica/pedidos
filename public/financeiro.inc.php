@@ -5569,3 +5569,98 @@ function rotulo_do_mes($mes)
 	               'agosto', 'setembro', 'outubro', 'novembro', 'dezembro');
 	return $nomes[(int)substr($mes, 5, 2)] . ' de ' . substr($mes, 0, 4);
 }
+
+
+// ============================================================================
+// FILTROS LEMBRADOS ENTRE AS ABAS DE FINANÇAS DO NÚCLEO
+//
+// Como a chamada em Entregas (cha_id_pref): a última escolha fica na sessão de quem está logado,
+// e a aba que abre sem o parâmetro no endereço usa a lembrada. O que vem no endereço manda e passa
+// a ser o lembrado. Sair do sistema zera, como lá.
+//
+// O PERÍODO É UM MÊS, e cada aba o usa na medida dela: o Caixa abre no mês, o Equilíbrio no mês
+// e no ano, o Fluxo no ano. Pagamentos Cestantes trabalha com um DIA, que ela lembra à parte;
+// escolher um dia também muda o mês lembrado. O núcleo lembrado mora junto de
+// nucleo_do_caixa_em_foco(), que é quem o protege.
+//
+// Desenho: docs/superpowers/specs/2026-12-02-financas-nucleo-filtros-lembrados-design.md
+// ============================================================================
+
+if (!defined('FIN_PREF_NUC')) define('FIN_PREF_NUC', 'fin_nuc_pref');
+if (!defined('FIN_PREF_MES')) define('FIN_PREF_MES', 'fin_mes_pref');
+if (!defined('FIN_PREF_DIA')) define('FIN_PREF_DIA', 'fin_dia_pref');
+
+// O mês lembrado, 'AAAA-MM', ou '' quando não há (ou o que há não é mês).
+function mes_lembrado()
+{
+	$m = isset($_SESSION[FIN_PREF_MES]) ? $_SESSION[FIN_PREF_MES] : '';
+	return mes_valido($m) ? $m : '';
+}
+
+function lembra_mes($mes)
+{
+	if (mes_valido($mes)) $_SESSION[FIN_PREF_MES] = $mes;
+}
+
+// O dia lembrado por Pagamentos Cestantes, 'Y-m-d', ou ''.
+function dia_lembrado()
+{
+	$d = isset($_SESSION[FIN_PREF_DIA]) ? $_SESSION[FIN_PREF_DIA] : '';
+	return (is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) ? $d : '';
+}
+
+// Lembra o dia escolhido em Pagamentos e, com ele, o mês: escolher 12/09 é olhar setembro. Só
+// guarda o que a tela aceitaria como data de pagamento (do corte até hoje).
+function lembra_dia($dt)
+{
+	if (!data_aceita_para_pagamento($dt)) return;
+	$_SESSION[FIN_PREF_DIA] = $dt;
+	lembra_mes(substr($dt, 0, 7));
+}
+
+// O DIA COM QUE PAGAMENTOS ABRE quando o endereço não traz um. O dia lembrado, se ele cai no mês
+// lembrado; senão o último dia do mês lembrado, sem passar de hoje (no mês corrente, é hoje); e
+// hoje quando não há mês lembrado ou a data cairia antes do corte. É a mesma janela de
+// data_aceita_para_pagamento(), mas com o $hoje recebido, para os testes não dependerem do relógio.
+function dia_padrao_dos_pagamentos($hoje = null)
+{
+	$hoje  = ($hoje === null) ? date('Y-m-d') : $hoje;
+	$mes   = mes_lembrado();
+	if ($mes === '') return $hoje;
+
+	$dia = dia_lembrado();
+	if ($dia === '' || substr($dia, 0, 7) !== $mes)
+		$dia = date('Y-m-t', strtotime($mes . '-01'));
+	if ($dia > $hoje) $dia = $hoje;
+
+	$corte = substr(DATA_CORTE_FINANCEIRO, 0, 10);
+	return ($dia < $corte) ? $hoje : $dia;
+}
+
+// O ano com que o Fluxo abre: o do mês lembrado, ou o corrente.
+function ano_padrao_do_fluxo($hoje = null)
+{
+	$mes = mes_lembrado();
+	if ($mes !== '') return (int)substr($mes, 0, 4);
+	return (int)substr(($hoje === null) ? date('Y-m-d') : $hoje, 0, 4);
+}
+
+// Trocar o ano no Fluxo muda o ano do mês lembrado e mantém o mês; sem mês lembrado, vale o mês
+// corrente.
+function lembra_ano_do_fluxo($ano, $hoje = null)
+{
+	if (!is_int($ano) && !(is_string($ano) && ctype_digit($ano))) return;
+	$ano = (int)$ano;
+	if ($ano < 2000 || $ano > 2200) return;
+	$mes = mes_lembrado();
+	$mm  = ($mes !== '') ? substr($mes, 5, 2) : substr(($hoje === null) ? date('Y-m-d') : $hoje, 5, 2);
+	lembra_mes(sprintf('%04d', $ano) . '-' . $mm);
+}
+
+// O mês e o ano com que o Equilíbrio abre: os do mês lembrado, ou os correntes.
+function mes_padrao_do_equilibrio($hoje = null)
+{
+	$mes = mes_lembrado();
+	if ($mes === '') $mes = substr(($hoje === null) ? date('Y-m-d') : $hoje, 0, 7);
+	return array((int)substr($mes, 5, 2), (int)substr($mes, 0, 4));
+}

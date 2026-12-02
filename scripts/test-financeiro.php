@@ -6247,6 +6247,43 @@ verifica("e diz que depois vem o congelamento dos valores passados dos cestantes
 verifica("depois do prazo, nenhum aviso", $aviso('2027-01-01') === '', $aviso('2027-01-01'));
 
 
+// ---------------------------------------------------------------------------
+echo "\nfiltros lembrados entre as abas de financas do nucleo: o periodo\n";
+// ---------------------------------------------------------------------------
+// Como a chamada em Entregas (cha_id_pref): o mês escolhido numa aba vale para as outras, cada uma
+// na medida dela, e Pagamentos Cestantes lembra o próprio dia. O dia de hoje entra por parâmetro.
+$sessao_fl = $_SESSION;
+$limpa_fl = function () { unset($_SESSION['fin_mes_pref'], $_SESSION['fin_dia_pref'], $_SESSION['fin_nuc_pref']); };
+$limpa_fl();
+verifica("sem nada lembrado, Pagamentos abre hoje", dia_padrao_dos_pagamentos('2026-12-02') === '2026-12-02');
+lembra_mes('2026-13'); lembra_mes('x');
+verifica("mes invalido nao se grava", mes_lembrado() === '');
+lembra_dia('2026-09-12');
+verifica("escolher um dia lembra o dia e o mes dele", dia_lembrado() === '2026-09-12' && mes_lembrado() === '2026-09');
+verifica("dia lembrado dentro do mes lembrado: Pagamentos abre nele", dia_padrao_dos_pagamentos('2026-12-02') === '2026-09-12');
+lembra_mes('2026-10');
+verifica("mes trocado em outra aba: Pagamentos abre no ultimo dia dele", dia_padrao_dos_pagamentos('2026-12-02') === '2026-10-31');
+lembra_mes('2026-12');
+verifica("mes corrente: Pagamentos abre hoje", dia_padrao_dos_pagamentos('2026-12-02') === '2026-12-02');
+// o mês anterior ao corte, calculado da constante: a suíte roda com corte em 2014 (topo do arquivo)
+$limpa_fl(); $_SESSION['fin_mes_pref'] = date('Y-m', strtotime(DATA_CORTE_FINANCEIRO . ' -1 month'));
+verifica("mes antes do corte: Pagamentos abre hoje", dia_padrao_dos_pagamentos('2026-12-02') === '2026-12-02',
+    $_SESSION['fin_mes_pref'] . ' → ' . dia_padrao_dos_pagamentos('2026-12-02'));
+$_SESSION['fin_mes_pref'] = '2027-01';
+verifica("mes no futuro: Pagamentos abre hoje", dia_padrao_dos_pagamentos('2026-12-02') === '2026-12-02');
+$limpa_fl();
+verifica("Fluxo e Equilibrio sem nada lembrado: hoje",
+    ano_padrao_do_fluxo('2026-12-02') === 2026 && mes_padrao_do_equilibrio('2026-12-02') === array(12, 2026));
+lembra_mes('2026-09');
+verifica("Fluxo e Equilibrio no mes lembrado",
+    ano_padrao_do_fluxo('2026-12-02') === 2026 && mes_padrao_do_equilibrio('2026-12-02') === array(9, 2026));
+lembra_ano_do_fluxo(2025, '2026-12-02');
+verifica("trocar o ano no Fluxo mantem o mes", mes_lembrado() === '2025-09');
+$limpa_fl(); lembra_ano_do_fluxo(2025, '2026-12-02');
+verifica("ano no Fluxo sem mes lembrado usa o mes corrente", mes_lembrado() === '2025-12');
+$_SESSION = $sessao_fl;
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
