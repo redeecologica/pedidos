@@ -3914,6 +3914,11 @@ function despesas_da_rede($de, $ate)
 	// alfabética: é a mesma que a caixa de seleção oferece, e duas ordens diferentes para
 	// a mesma lista fazem quem confere perder o lugar. Categoria gravada que saiu do
 	// código cai no fim, em vez de sumir no meio.
+	//
+	// A TELA de Despesas da Rede mostra a lista do mês por data, a mais recente primeiro, como
+	// o extrato do Caixa do núcleo (despesas_mais_recentes_primeiro(), pedido de 02/12/2026).
+	// Esta ordem continua valendo dentro de cada dia, e inteira no quadro "Repetir", que se
+	// confere contra a planilha.
 	$sql.= "ORDER BY " . ordem_por_area_e_descricao('t.tra_categoria', 't.tra_historico');
 	$sql.= ", t.tra_dt, t.tra_id";
 
@@ -3950,6 +3955,23 @@ function despesas_da_rede($de, $ate)
 	}
 
 	return $linhas;
+}
+
+// A LISTA DO MÊS NA TELA DE DESPESAS DA REDE, MAIS RECENTE PRIMEIRO, como o extrato do Caixa do
+// núcleo (pedido da equipe em 02/12/2026). Recebe a lista de despesas_da_rede(), que vem por área
+// e descrição, e a reordena pelo DIA, do mais recente para o mais antigo. As do mesmo dia ficam na
+// ordem em que chegaram, por área: o lote do "repetir", todo num dia só, continua como na planilha
+// da Rede. Conta só o dia, para uma hora gravada junto não passar uma despesa na frente das outras
+// do mesmo dia; e o desempate pela posição de chegada é explícito, sem depender de a ordenação do
+// PHP ser estável. null (consulta que não rodou) volta null.
+function despesas_mais_recentes_primeiro($despesas)
+{
+	if (!is_array($despesas) || count($despesas) < 2) return $despesas;
+	$lista = array_values($despesas);
+	$dias = array(); $chegada = array();
+	foreach ($lista as $i => $d) { $dias[] = substr((string)$d['dt'], 0, 10); $chegada[] = $i; }
+	array_multisort($dias, SORT_DESC, SORT_STRING, $chegada, SORT_ASC, SORT_NUMERIC, $lista);
+	return $lista;
 }
 
 

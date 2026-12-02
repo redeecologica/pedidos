@@ -6285,6 +6285,28 @@ verifica("o comeco deixa tres <div> abertos, e o fim fecha os tres e traz o scri
 
 
 // ---------------------------------------------------------------------------
+echo "\ndespesas da Rede: a lista do mes, mais recente primeiro\n";
+// ---------------------------------------------------------------------------
+// Como o extrato do Caixa do núcleo (pedido da equipe em 02/12/2026). despesas_da_rede() entrega por
+// área e descrição, a ordem da planilha da Rede; a tela mostra por data, a mais recente primeiro, e as
+// do MESMO DIA (o lote do "repetir") continuam na ordem por área. Conta o dia: uma hora gravada junto
+// não passa uma despesa na frente das outras do mesmo dia.
+$por_area = array(
+    array('tra_id' => 1, 'dt' => '2026-09-01 00:00:00'),
+    array('tra_id' => 2, 'dt' => '2026-09-15 00:00:00'),
+    array('tra_id' => 3, 'dt' => '2026-09-01 14:30:00'),
+    array('tra_id' => 4, 'dt' => '2026-09-20 00:00:00'),
+    array('tra_id' => 5, 'dt' => '2026-09-01 00:00:00'),
+);
+$ids_ord = array_map(function ($d) { return $d['tra_id']; }, (array)despesas_mais_recentes_primeiro($por_area));
+verifica("a lista sai da data mais recente para a mais antiga", array_slice($ids_ord, 0, 2) === array(4, 2), json_encode($ids_ord));
+verifica("no mesmo dia, fica a ordem por area que despesas_da_rede() entregou, mesmo com hora gravada",
+    array_slice($ids_ord, 2) === array(1, 3, 5), json_encode($ids_ord));
+verifica("lista vazia continua vazia, e null (consulta que nao rodou) continua null",
+    despesas_mais_recentes_primeiro(array()) === array() && despesas_mais_recentes_primeiro(null) === null);
+
+
+// ---------------------------------------------------------------------------
 echo "\naviso da correcao livre: o texto do topo das telas\n";
 // ---------------------------------------------------------------------------
 // Até o prazo, o aviso diz o que vem depois dele: o congelamento dos valores passados dos

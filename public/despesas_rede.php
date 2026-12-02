@@ -182,7 +182,7 @@
   aviso_da_correcao_livre();
   abas_financeiras('rede', 'despesas');
 
-  $despesas  = despesas_da_rede($de, $ate);
+  $despesas  = despesas_mais_recentes_primeiro(despesas_da_rede($de, $ate));   // como o extrato do Caixa
   $cats      = categorias_de_despesa_da_rede();
   $quotas    = quotas_de_rateio();
   $origens   = contas_de_destino_do_tipo('rede');
@@ -280,6 +280,107 @@
   $total_mes = 0.0; $total_rateado = 0.0;
   foreach ($despesas as $d) { $total_mes += $d['valor']; $total_rateado += $d['rateado']; }
 ?>
+
+<?php
+  // O QUADRO SE RECOLHE pelo título e abre como ficou da última vez neste aparelho, com chave própria
+  // (abre_quadro_recolhivel()): quem deixa o Caixa do núcleo aberto pode querer este fechado.
+  abre_quadro_recolhivel('dr-nova-corpo', 'despesas_rede_nova', 'Nova despesa da Rede');
+?>
+    <form method="post" action="despesas_rede.php">
+      <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
+      <input type="hidden" name="o_que" value="nova" />
+      <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+      <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+
+      <div class="row">
+        <div class="col-sm-3">
+          <label for="categoria">Área</label>
+          <?php
+            // SEM ÁREA PRÉ-ESCOLHIDA. O primeiro item da lista vinha selecionado só por
+            // ser o primeiro, e quem não reparasse lançava tudo naquela área — o campo
+            // parecia respondido sem ninguém ter respondido. Agora a escolha é explícita,
+            // e o `required` recusa o envio sem ela.
+          ?>
+          <select id="categoria" name="categoria" class="form-control" required="required">
+            <option value="">escolha a área</option>
+            <?php foreach ($cats as $ck => $cr) { ?>
+            <option value="<?php echo(h($ck)); ?>"><?php echo(h($cr)); ?></option>
+            <?php } ?>
+          </select>
+        </div>
+        <div class="col-sm-3">
+          <label for="dt">Data</label>
+          <input type="text" id="dt" name="dt" class="form-control data" required="required"
+                 value="<?php echo(h(sprintf('01/%02d/%04d', $mes, $ano))); ?>" />
+        </div>
+        <div class="col-sm-3">
+          <label for="valor">Valor</label>
+          <input type="text" id="valor" name="valor" class="form-control numero" required="required" value="" />
+        </div>
+        <div class="col-sm-3">
+          <label for="regra">Rateio</label>
+          <select id="regra" name="regra" class="form-control">
+            <?php foreach ($regras as $rk => $rr) { ?>
+            <option value="<?php echo(h($rk)); ?>"><?php echo(h($rr)); ?></option>
+            <?php } ?>
+          </select>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:10px;">
+        <div class="col-sm-6">
+          <label for="historico">Descrição</label>
+          <input type="text" id="historico" name="historico" class="form-control" maxlength="200"
+                 placeholder="o que foi pago — escolha a área para ver exemplos" />
+        </div>
+        <div class="col-sm-3">
+          <label for="origem">Sai da conta</label>
+          <select id="origem" name="origem" class="form-control">
+            <?php foreach ($origens as $cid => $rot) { ?>
+            <option value="<?php echo(h($cid)); ?>"><?php echo(h($rot)); ?></option>
+            <?php } ?>
+          </select>
+        </div>
+        <div class="col-sm-3">
+          <?php
+            // OPCIONAL DE VERDADE. A despesa se lança quando se monta o mês, e o extrato
+            // costuma aparecer depois — exigir aqui faria inventar algo para o campo, ou
+            // adiar o lançamento, e lançamento adiado é o que não acontece. Preenche-se
+            // depois, pelo botão de corrigir.
+          ?>
+          <label for="comprovante">Comprovante <small class="text-muted">(opcional)</small></label>
+          <input type="text" id="comprovante" name="comprovante" class="form-control" maxlength="300"
+                 placeholder="link, ou como achá-lo — pode vir depois" />
+          <?php if (correcao_livre()) { ?>
+          <div class="checkbox"><label><input type="checkbox" name="provisorio" value="1" />
+            valor ainda poderá ser alterado</label></div>
+          <?php } ?>
+        </div>
+      </div>
+
+      <div class="text-right" style="margin-top:12px;">
+        <button class="btn btn-success" type="submit"><i class="glyphicon glyphicon-ok glyphicon-white"></i> lançar</button>
+      </div>
+    </form>
+<?php fecha_quadro_recolhivel('dr-nova-corpo'); ?>
+
+<script type="text/javascript">
+// Troca o exemplo do campo Descrição conforme a área escolhida. É CONVENIÊNCIA: o
+// placeholder inicial já vem certo do servidor, então sem JavaScript a tela continua
+// inteira — só deixa de acompanhar a troca de área.
+(function () {
+  var exemplos = <?php echo(json_encode($exemplos)); ?>;
+  var area = document.getElementById('categoria');
+  var desc = document.getElementById('historico');
+  if (!area || !desc) return;
+
+  // Sem área escolhida o campo volta a pedir a escolha, em vez de ficar mudo: o
+  // placeholder é a única pista de que a área muda o que se espera aqui.
+  var sem_area = desc.placeholder;
+  area.onchange = function () { desc.placeholder = exemplos[area.value] || sem_area; };
+})();
+
+</script>
 
 <table class="table table-bordered table-condensed table-striped">
   <thead>
@@ -627,107 +728,6 @@
   </div>
 </div>
 <?php } ?>
-
-<?php
-  // O QUADRO SE RECOLHE pelo título e abre como ficou da última vez neste aparelho, com chave própria
-  // (abre_quadro_recolhivel()): quem deixa o Caixa do núcleo aberto pode querer este fechado.
-  abre_quadro_recolhivel('dr-nova-corpo', 'despesas_rede_nova', 'Nova despesa da Rede');
-?>
-    <form method="post" action="despesas_rede.php">
-      <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
-      <input type="hidden" name="o_que" value="nova" />
-      <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
-      <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
-
-      <div class="row">
-        <div class="col-sm-3">
-          <label for="categoria">Área</label>
-          <?php
-            // SEM ÁREA PRÉ-ESCOLHIDA. O primeiro item da lista vinha selecionado só por
-            // ser o primeiro, e quem não reparasse lançava tudo naquela área — o campo
-            // parecia respondido sem ninguém ter respondido. Agora a escolha é explícita,
-            // e o `required` recusa o envio sem ela.
-          ?>
-          <select id="categoria" name="categoria" class="form-control" required="required">
-            <option value="">escolha a área</option>
-            <?php foreach ($cats as $ck => $cr) { ?>
-            <option value="<?php echo(h($ck)); ?>"><?php echo(h($cr)); ?></option>
-            <?php } ?>
-          </select>
-        </div>
-        <div class="col-sm-3">
-          <label for="dt">Data</label>
-          <input type="text" id="dt" name="dt" class="form-control data" required="required"
-                 value="<?php echo(h(sprintf('01/%02d/%04d', $mes, $ano))); ?>" />
-        </div>
-        <div class="col-sm-3">
-          <label for="valor">Valor</label>
-          <input type="text" id="valor" name="valor" class="form-control numero" required="required" value="" />
-        </div>
-        <div class="col-sm-3">
-          <label for="regra">Rateio</label>
-          <select id="regra" name="regra" class="form-control">
-            <?php foreach ($regras as $rk => $rr) { ?>
-            <option value="<?php echo(h($rk)); ?>"><?php echo(h($rr)); ?></option>
-            <?php } ?>
-          </select>
-        </div>
-      </div>
-
-      <div class="row" style="margin-top:10px;">
-        <div class="col-sm-6">
-          <label for="historico">Descrição</label>
-          <input type="text" id="historico" name="historico" class="form-control" maxlength="200"
-                 placeholder="o que foi pago — escolha a área para ver exemplos" />
-        </div>
-        <div class="col-sm-3">
-          <label for="origem">Sai da conta</label>
-          <select id="origem" name="origem" class="form-control">
-            <?php foreach ($origens as $cid => $rot) { ?>
-            <option value="<?php echo(h($cid)); ?>"><?php echo(h($rot)); ?></option>
-            <?php } ?>
-          </select>
-        </div>
-        <div class="col-sm-3">
-          <?php
-            // OPCIONAL DE VERDADE. A despesa se lança quando se monta o mês, e o extrato
-            // costuma aparecer depois — exigir aqui faria inventar algo para o campo, ou
-            // adiar o lançamento, e lançamento adiado é o que não acontece. Preenche-se
-            // depois, pelo botão de corrigir.
-          ?>
-          <label for="comprovante">Comprovante <small class="text-muted">(opcional)</small></label>
-          <input type="text" id="comprovante" name="comprovante" class="form-control" maxlength="300"
-                 placeholder="link, ou como achá-lo — pode vir depois" />
-          <?php if (correcao_livre()) { ?>
-          <div class="checkbox"><label><input type="checkbox" name="provisorio" value="1" />
-            valor ainda poderá ser alterado</label></div>
-          <?php } ?>
-        </div>
-      </div>
-
-      <div class="text-right" style="margin-top:12px;">
-        <button class="btn btn-success" type="submit"><i class="glyphicon glyphicon-ok glyphicon-white"></i> lançar</button>
-      </div>
-    </form>
-<?php fecha_quadro_recolhivel('dr-nova-corpo'); ?>
-
-<script type="text/javascript">
-// Troca o exemplo do campo Descrição conforme a área escolhida. É CONVENIÊNCIA: o
-// placeholder inicial já vem certo do servidor, então sem JavaScript a tela continua
-// inteira — só deixa de acompanhar a troca de área.
-(function () {
-  var exemplos = <?php echo(json_encode($exemplos)); ?>;
-  var area = document.getElementById('categoria');
-  var desc = document.getElementById('historico');
-  if (!area || !desc) return;
-
-  // Sem área escolhida o campo volta a pedir a escolha, em vez de ficar mudo: o
-  // placeholder é a única pista de que a área muda o que se espera aqui.
-  var sem_area = desc.placeholder;
-  area.onchange = function () { desc.placeholder = exemplos[area.value] || sem_area; };
-})();
-
-</script>
 
 <p class="small text-muted">
   O rateio é <strong>sugerido</strong> ao lançar e fica sempre conferível no botão da linha —
