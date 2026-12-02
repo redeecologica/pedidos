@@ -200,6 +200,107 @@
     <?php } ?>
   </form>
 
+  <?php
+    // OS DOIS LANÇAMENTOS QUE SÓ EXISTEM AQUI. Ficam gravados: transferência errada se
+    // desfaz com outra de volta, e receita errada se corrige com ajuste, no Caixa da Rede.
+    // Vêm ACIMA dos saldos e do extrato, cada um como faixa que se recolhe pelo título e abre como
+    // ficou da última vez neste aparelho (abre_quadro_recolhivel(), uma preferência por quadro), como
+    // o Novo lançamento do Caixa do núcleo e a Nova despesa da Rede.
+    $outras = $contas; unset($outras[$con]);
+    $para_padrao = count($outras) ? array_keys($outras)[0] : null;
+  ?>
+  <div class="row cr-forms hidden-print">
+    <div class="col-sm-6">
+      <?php abre_quadro_recolhivel('cr-transferencia-corpo', 'contas_rede_transferencia', 'Transferência entre as contas da Rede'); ?>
+          <form method="post" action="contas_rede.php">
+            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+            <input type="hidden" name="o_que" value="transferencia" />
+            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
+            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="tr_de">Saiu de</label>
+                <select id="tr_de" name="de" class="form-control input-sm">
+                  <?php foreach ($contas as $cid => $cnome) { ?>
+                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                  <?php } ?>
+                </select>
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="tr_para">Entrou em</label>
+                <select id="tr_para" name="para" class="form-control input-sm">
+                  <?php foreach ($contas as $cid => $cnome) { ?>
+                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $para_padrao ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                  <?php } ?>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="tr_dt">Data</label>
+                <input type="text" id="tr_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="tr_valor">Valor</label>
+                <input type="text" id="tr_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="tr_hist">Descrição <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="tr_hist" name="historico" class="form-control input-sm" maxlength="200" placeholder="transferência entre contas da Rede" />
+            </div>
+            <div class="form-group">
+              <label for="tr_comp">Comprovante <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="tr_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+            </div>
+            <button type="submit" class="btn btn-success btn-sm">Registrar transferência</button>
+            <p class="small text-muted" style="margin-top:8px;">Fica gravada. Errou? Registre uma transferência de volta.</p>
+          </form>
+      <?php fecha_quadro_recolhivel('cr-transferencia-corpo'); ?>
+    </div>
+
+    <div class="col-sm-6">
+      <?php abre_quadro_recolhivel('cr-receita-corpo', 'contas_rede_receita', 'Receita da Rede', '(rendimento, juros)'); ?>
+          <form method="post" action="contas_rede.php">
+            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+            <input type="hidden" name="o_que" value="receita" />
+            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
+            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+            <div class="form-group">
+              <label for="rc_conta">Entrou em</label>
+              <select id="rc_conta" name="conta" class="form-control input-sm">
+                <?php foreach ($contas as $cid => $cnome) { if ($id_passagem && $cid === $id_passagem) continue;   // rendimento não entra nela ?>
+                <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                <?php } ?>
+              </select>
+            </div>
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="rc_dt">Data</label>
+                <input type="text" id="rc_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="rc_valor">Valor</label>
+                <input type="text" id="rc_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="rc_hist">Descrição <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="rc_hist" name="historico" class="form-control input-sm" maxlength="200" placeholder="rendimento" />
+            </div>
+            <div class="form-group">
+              <label for="rc_comp">Comprovante <small class="text-muted">(opcional)</small></label>
+              <input type="text" id="rc_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+            </div>
+            <button type="submit" class="btn btn-success btn-sm">Registrar receita</button>
+            <p class="small text-muted" style="margin-top:8px;">Entra no resultado da Rede, numa linha própria, e não é rateada. Fica gravada; errou, corrija com um ajuste no Caixa da Rede.</p>
+          </form>
+      <?php fecha_quadro_recolhivel('cr-receita-corpo'); ?>
+    </div>
+  </div>
+
   <?php if ($ext === null) { ?>
 
   <div class="alert alert-danger">
@@ -308,109 +409,6 @@
 
   <?php } ?>
 
-  <?php
-    // OS DOIS LANÇAMENTOS QUE SÓ EXISTEM AQUI. Ficam gravados: transferência errada se
-    // desfaz com outra de volta, e receita errada se corrige com ajuste, no Caixa da Rede.
-    $outras = $contas; unset($outras[$con]);
-    $para_padrao = count($outras) ? array_keys($outras)[0] : null;
-  ?>
-  <div class="row cr-forms hidden-print">
-    <div class="col-sm-6">
-      <div class="panel panel-default">
-        <div class="panel-heading"><strong>Transferência entre as contas da Rede</strong></div>
-        <div class="panel-body">
-          <form method="post" action="contas_rede.php">
-            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
-            <input type="hidden" name="o_que" value="transferencia" />
-            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
-            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
-            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
-            <div class="row">
-              <div class="col-xs-6 form-group">
-                <label for="tr_de">Saiu de</label>
-                <select id="tr_de" name="de" class="form-control input-sm">
-                  <?php foreach ($contas as $cid => $cnome) { ?>
-                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
-                  <?php } ?>
-                </select>
-              </div>
-              <div class="col-xs-6 form-group">
-                <label for="tr_para">Entrou em</label>
-                <select id="tr_para" name="para" class="form-control input-sm">
-                  <?php foreach ($contas as $cid => $cnome) { ?>
-                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $para_padrao ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
-                  <?php } ?>
-                </select>
-              </div>
-            </div>
-            <div class="row">
-              <div class="col-xs-6 form-group">
-                <label for="tr_dt">Data</label>
-                <input type="text" id="tr_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
-              </div>
-              <div class="col-xs-6 form-group">
-                <label for="tr_valor">Valor</label>
-                <input type="text" id="tr_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="tr_hist">Descrição <small class="text-muted">(opcional)</small></label>
-              <input type="text" id="tr_hist" name="historico" class="form-control input-sm" maxlength="200" placeholder="transferência entre contas da Rede" />
-            </div>
-            <div class="form-group">
-              <label for="tr_comp">Comprovante <small class="text-muted">(opcional)</small></label>
-              <input type="text" id="tr_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
-            </div>
-            <button type="submit" class="btn btn-success btn-sm">Registrar transferência</button>
-            <p class="small text-muted" style="margin-top:8px;">Fica gravada. Errou? Registre uma transferência de volta.</p>
-          </form>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-sm-6">
-      <div class="panel panel-default">
-        <div class="panel-heading"><strong>Receita da Rede</strong> <small class="text-muted">(rendimento, juros)</small></div>
-        <div class="panel-body">
-          <form method="post" action="contas_rede.php">
-            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
-            <input type="hidden" name="o_que" value="receita" />
-            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
-            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
-            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
-            <div class="form-group">
-              <label for="rc_conta">Entrou em</label>
-              <select id="rc_conta" name="conta" class="form-control input-sm">
-                <?php foreach ($contas as $cid => $cnome) { if ($id_passagem && $cid === $id_passagem) continue;   // rendimento não entra nela ?>
-                <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
-                <?php } ?>
-              </select>
-            </div>
-            <div class="row">
-              <div class="col-xs-6 form-group">
-                <label for="rc_dt">Data</label>
-                <input type="text" id="rc_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
-              </div>
-              <div class="col-xs-6 form-group">
-                <label for="rc_valor">Valor</label>
-                <input type="text" id="rc_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="rc_hist">Descrição <small class="text-muted">(opcional)</small></label>
-              <input type="text" id="rc_hist" name="historico" class="form-control input-sm" maxlength="200" placeholder="rendimento" />
-            </div>
-            <div class="form-group">
-              <label for="rc_comp">Comprovante <small class="text-muted">(opcional)</small></label>
-              <input type="text" id="rc_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
-            </div>
-            <button type="submit" class="btn btn-success btn-sm">Registrar receita</button>
-            <p class="small text-muted" style="margin-top:8px;">Entra no resultado da Rede, numa linha própria, e não é rateada. Fica gravada; errou, corrija com um ajuste no Caixa da Rede.</p>
-          </form>
-        </div>
-      </div>
-    </div>
-  </div>
 
 <?php } ?>
 
