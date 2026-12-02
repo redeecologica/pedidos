@@ -39,13 +39,17 @@
       return (is_string($v) || is_int($v)) ? trim((string)$v) : "";
   }
 
-  $con = conta_de_caixa_da_rede_valida(request_get("con", ""), $contas);
+  // A CONTA LEMBRADA quando o endereço não traz uma (como o mês, entre as abas de finanças); a que
+  // vem no endereço manda e passa a ser a lembrada. Conta que deixou de valer cai na primeira.
+  $con_pedida = request_get("con", null);
+  $con = conta_de_caixa_da_rede_valida($con_pedida === null ? conta_da_rede_lembrada() : $con_pedida, $contas);
+  if ($con_pedida !== null && $con !== null) lembra_conta_da_rede($con);
   if ($con === null && is_array($contas) && count($contas)) { $ids = array_keys($contas); $con = $ids[0]; }
 
-  $mes = (int)request_get("mes", date('n'));
-  $ano = (int)request_get("ano", date('Y'));
-  if ($mes < 1 || $mes > 12)      $mes = (int)date('n');
-  if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
+  // O MÊS LEMBRADO entre as abas de finanças (o mesmo do núcleo) quando o endereço não traz mês nem
+  // ano; o que vem no endereço manda, e só a escolha diferente do padrão vira o lembrado (os
+  // formulários reenviam o mês e o ano da tela). A regra mora em mes_e_ano_da_tela().
+  list($mes, $ano) = mes_e_ano_da_tela();
 
   // ---- GRAVAÇÃO: só por POST, e os campos só do corpo do POST ----
   $e_post = (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST');
@@ -181,7 +185,8 @@
         <?php } ?>
       </select>
       <select name="ano" class="form-control input-sm" onchange="this.form.submit();" aria-label="ano">
-        <?php for ($a = (int)date('Y') + 1; $a >= 2026; $a--) { ?>
+        <?php // a faixa inclui o ano da tela: com o mês lembrado entre as abas, ele pode vir de 2024 ou 2025
+              for ($a = max((int)date('Y') + 1, $ano); $a >= min(2026, $ano); $a--) { ?>
         <option value="<?php echo($a); ?>"<?php echo($a === $ano ? ' selected' : ''); ?>><?php echo($a); ?></option>
         <?php } ?>
       </select>

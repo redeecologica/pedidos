@@ -21,10 +21,10 @@
       exit();
   }
 
-  $mes = (int)request_get("mes", date('n'));
-  $ano = (int)request_get("ano", date('Y'));
-  if ($mes < 1 || $mes > 12)      $mes = (int)date('n');
-  if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
+  // O MÊS LEMBRADO entre as abas de finanças (o mesmo do núcleo) quando o endereço não traz mês nem
+  // ano; o que vem no endereço manda, e só a escolha diferente do padrão vira o lembrado (os
+  // formulários reenviam o mês e o ano da tela). A regra mora em mes_e_ano_da_tela().
+  list($mes, $ano) = mes_e_ano_da_tela();
 
   $de  = sprintf('%04d-%02d-01 00:00:00', $ano, $mes);
   $ate = ($mes == 12) ? sprintf('%04d-01-01 00:00:00', $ano + 1)

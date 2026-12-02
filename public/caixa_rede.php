@@ -51,8 +51,9 @@
       exit();
   }
 
-  $ano = (int)request_get("ano", date('Y'));
-  if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
+  // O ANO DO MÊS LEMBRADO entre as abas de finanças quando o endereço não traz ano; a regra (com a do
+  // eco do formulário) mora em ano_da_tela().
+  $ano = ano_da_tela();
 
   top();
   abas_financeiras('rede', 'caixa');
