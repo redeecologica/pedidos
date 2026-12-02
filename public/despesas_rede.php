@@ -628,9 +628,11 @@
 </div>
 <?php } ?>
 
-<div class="panel panel-default">
-  <div class="panel-heading">Nova despesa da Rede</div>
-  <div class="panel-body">
+<?php
+  // O QUADRO SE RECOLHE pelo título e abre como ficou da última vez neste aparelho, com chave própria
+  // (abre_quadro_recolhivel()): quem deixa o Caixa do núcleo aberto pode querer este fechado.
+  abre_quadro_recolhivel('dr-nova-corpo', 'despesas_rede_nova', 'Nova despesa da Rede');
+?>
     <form method="post" action="despesas_rede.php">
       <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
       <input type="hidden" name="o_que" value="nova" />
@@ -707,8 +709,7 @@
         <button class="btn btn-success" type="submit"><i class="glyphicon glyphicon-ok glyphicon-white"></i> lançar</button>
       </div>
     </form>
-  </div>
-</div>
+<?php fecha_quadro_recolhivel('dr-nova-corpo'); ?>
 
 <script type="text/javascript">
 // Troca o exemplo do campo Descrição conforme a área escolhida. É CONVENIÊNCIA: o

@@ -301,6 +301,66 @@ function adiciona_popover_descricao($titulo,$texto,$lado=null,$no_corpo=false)
 	}
 }
 
+// QUADRO RECOLHÍVEL: o formulário de lançamento que se recolhe pelo título (Caixa do núcleo, Despesas
+// da Rede), para quem vem só conferir a lista não rolar por cima dele. Abre como ficou da última vez
+// NESTE APARELHO, guardado no navegador com uma chave por tela; na primeira vez, fechado. O HTML sai
+// ABERTO, e o script de fecha_quadro_recolhivel(), logo depois do quadro, o fecha antes de a tela
+// aparecer: sem JavaScript, nada fica escondido. $forca_aberto abre de qualquer jeito (o rascunho de
+// uma gravação que falhou: nada do que foi digitado pode ficar escondido) e não mexe na escolha
+// guardada. O conteúdo vai entre as duas funções; $id é o do corpo, o mesmo nas duas.
+function abre_quadro_recolhivel($id, $chave, $titulo, $explica = '', $forca_aberto = false)
+{
+	// A faixa inteira do título é o botão (cobre o respiro do panel-heading). O contorno de foco fica
+	// para quem navega pelo teclado: depois de um clique, o a:focus do Bootstrap 3 desenharia um
+	// retângulo azul em volta da faixa toda.
+	echo("<style>\n"
+	   . "  .quadro-recolhivel-titulo { display:block; margin:-10px -15px; padding:10px 15px; color:inherit; text-decoration:none; }\n"
+	   . "  .quadro-recolhivel-titulo:hover, .quadro-recolhivel-titulo:focus { color:inherit; text-decoration:none; }\n"
+	   . "  .quadro-recolhivel-titulo:focus:not(:focus-visible) { outline:none; }\n"
+	   . "</style>\n");
+	echo("<div class=\"panel panel-default quadro-recolhivel\">\n"
+	   . "  <div class=\"panel-heading\">\n"
+	   . "    <a href=\"#" . h($id) . "\" id=\"" . h($id) . "-titulo\" class=\"quadro-recolhivel-titulo\" data-toggle=\"collapse\""
+	   . " role=\"button\" aria-controls=\"" . h($id) . "\" aria-expanded=\"true\">"
+	   . "<i class=\"glyphicon glyphicon-chevron-down\"></i> " . h($titulo)
+	   . ($explica !== '' ? " <small class=\"text-muted\">" . h($explica) . "</small>" : "") . "</a>\n"
+	   . "  </div>\n"
+	   . "  <div id=\"" . h($id) . "\" class=\"panel-collapse collapse in\" data-chave=\"" . h($chave) . "\""
+	   . ($forca_aberto ? " data-forca-aberto=\"1\"" : "") . ">\n"
+	   . "  <div class=\"panel-body\">\n");
+}
+
+function fecha_quadro_recolhivel($id)
+{
+	echo("  </div>\n  </div>\n</div>\n");
+	// Abrir ou fechar pelo título grava a escolha; o quadro aberto à força não grava nada. Guardar
+	// pode falhar (janela anônima, armazenamento bloqueado): aí vale o padrão, fechado. Os eventos de
+	// um collapse de dentro do quadro sobem até o corpo, e por isso só valem os do próprio corpo.
+	$js_id = json_encode((string)$id, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+	echo("<script type=\"text/javascript\">\n"
+	   . "(function () {\n"
+	   . "  var corpo = document.getElementById(" . $js_id . ");\n"
+	   . "  if (!corpo) return;\n"
+	   . "  var titulo = document.getElementById(corpo.id + '-titulo');\n"
+	   . "  var chave  = corpo.getAttribute('data-chave');\n"
+	   . "  var aberto = corpo.getAttribute('data-forca-aberto') === '1';\n"
+	   . "  if (!aberto) { try { aberto = window.localStorage.getItem(chave) === 'aberto'; } catch (e) {} }\n"
+	   . "  function marca(sim) {\n"
+	   . "    var seta = titulo ? titulo.querySelector('.glyphicon') : null;\n"
+	   . "    if (seta) seta.className = 'glyphicon glyphicon-chevron-' + (sim ? 'down' : 'right');\n"
+	   . "    if (titulo) titulo.setAttribute('aria-expanded', sim ? 'true' : 'false');\n"
+	   . "  }\n"
+	   . "  function guarda(sim) { try { window.localStorage.setItem(chave, sim ? 'aberto' : 'fechado'); } catch (e) {} }\n"
+	   . "  if (!aberto) corpo.classList.remove('in');\n"
+	   . "  marca(aberto);\n"
+	   . "  if (window.jQuery) window.jQuery(function ($) {\n"
+	   . "    $(corpo).on('show.bs.collapse', function (e) { if (e.target !== corpo) return; marca(true);  guarda(true); })\n"
+	   . "            .on('hide.bs.collapse', function (e) { if (e.target !== corpo) return; marca(false); guarda(false); });\n"
+	   . "  });\n"
+	   . "})();\n"
+	   . "</script>\n");
+}
+
 	
 				
 

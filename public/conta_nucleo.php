@@ -357,26 +357,13 @@
   <input type="hidden" name="mes" value="<?php echo(h($mes_extrato)); ?>" />
 
   <?php
-    // O QUADRO SE RECOLHE pelo título, e abre como ficou da última vez neste aparelho (o script logo
-    // depois do formulário). O HTML sai aberto: sem JavaScript, o formulário continua inteiro. Com o
-    // rascunho de uma gravação que falhou, ele abre de qualquer jeito (data-forca-aberto), para nada
-    // do que foi digitado ficar escondido.
+    // O QUADRO SE RECOLHE pelo título e abre como ficou da última vez neste aparelho
+    // (abre_quadro_recolhivel()). Com o rascunho de uma gravação que falhou, abre de qualquer jeito.
+    // O identificador e a chave são os de quando o quadro nasceu aqui, em 02/12: mudar a chave
+    // esqueceria a escolha que cada aparelho já guardou.
+    abre_quadro_recolhivel('cx-novo-corpo', 'caixa_novo_lancamento', 'Novo lançamento',
+                           '(despesa, repasse, pagamento a produtor…)', !empty($rascunho));
   ?>
-  <style>
-    /* A faixa inteira do título é o botão (cobre o respiro do panel-heading). O contorno de foco fica
-       para quem navega pelo teclado: depois de um clique, o Bootstrap 3 (a:focus) desenharia um
-       retângulo azul em volta da faixa toda. */
-    .cx-novo-titulo { display:block; margin:-10px -15px; padding:10px 15px; color:inherit; text-decoration:none; }
-    .cx-novo-titulo:hover, .cx-novo-titulo:focus { color:inherit; text-decoration:none; }
-    .cx-novo-titulo:focus:not(:focus-visible) { outline:none; }
-  </style>
-  <div class="panel panel-default cx-novo">
-    <div class="panel-heading">
-      <a href="#cx-novo-corpo" class="cx-novo-titulo" data-toggle="collapse" role="button" aria-controls="cx-novo-corpo" aria-expanded="true"><i class="glyphicon glyphicon-chevron-down"></i> Novo lançamento
-        <small class="text-muted">(despesa, repasse, pagamento a produtor…)</small></a>
-    </div>
-    <div id="cx-novo-corpo" class="panel-collapse collapse in"<?php echo(!empty($rascunho) ? ' data-forca-aberto="1"' : ''); ?>>
-    <div class="panel-body">
 
       <div class="row">
         <div class="col-sm-4">
@@ -480,36 +467,8 @@
         </div>
       </div>
 
-    </div>
-    </div>
-  </div>
+  <?php fecha_quadro_recolhivel('cx-novo-corpo'); ?>
 </form>
-
-<script type="text/javascript">
-// O QUADRO "NOVO LANÇAMENTO" ABRE COMO FICOU DA ÚLTIMA VEZ NESTE APARELHO, guardado no navegador como o
-// destino lembrado em Pagamentos Cestantes; na primeira vez, fechado. Roda logo depois do quadro, para
-// fechá-lo antes de a tela aparecer. Abrir ou fechar pelo título grava a preferência; o quadro aberto
-// à força por um rascunho não grava nada. Guardar pode falhar (janela anônima): aí vale o padrão.
-(function () {
-  var corpo  = document.getElementById('cx-novo-corpo');
-  var titulo = document.querySelector('.cx-novo-titulo');
-  if (!corpo) return;
-  var chave  = 'caixa_novo_lancamento';
-  var aberto = corpo.getAttribute('data-forca-aberto') === '1';
-  if (!aberto) { try { aberto = window.localStorage.getItem(chave) === 'aberto'; } catch (e) {} }
-  function marca(sim) {
-    var seta = titulo ? titulo.querySelector('.glyphicon') : null;
-    if (seta) seta.className = 'glyphicon glyphicon-chevron-' + (sim ? 'down' : 'right');
-    if (titulo) titulo.setAttribute('aria-expanded', sim ? 'true' : 'false');
-  }
-  if (!aberto) corpo.classList.remove('in');
-  marca(aberto);
-  if (window.jQuery) window.jQuery(function ($) {
-    $(corpo).on('show.bs.collapse', function () { marca(true);  try { window.localStorage.setItem(chave, 'aberto'); } catch (e) {} })
-            .on('hide.bs.collapse', function () { marca(false); try { window.localStorage.setItem(chave, 'fechado'); } catch (e) {} });
-  });
-})();
-</script>
 
 <script type="text/javascript">
 // Esconde o campo que não vale para o tipo escolhido. É CONVENIÊNCIA: quem decide o que

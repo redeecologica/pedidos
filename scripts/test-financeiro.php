@@ -6259,6 +6259,32 @@ verifica("sem pedir, o balao continua onde sempre esteve (sem data-container)",
 
 
 // ---------------------------------------------------------------------------
+echo "\nquadro recolhivel: o formulario de lancamento que se recolhe pelo titulo\n";
+// ---------------------------------------------------------------------------
+// Caixa do núcleo e Despesas da Rede: o título abre e fecha o corpo, e o navegador guarda aberto ou
+// fechado com uma chave por tela. O HTML sai ABERTO (quem fecha é o script): sem JavaScript, o
+// formulário continua inteiro.
+$quadro = function () { ob_start(); call_user_func_array('abre_quadro_recolhivel', func_get_args()); return ob_get_clean(); };
+$q_normal  = $quadro('qx-corpo', 'tela_x', 'Nova <coisa>', '(a, b)');
+$q_forcado = $quadro('qx-corpo', 'tela_x', 'Nova coisa', '', true);
+ob_start(); fecha_quadro_recolhivel('qx-corpo'); $q_fim = ob_get_clean();
+verifica("o titulo abre e fecha o corpo",
+    strpos($q_normal, 'href="#qx-corpo"') !== false && strpos($q_normal, 'data-toggle="collapse"') !== false, $q_normal);
+verifica("o corpo sai aberto no HTML (sem script, nada se esconde)",
+    strpos($q_normal, 'id="qx-corpo" class="panel-collapse collapse in"') !== false, $q_normal);
+verifica("a chave da tela vai no corpo, para o script guardar aberto ou fechado",
+    strpos($q_normal, 'data-chave="tela_x"') !== false, $q_normal);
+verifica("o titulo e a explicacao saem escapados",
+    strpos($q_normal, 'Nova &lt;coisa&gt;') !== false && strpos($q_normal, '(a, b)') !== false, $q_normal);
+verifica("sem rascunho, o quadro nao e forcado a abrir", strpos($q_normal, 'data-forca-aberto') === false, $q_normal);
+verifica("com rascunho, o quadro abre de qualquer jeito", strpos($q_forcado, 'data-forca-aberto="1"') !== false, $q_forcado);
+verifica("sem explicacao, o titulo sai sem o <small> vazio", strpos($q_forcado, '<small') === false, $q_forcado);
+verifica("o comeco deixa tres <div> abertos, e o fim fecha os tres e traz o script que lembra a escolha",
+    substr_count($q_normal, '<div') - substr_count($q_normal, '</div>') === 3
+    && substr_count($q_fim, '</div>') === 3 && strpos($q_fim, '<script') !== false && strpos($q_fim, '"qx-corpo"') !== false, $q_fim);
+
+
+// ---------------------------------------------------------------------------
 echo "\naviso da correcao livre: o texto do topo das telas\n";
 // ---------------------------------------------------------------------------
 // Até o prazo, o aviso diz o que vem depois dele: o congelamento dos valores passados dos
