@@ -39,7 +39,9 @@
       $ano = $ano_pedido;
       if (!is_string($ano) && !is_int($ano)) $ano = "";
       if (!ctype_digit((string)$ano) || (int)$ano < 2000 || (int)$ano > 2200) $ano = date('Y');
-      else lembra_ano_do_fluxo((int)$ano);
+      // o formulário devolve o ano em todo envio (ao trocar o núcleo, por exemplo): só a escolha de um
+      // ano diferente do que a aba já abriria é lembrada
+      else if ((int)$ano !== ano_padrao_do_fluxo()) lembra_ano_do_fluxo((int)$ano);
       $ano = (int)$ano;
   }
 

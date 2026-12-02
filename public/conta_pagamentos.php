@@ -80,10 +80,15 @@
   // SEM DIA NO ENDEREÇO, vale o dia lembrado entre as abas: o dia escolhido aqui antes, se ele cai
   // no mês lembrado; senão o último dia desse mês, ou hoje (dia_padrao_dos_pagamentos()). O dia que
   // vem no endereço manda e passa a ser o lembrado, com o mês dele.
+  //
+  // A conta de um cestante só (usr_id) abre hoje, como sempre: ela chega do extrato da pessoa, que
+  // mostra o saldo de hoje, e um dia lembrado ali levaria a registrar com a data e o valor de outro
+  // dia. É o mesmo cuidado que já não deixa o núcleo lembrado entrar nesse modo.
+  $dt_padrao  = $um_so ? date('Y-m-d') : dia_padrao_dos_pagamentos();
   $dt_veio    = request_get("dt", null);
   $dt_pedida  = ($dt_veio === null) ? "" : $dt_veio;
   $dt_pedida  = (is_string($dt_pedida) || is_int($dt_pedida)) ? trim((string)$dt_pedida) : "";
-  $dt_ref     = ($dt_veio === null) ? dia_padrao_dos_pagamentos() : data_digitada($dt_pedida);
+  $dt_ref     = ($dt_veio === null) ? $dt_padrao : data_digitada($dt_pedida);
   $corte_br   = date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO));   // o aviso e o balão do topo
   $aviso_data = "";
   if ($dt_ref === null || !data_aceita_para_pagamento($dt_ref))
@@ -93,8 +98,14 @@
                       . $corte_br . " até hoje. A lista abaixo é de hoje.";
       $dt_ref = date('Y-m-d');
   }
-  // o dia escolhido (e válido) passa a ser o lembrado, e o mês dele também
-  if ($dt_veio !== null && $dt_pedida !== "" && $aviso_data === "") lembra_dia($dt_ref);
+  // LEMBRA SÓ O QUE A PESSOA ESCOLHEU: um dia válido e diferente do que a lista já abriria. Os
+  // formulários desta tela devolvem o dia do topo em todo envio (registrar, desfazer, trocar o
+  // núcleo); gravar esse eco como escolha prenderia o "hoje" e mudaria o padrão das outras abas
+  // sem ninguém ter escolhido nada.
+  if (!$um_so && $dt_veio !== null && $dt_pedida !== "" && $aviso_data === "" && $dt_ref !== $dt_padrao)
+      lembra_dia($dt_ref);
+  // A lista abriu num dia lembrado, e não hoje: a tela avisa, com o caminho de volta para hoje.
+  $dia_lembrado_na_tela = ($dt_veio === null && $dt_ref !== date('Y-m-d'));
   $dt_ref_br    = date('d/m/Y', strtotime($dt_ref));
   $dt_ref_curta = date('d/m',   strtotime($dt_ref));
 
@@ -443,7 +454,10 @@
     $ajuda_dia  = "A lista mostra quanto cada pessoa devia ao fim deste dia, com as entregas e os pagamentos até ali. "
                 . "O valor de cada linha já vem com o que a pessoa devia, e a data, com este dia. "
                 . "Mude na linha se ela pagou outro valor ou em outro dia.\n\n"
-                . "Para os pagamentos de hoje, não precisa mudar nada. Para os de outro dia (por exemplo, os de setembro), "
+                . ($um_so ? "Para os pagamentos de hoje, não precisa mudar nada. "
+                          : "A lista abre no último dia escolhido nas abas de Finanças do núcleo, ou hoje se nenhum foi escolhido: "
+                          . "confira o dia antes de registrar. ")
+                . "Para os de outro dia (por exemplo, os de setembro), "
                 . "escolha o dia e clique em \"atualizar lista\". Vale de " . $corte_br . " até hoje.\n\n"
                 . "Trocar o dia recarrega a lista. O que foi digitado e não registrado se perde, e o botão Desfazer some. "
                 . "Os pagamentos já registrados aparecem no extrato de cada pessoa (clique no nome).";
@@ -473,6 +487,10 @@
       <input type="text" name="dt" id="dt" class="form-control input-sm data" size="10" value="<?php echo(h($dt_ref_br)); ?>" />
     </div>
     <button type="submit" class="btn btn-default btn-sm">atualizar lista</button>
+    <?php if ($dia_lembrado_na_tela) { ?>
+    <small class="text-warning pg-dia-lembrado">&nbsp;último dia escolhido, e não hoje &middot;
+      <a href="conta_pagamentos.php?<?php echo(h(($ctx !== "" ? $ctx . "&" : "") . "dt=" . date('d/m/Y'))); ?>">ver hoje</a></small>
+    <?php } ?>
   </form>
   <script>
     // O BALÃO DO TOPO abre à direita no computador, onde o Bootstrap o mantém inteiro na altura
@@ -621,7 +639,7 @@
         <?php
           // VALOR E QUANDO dividem uma coluna, lado a lado: o destino precisa da largura
           // inteira, porque o que distingue as contas e os produtores vem no fim do nome.
-          // Quando começa com a data do topo (hoje, se ninguém mudou) e se troca aqui
+          // Quando começa com a data do topo (o dia lembrado, ou hoje) e se troca aqui
           // mesmo, sem abrir nada.
         ?>
         <div class="col-sm-3 col-xs-12"><div class="row">

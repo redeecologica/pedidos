@@ -35,7 +35,10 @@
   $ano = ($ano_pedido === null) ? $ano_padrao : (int)$ano_pedido;
   if ($mes < 1 || $mes > 12)      $mes = (int)date('n');
   if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
-  if ($mes_pedido !== null || $ano_pedido !== null) lembra_mes(sprintf('%04d-%02d', $ano, $mes));
+  // lembra só o que difere do que a aba já abriria: o formulário devolve mês e ano em todo envio
+  // (ao trocar o núcleo, por exemplo), e esse eco não é escolha de ninguém
+  if (($mes_pedido !== null || $ano_pedido !== null) && ($mes !== $mes_padrao || $ano !== $ano_padrao))
+      lembra_mes(sprintf('%04d-%02d', $ano, $mes));
 
   top();
   abas_financeiras('nucleo', 'resultado');

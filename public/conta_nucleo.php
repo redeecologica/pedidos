@@ -205,9 +205,9 @@
   $nao_deu = ($extrato === null);
   $saldo   = $nao_deu ? null : (count($extrato) ? end($extrato)['saldo'] : 0.0);
 
-  // O MÊS DO EXTRATO, quando escolhido. Sem mês (o padrão) a tabela mostra tudo, como sempre;
-  // com mês, só as linhas dele e, na ponta de baixo, o saldo de antes, de onde o mês partiu.
-  // O "Em caixa" do alto continua sendo o de hoje.
+  // O MÊS DO EXTRATO, quando há um: o escolhido, ou o lembrado entre as abas (abaixo). Sem mês, a
+  // tabela mostra tudo; com mês, só as linhas dele e, na ponta de baixo, o saldo de antes, de onde
+  // o mês partiu. O "Em caixa" do alto continua sendo o de hoje.
   //
   // SEM MÊS NO ENDEREÇO, vale o mês lembrado entre as abas (como a chamada em Entregas); sem mês
   // lembrado, tudo. "Todos os meses" chega como mes= vazio: é escolha desta visão, e não apaga o
