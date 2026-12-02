@@ -146,10 +146,16 @@
 
 <legend>Produtores &middot; <?php echo(h($nome_mes[$mes] . ' de ' . $ano)); ?></legend>
 
-<form class="form-inline hidden-print" method="get" action="contas_produtores.php">
+<?php
+  // O MÊS DA TELA vai no formulário (data-mes/data-ano) para o script devolver o seletor a ele quando
+  // a página volta pelo navegador; autocomplete="off" impede o navegador de repor sozinho o mês que
+  // a pessoa tinha escolhido e deixar o seletor dizendo um mês e a tabela mostrando outro.
+?>
+<form id="cp-periodo" class="form-inline hidden-print" method="get" action="contas_produtores.php" autocomplete="off"
+      data-mes="<?php echo(h($mes)); ?>" data-ano="<?php echo(h($ano)); ?>">
   <div class="form-group">
     <label for="mes">Mês:&nbsp;</label>
-    <select id="mes" name="mes" class="form-control" onchange="this.form.submit();">
+    <select id="mes" name="mes" class="form-control">
       <?php foreach ($nome_mes as $m => $nm) { ?>
       <option value="<?php echo(h($m)); ?>"<?php echo($m === $mes ? ' selected' : ''); ?>><?php echo(h($nm)); ?></option>
       <?php } ?>
@@ -157,14 +163,26 @@
   </div>
   &nbsp;
   <div class="form-group">
-    <select id="ano" name="ano" class="form-control" onchange="this.form.submit();">
+    <select id="ano" name="ano" class="form-control">
       <?php for ($a = (int)date('Y') + 1; $a >= 2024; $a--) { ?>
       <option value="<?php echo(h($a)); ?>"<?php echo($a === $ano ? ' selected' : ''); ?>><?php echo(h($a)); ?></option>
       <?php } ?>
     </select>
   </div>
 </form>
+<p id="cp-carregando" class="text-info hidden-print" style="display: none; margin: 10px 0 0;" role="status" aria-live="polite">
+  <i class="glyphicon glyphicon-refresh cp-gira"></i> <span class="cp-texto">carregando…</span>
+</p>
 <br>
+
+<style>
+  /* Enquanto o mês novo carrega, a tabela do anterior esmaece e não responde ao clique. */
+  #cp-conteudo.cp-esmaecido { opacity: .35; pointer-events: none; transition: opacity .15s; }
+  .cp-gira { display: inline-block; animation: cp-gira 1s linear infinite; }
+  @keyframes cp-gira { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .cp-gira { animation: none; } #cp-conteudo.cp-esmaecido { transition: none; } }
+</style>
+<div id="cp-conteudo">
 
 <?php if ($mesa === null || $desde === null) { ?>
 
@@ -369,6 +387,39 @@
 </p>
 
 <?php } ?>
+
+</div>
+
+<script type="text/javascript">
+	// TROCAR O MÊS RECARREGA A PÁGINA, e até a nova chegar a antiga continua na tela: o seletor já
+	// mostra o mês novo e a tabela ainda é a do anterior. O aviso diz o que está vindo, e a tabela
+	// velha esmaece e para de responder ao clique, para ninguém ler os números do mês anterior
+	// como se fossem do novo. Ao voltar pelo navegador, a página pode vir da memória ainda com o
+	// aviso aceso e o seletor no mês escolhido: o pageshow (que também roda na carga normal)
+	// apaga o aviso e devolve o seletor ao mês que a tela mostra.
+	(function () {
+		var form = document.getElementById('cp-periodo');
+		var aviso = document.getElementById('cp-carregando');
+		var conteudo = document.getElementById('cp-conteudo');
+		if (!form || !aviso) return;
+		var mes = form.elements['mes'], ano = form.elements['ano'];
+		function troca() {
+			aviso.querySelector('.cp-texto').textContent = 'carregando '
+				+ mes.options[mes.selectedIndex].text + ' de ' + ano.options[ano.selectedIndex].text + '…';
+			aviso.style.display = '';
+			if (conteudo) conteudo.classList.add('cp-esmaecido');
+			form.submit();
+		}
+		mes.addEventListener('change', troca);
+		ano.addEventListener('change', troca);
+		window.addEventListener('pageshow', function () {
+			aviso.style.display = 'none';
+			if (conteudo) conteudo.classList.remove('cp-esmaecido');
+			mes.value = form.getAttribute('data-mes');
+			ano.value = form.getAttribute('data-ano');
+		});
+	})();
+</script>
 
 <script type="text/javascript">
 	// O rodapé (footer.inc.php) já liga o calendário em todo campo .data; esta chamada repete
