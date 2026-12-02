@@ -6249,6 +6249,13 @@ verifica("sem o lado, o balao sai como sempre saiu (sem data-placement)",
 verifica("lado fora da lista e ignorado, e nada dele chega ao HTML",
     strpos($bal_estrano, "data-placement") === false && strpos($bal_estrano, "onmouseover") === false, $bal_estrano);
 verifica("texto vazio continua sem balao", $balao("x", "", "bottom") === "");
+// Dentro de um título de coluna fixo (position: sticky, como o do extrato do caixa), o balão ficava
+// preso na célula: largura de uns cem pixels e fora do lugar. Desenhado no corpo da página, não.
+$bal_corpo = $balao("Valor", "texto", "left", true);
+verifica("o balao pode ser desenhado no corpo da pagina",
+    strpos($bal_corpo, "data-container='body'") !== false && strpos($bal_corpo, "data-placement='left'") !== false, $bal_corpo);
+verifica("sem pedir, o balao continua onde sempre esteve (sem data-container)",
+    strpos($bal_padrao, "data-container") === false && strpos($bal_baixo, "data-container") === false);
 
 
 // ---------------------------------------------------------------------------
@@ -6304,6 +6311,31 @@ verifica("trocar o ano no Fluxo mantem o mes", mes_lembrado() === '2025-09');
 $limpa_fl(); lembra_ano_do_fluxo(2025, '2026-12-02');
 verifica("ano no Fluxo sem mes lembrado usa o mes corrente", mes_lembrado() === '2025-12');
 $_SESSION = $sessao_fl;
+
+
+// ---------------------------------------------------------------------------
+echo "\nextrato do caixa: a descricao que so repete o rotulo nao ocupa linha\n";
+// ---------------------------------------------------------------------------
+// Sem descrição digitada, o lançamento grava o texto padrão do tipo (a categoria, na despesa), e o
+// extrato o repetia numa segunda linha, embaixo da etiqueta que já dizia o mesmo. Só a descrição
+// que diz algo novo aparece.
+verifica("despesa com a descricao igual a categoria so repete",
+    historico_so_repete_o_rotulo('despesa', 'motorista', 'motorista')
+    && historico_so_repete_o_rotulo('despesa', ' Motorista ', 'motorista')
+    && historico_so_repete_o_rotulo('despesa', '', 'motorista'));
+verifica("despesa com descricao propria aparece",
+    historico_so_repete_o_rotulo('despesa', 'ida ao CAC', 'motorista') === false);
+verifica("os textos padrao dos outros tipos so repetem",
+    historico_so_repete_o_rotulo('pagamento', 'pagamento')
+    && historico_so_repete_o_rotulo('repasse', 'Repasse à rede')
+    && historico_so_repete_o_rotulo('custo_rede', 'custo da Rede pago pelo núcleo')
+    && historico_so_repete_o_rotulo('pagamento_produtor', 'pagamento a produtor')
+    && historico_so_repete_o_rotulo('receita', 'outra receita'));
+verifica("descricao propria dos outros tipos aparece, e o que nao e texto nao derruba",
+    !historico_so_repete_o_rotulo('repasse', 'repasse de setembro')
+    && !historico_so_repete_o_rotulo('receita', 'doação')
+    && !historico_so_repete_o_rotulo('ajuste', 'acerto do saldo')
+    && historico_so_repete_o_rotulo('despesa', array('x'), 'motorista'));
 
 
 echo "\n";

@@ -2529,6 +2529,35 @@ function contas_de_destino_do_tipo($tipo)
 }
 
 
+// O TEXTO PADRÃO de cada lançamento do caixa, gravado quando ninguém escreve uma descrição (a
+// despesa usa a categoria). Mora numa lista só porque o extrato precisa da mesma: é com ela que ele
+// sabe que a descrição só repete a etiqueta da linha (historico_so_repete_o_rotulo()).
+function rotulos_padrao_do_caixa()
+{
+	return array(
+		'pagamento'          => 'pagamento',
+		'repasse'            => 'repasse à Rede',
+		'custo_rede'         => 'custo da Rede pago pelo núcleo',
+		'pagamento_produtor' => 'pagamento a produtor',
+		'receita'            => 'outra receita',
+	);
+}
+
+// A DESCRIÇÃO QUE SÓ REPETE O RÓTULO não precisa de linha própria no extrato: vazia, igual à
+// categoria (na despesa) ou igual ao texto padrão do tipo. Sem diferença de maiúscula ou de espaço
+// nas pontas. O que não é texto conta como vazio.
+function historico_so_repete_o_rotulo($tipo, $historico, $categoria_rotulo = '')
+{
+	if (!is_string($historico) && !is_int($historico)) return true;
+	$h = mb_strtolower(trim((string)$historico), 'UTF-8');
+	if ($h === '') return true;
+	if ($tipo === 'despesa')
+		return $h === mb_strtolower(trim((string)$categoria_rotulo), 'UTF-8');
+	$padrao = rotulos_padrao_do_caixa();
+	return isset($padrao[$tipo]) && $h === mb_strtolower($padrao[$tipo], 'UTF-8');
+}
+
+
 // Um lançamento do caixa do núcleo. Devolve tra_id, ou null quando não pôde virar
 // lançamento — e recusar em silêncio é de propósito: quem chama é a tela, que sabe
 // dizer o que faltou; a função não tem como saber se a recusa é engano de quem digitou
@@ -2634,12 +2663,8 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	if (!$con_caixa) return null;
 	if ((int)$con_caixa === (int)$con_contraparte) return null;   // caixa contra si mesmo
 
-	$rotulo_padrao = array(
-		'despesa'            => $categorias[$categoria !== '' ? $categoria : 'outros'],
-		'repasse'            => 'repasse à Rede',
-		'custo_rede'         => 'custo da Rede pago pelo núcleo',
-		'pagamento_produtor' => 'pagamento a produtor',
-		'receita'            => 'outra receita',
+	$rotulo_padrao = rotulos_padrao_do_caixa() + array(
+		'despesa' => $categorias[$categoria !== '' ? $categoria : 'outros'],
 	);
 	$historico = isset($extras['historico']) && (is_string($extras['historico']) || is_int($extras['historico']))
 	           ? trim((string)$extras['historico']) : '';

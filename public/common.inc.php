@@ -288,12 +288,16 @@ function limpa_tentativas_login($email)
 // $lado escolhe para onde o balão abre. Sem ele, o Bootstrap abre à direita, e um (i) encostado
 // na margem esquerda, no celular, sairia da tela; para baixo, o balão é mantido dentro da largura.
 // Só os quatro lados do Bootstrap passam: o valor vai cru para dentro do atributo.
-function adiciona_popover_descricao($titulo,$texto,$lado=null)
+// $no_corpo: o balão é desenhado no corpo da página, e não ao lado do ícone. Serve para ícone dentro
+// de título de coluna fixo (position: sticky): ali o balão ficava preso na célula, estreito e fora
+// do lugar, piscando por cima do próprio ícone.
+function adiciona_popover_descricao($titulo,$texto,$lado=null,$no_corpo=false)
 {
 	if(isset($texto) && $texto!="")
 	{
 		$posicao = in_array($lado, array('top', 'bottom', 'left', 'right'), true) ? " data-placement='" . $lado . "'" : "";
-		echo(" <span class='btn-popover' data-content='" .  prep_para_html($texto) . "' data-html='true' data-title='" . $titulo . "' data-trigger='hover'" . $posicao . "><i class='glyphicon glyphicon-info-sign'></i></span>");
+		$corpo   = ($no_corpo === true) ? " data-container='body'" : "";
+		echo(" <span class='btn-popover' data-content='" .  prep_para_html($texto) . "' data-html='true' data-title='" . $titulo . "' data-trigger='hover'" . $posicao . $corpo . "><i class='glyphicon glyphicon-info-sign'></i></span>");
 	}
 }
 

@@ -541,10 +541,16 @@
     <tr>
       <th>Data</th>
       <th>Lançamento</th>
+      <?php
+        // OS BALÕES DE VALOR E SALDO SÃO DESENHADOS NO CORPO DA PÁGINA e abrem para a esquerda.
+        // Estes títulos são fixos no alto (position: sticky, complemento.css), e o balão desenhado
+        // dentro deles ficava preso na célula: uns cem pixels de largura, uma palavra por linha,
+        // fora do lugar e piscando por cima do ícone. À esquerda, por cima da tabela, há espaço.
+      ?>
       <th class="text-right">Valor<?php adiciona_popover_descricao("Valor",
-        "Positivo = <b>entrou</b> dinheiro no caixa (pagamento de cestante, doação).<br>Negativo = <b>saiu</b> (despesa, repasse, custo da Rede, pagamento a produtor)."); ?></th>
+        "Positivo = <b>entrou</b> dinheiro no caixa (pagamento de cestante, doação).<br>Negativo = <b>saiu</b> (despesa, repasse, custo da Rede, pagamento a produtor).", 'left', true); ?></th>
       <th class="text-right">Saldo<?php adiciona_popover_descricao("Saldo",
-        "Quanto dinheiro estava com o núcleo até aquela linha.<br>Negativo quer dizer que o núcleo gastou mais do que recebeu, e tem a receber da Rede."); ?></th>
+        "Quanto dinheiro estava com o núcleo até aquela linha.<br>Negativo quer dizer que o núcleo gastou mais do que recebeu, e tem a receber da Rede.", 'left', true); ?></th>
     </tr>
   </thead>
   <tbody>
@@ -594,25 +600,26 @@
           <small class="text-muted">&middot; <?php echo(h($linha['contraparte'])); ?></small>
         <?php } ?>
         <?php
-          // A descrição padrão do pagamento de cestante é "pagamento" (registra_pagamento()), e
-          // aqui ela só repetiria o rótulo da linha. No extrato do cestante ela continua: lá é o
-          // texto da linha. Descrição escrita por alguém aparece sempre.
-          if (trim((string)$linha['historico']) !== ''
-              && !($linha['tipo'] === 'pagamento' && trim((string)$linha['historico']) === 'pagamento')) { ?>
-          <br><small><?php echo(h($linha['historico'])); ?></small>
+          // TUDO NA MESMA LINHA: descrição, comprovante, marca de corrigido e as ações. Com cada
+          // um na sua linha, uma despesa ocupava três ou quatro, e o extrato do mês não cabia na
+          // tela. A descrição só aparece quando diz algo novo: o texto padrão do lançamento (a
+          // categoria, na despesa; "pagamento", "repasse à Rede"...) só repetiria a etiqueta. No
+          // extrato do cestante ela continua: lá é o texto da linha.
+          if (!historico_so_repete_o_rotulo($tipo_linha, $linha['historico'], $linha['categoria_rotulo'])) { ?>
+          <small>&middot; <?php echo(h($linha['historico'])); ?></small>
         <?php } ?>
 
         <?php
           // Comprovante vira link só quando é http/https — lista de permissão, não de
           // bloqueio, para um javascript:… digitado aqui não virar clique executável.
           if ($comp_link !== '') { ?>
-          <br><small><a href="<?php echo(h($comp_link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
+          <small>&middot; <a href="<?php echo(h($comp_link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
         <?php } else if ($comp !== '') { ?>
-          <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($comp)); ?></small>
+          <small class="text-muted">&middot; <i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($comp)); ?></small>
         <?php } ?>
 
         <?php if (!empty($linha['editado_em'])) { ?>
-          <br><small class="text-muted"><em><?php echo(isset($corr[$linha['tra_id']])
+          <small class="text-muted"><em>&middot; <?php echo(isset($corr[$linha['tra_id']])
               ? 'corrigido em ' . h(date('d/m', strtotime($linha['editado_em'])))
               : 'descrição editada em ' . h(date('d/m/Y', strtotime($linha['editado_em'])))); ?></em></small>
         <?php } ?>
@@ -621,7 +628,7 @@
           // As ações da correção na avaliação. "corrigir" só em despesa (as outras se apagam e se
           // lançam de novo); a abertura se corrige pela Rede, com o valor como esta tela o mostra.
           if ($linha['tipo'] === 'despesa' && $corr_desp && (string)$linha['tra_id'] !== $corrigir) { ?>
-          <br><a class="btn btn-link btn-xs" href="<?php echo(h($volta_cx)); ?>&amp;corrigir=<?php echo(h($linha['tra_id'])); ?>#cx-<?php echo(h($linha['tra_id'])); ?>"
+          <a class="btn btn-link btn-xs" href="<?php echo(h($volta_cx)); ?>&amp;corrigir=<?php echo(h($linha['tra_id'])); ?>#cx-<?php echo(h($linha['tra_id'])); ?>"
                  title="corrigir dia, valor, categoria ou descrição desta despesa">corrigir</a>
         <?php }
           if (isset($apag[$linha['tra_id']]))
