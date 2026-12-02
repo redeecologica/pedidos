@@ -3794,6 +3794,16 @@ $sql_ar = function_exists('sql_a_receber_dos_produtores') ? sql_a_receber_dos_pr
 verifica("o a receber dos produtores comeca pelas chamadas do periodo e fixa a ordem da juncao (STRAIGHT_JOIN)",
     strpos($sql_ar, 'STRAIGHT_JOIN') !== false && preg_match('/FROM\s+chamadas\s+c\s+JOIN\s+chamadaprodutos\s+cp/', $sql_ar) === 1,
     $sql_ar);
+// E AS CHAMADAS DO PERIODO SAEM POR INDICE (bd/migracao-indice-data-entrega.sql). Sem ele, o
+// primeiro passo da juncao le a tabela inteira; com ele, so as chamadas das datas pedidas. Serve
+// tambem aos outros filtros por data da entrega.
+$idx_dt = valor_escalar("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE()
+    AND table_name = 'chamadas' AND column_name = 'cha_dt_entrega' AND seq_in_index = 1");
+verifica("chamadas tem indice na data da entrega", (int)$idx_dt >= 1, "indices com cha_dt_entrega na frente: $idx_dt");
+$plano = executa_sql("EXPLAIN " . $sql_ar);
+$plano_c = $plano ? mysqli_fetch_array($plano, MYSQLI_ASSOC) : null;
+verifica("e a consulta do a receber usa esse indice no primeiro passo (range, e nao a tabela inteira)",
+    $plano_c && $plano_c['table'] === 'c' && $plano_c['type'] === 'range', var_export($plano_c, true));
 
 // COMPROVANTE, como no pagamento de cestante: e o que transforma "consta que pagamos" em
 // "aqui esta". Quem cobra de novo por engano e justamente quem nao achou o registro.

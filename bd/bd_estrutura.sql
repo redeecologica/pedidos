@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS `chamadas` (
   `cha_dt_prazo_contabil` DATETIME DEFAULT NULL,
   `cha_aplica_taxa_nucleo` TINYINT(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'copia do tipo na criacao: 1 = o acrescimo do nucleo vale',
   PRIMARY KEY (`cha_id`),
-  KEY `fk_chamada_tipo_idx` (`cha_prodt`)
+  KEY `fk_chamada_tipo_idx` (`cha_prodt`),
+  KEY `chamada_dt_entrega_idx` (`cha_dt_entrega`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
 
 -- --------------------------------------------------------
