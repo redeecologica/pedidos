@@ -253,6 +253,13 @@
       <?php } ?>
     </select>
   </div>
+  <?php
+    // A data da despesa nova sai do mês da tela: aberta num mês lembrado de outra aba, a tela avisa
+    // (periodo_veio_do_lembrado()), para uma conta de agora não ser lançada e rateada no mês errado.
+    if (periodo_veio_do_lembrado($mes, $ano)) { ?>
+  <small class="text-warning fin-mes-lembrado">&nbsp;mês lembrado das outras abas, e não o atual &middot;
+    <a href="despesas_rede.php?mes=<?php echo(h(date('n'))); ?>&amp;ano=<?php echo(h(date('Y'))); ?>">ver o mês atual</a></small>
+  <?php } ?>
 </form>
 <br>
 

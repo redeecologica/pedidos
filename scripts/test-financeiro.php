@@ -6339,6 +6339,13 @@ lembra_conta_da_rede('5');
 verifica("a conta da Rede aberta vira a lembrada", conta_da_rede_lembrada() === '5');
 lembra_conta_da_rede('x'); lembra_conta_da_rede(0); lembra_conta_da_rede('-1');
 verifica("conta invalida nao se grava", conta_da_rede_lembrada() === '5');
+// O AVISO DO MÊS LEMBRADO, nas telas da Rede que puxam a data do formulário do mês da tela: só quando
+// a tela abriu no lembrado (sem mês nem ano no endereço) e ele não é o corrente.
+$_GET = array();
+verifica("tela aberta num mes lembrado que nao e o corrente avisa", periodo_veio_do_lembrado(9, 2026, '2026-12-02') === true);
+verifica("tela no mes corrente nao avisa", periodo_veio_do_lembrado(12, 2026, '2026-12-02') === false);
+$_GET = array('mes' => '9', 'ano' => '2026');
+verifica("mes escolhido no endereco nao avisa", periodo_veio_do_lembrado(9, 2026, '2026-12-02') === false);
 $_GET = $get_fl; $_POST = $post_fl;
 $_SESSION = $sessao_fl;
 

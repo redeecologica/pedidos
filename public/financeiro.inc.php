@@ -5602,16 +5602,19 @@ function rotulo_do_mes($mes)
 
 
 // ============================================================================
-// FILTROS LEMBRADOS ENTRE AS ABAS DE FINANÇAS DO NÚCLEO
+// FILTROS LEMBRADOS ENTRE AS ABAS DE FINANÇAS (DO NÚCLEO E DA REDE)
 //
 // Como a chamada em Entregas (cha_id_pref): a última escolha fica na sessão de quem está logado,
 // e a aba que abre sem o parâmetro no endereço usa a lembrada. O que vem no endereço manda e passa
-// a ser o lembrado. Sair do sistema zera, como lá.
+// a ser o lembrado, mas só quando difere do que a aba já abriria (os formulários reenviam o período
+// da tela, e esse eco não é escolha). Sair do sistema zera, como lá.
 //
-// O PERÍODO É UM MÊS, e cada aba o usa na medida dela: o Caixa abre no mês, o Equilíbrio no mês
-// e no ano, o Fluxo no ano. Pagamentos Cestantes trabalha com um DIA, que ela lembra à parte;
-// escolher um dia também muda o mês lembrado. O núcleo lembrado mora junto de
-// nucleo_do_caixa_em_foco(), que é quem o protege.
+// O PERÍODO É UM MÊS SÓ, para as abas do núcleo e as da Rede, e cada uma o usa na medida dela: o
+// Caixa do núcleo abre no mês; o Equilíbrio, o Fechamento contábil, A Pagar Produtores, Despesas da
+// Rede e Contas da Rede no mês e no ano; o Fluxo e o Caixa da Rede no ano. Pagamentos Cestantes
+// trabalha com um DIA, que ela lembra à parte; escolher um dia também muda o mês lembrado. Contas da
+// Rede lembra ainda a conta aberta. O núcleo lembrado mora junto de nucleo_do_caixa_em_foco(), que
+// é quem o protege.
 //
 // Desenho: docs/superpowers/specs/2026-12-02-financas-nucleo-filtros-lembrados-design.md
 // ============================================================================
@@ -5774,6 +5777,17 @@ function ano_da_tela($hoje = null)
 	if ($a === null) return (int)substr($hoje, 0, 4);
 	if ($a !== $padrao) lembra_ano_do_fluxo($a, $hoje);
 	return $a;
+}
+
+// A TELA ABRIU NO MÊS LEMBRADO (sem mês nem ano no endereço) e ele não é o corrente. As telas da Rede
+// que puxam a data do formulário do mês da tela (Despesas da Rede, Contas da Rede) avisam, com o
+// caminho para o mês atual, como Pagamentos avisa do dia: quem olhou novembro em outra aba e abre
+// Despesas da Rede para lançar uma conta de dezembro não pode ratear em novembro sem perceber.
+function periodo_veio_do_lembrado($mes, $ano, $hoje = null)
+{
+	if (request_get("mes", null) !== null || request_get("ano", null) !== null) return false;
+	$hoje = ($hoje === null) ? date('Y-m-d') : $hoje;
+	return !((int)$mes === (int)substr($hoje, 5, 2) && (int)$ano === (int)substr($hoje, 0, 4));
 }
 
 // A CONTA DA REDE ABERTA por último em Contas da Rede, só dígitos, ou ''. Quem a valida é a tela,

@@ -191,6 +191,13 @@
         <?php } ?>
       </select>
     </div>
+    <?php
+      // A data dos lançamentos sai do mês da tela: aberta num mês lembrado de outra aba, a tela
+      // avisa (periodo_veio_do_lembrado()), com o caminho para o mês atual.
+      if (periodo_veio_do_lembrado($mes, $ano)) { ?>
+    <small class="text-warning fin-mes-lembrado">&nbsp;mês lembrado das outras abas, e não o atual &middot;
+      <a href="contas_rede.php?con=<?php echo(h($con)); ?>&amp;mes=<?php echo(h(date('n'))); ?>&amp;ano=<?php echo(h(date('Y'))); ?>">ver o mês atual</a></small>
+    <?php } ?>
   </form>
 
   <?php if ($ext === null) { ?>
