@@ -361,7 +361,7 @@
     // (abre_quadro_recolhivel()). Com o rascunho de uma gravação que falhou, abre de qualquer jeito.
     // O identificador e a chave são os de quando o quadro nasceu aqui, em 02/12: mudar a chave
     // esqueceria a escolha que cada aparelho já guardou.
-    abre_quadro_recolhivel('cx-novo-corpo', 'caixa_novo_lancamento', 'Novo lançamento',
+    abre_quadro_recolhivel('cx-novo-corpo', 'caixa_novo_lancamento', 'Lançar no caixa',
                            '(despesa, repasse, pagamento a produtor…)', !empty($rascunho));
   ?>
 

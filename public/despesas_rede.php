@@ -284,7 +284,7 @@
 <?php
   // O QUADRO SE RECOLHE pelo título e abre como ficou da última vez neste aparelho, com chave própria
   // (abre_quadro_recolhivel()): quem deixa o Caixa do núcleo aberto pode querer este fechado.
-  abre_quadro_recolhivel('dr-nova-corpo', 'despesas_rede_nova', 'Nova despesa da Rede');
+  abre_quadro_recolhivel('dr-nova-corpo', 'despesas_rede_nova', 'Lançar despesa da Rede');
 ?>
     <form method="post" action="despesas_rede.php">
       <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />

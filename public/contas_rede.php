@@ -205,13 +205,14 @@
     // desfaz com outra de volta, e receita errada se corrige com ajuste, no Caixa da Rede.
     // Vêm ACIMA dos saldos e do extrato, cada um como faixa que se recolhe pelo título e abre como
     // ficou da última vez neste aparelho (abre_quadro_recolhivel(), uma preferência por quadro), como
-    // o Novo lançamento do Caixa do núcleo e a Nova despesa da Rede.
+    // o "Lançar no caixa" do Caixa do núcleo e o "Lançar despesa da Rede". O título começa pelo verbo
+    // do botão do formulário.
     $outras = $contas; unset($outras[$con]);
     $para_padrao = count($outras) ? array_keys($outras)[0] : null;
   ?>
   <div class="row cr-forms hidden-print">
     <div class="col-sm-6">
-      <?php abre_quadro_recolhivel('cr-transferencia-corpo', 'contas_rede_transferencia', 'Transferência entre as contas da Rede'); ?>
+      <?php abre_quadro_recolhivel('cr-transferencia-corpo', 'contas_rede_transferencia', 'Registrar transferência entre as contas da Rede'); ?>
           <form method="post" action="contas_rede.php">
             <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
             <input type="hidden" name="o_que" value="transferencia" />
@@ -261,7 +262,7 @@
     </div>
 
     <div class="col-sm-6">
-      <?php abre_quadro_recolhivel('cr-receita-corpo', 'contas_rede_receita', 'Receita da Rede', '(rendimento, juros)'); ?>
+      <?php abre_quadro_recolhivel('cr-receita-corpo', 'contas_rede_receita', 'Registrar receita da Rede', '(rendimento, juros)'); ?>
           <form method="post" action="contas_rede.php">
             <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
             <input type="hidden" name="o_que" value="receita" />
