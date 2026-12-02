@@ -3505,6 +3505,30 @@ function lanca_receita_da_rede($dt, $con_destino, $valor, $historico, $comprovan
 }
 
 
+// DE ONDE VEIO, PARA ONDE FOI — a coluna "Veio de / foi para" do extrato de uma conta da Rede. O
+// sentido vem do sinal e fica escrito na célula, para quem vê a tela pela primeira vez não ter de
+// perguntar se é de ou para: o que entrou veio DE alguém, o que saiu foi PARA alguém. Na despesa a
+// outra perna é o Resultado, e o que informa é a área; na receita, no ajuste e na abertura não há
+// de quem.
+//
+// CONTRATO: array('sentido' => 'de' | 'para' | 'da área' | 'para a área' | '', 'nome' => string).
+// Sem o que mostrar, os dois vêm ''; com valor zero, só o nome.
+function outra_ponta_no_extrato_da_rede($tipo, $valor, $contraparte, $area)
+{
+	$vazio = array('sentido' => '', 'nome' => '');
+	if (in_array($tipo, array('receita_rede', 'ajuste', 'abertura'), true)) return $vazio;
+
+	$despesa = ($tipo === 'despesa_rede');
+	$nome    = (string)($despesa ? $area : $contraparte);
+	if ($nome === '') return $vazio;
+
+	if ($valor > 0.005)       $sentido = $despesa ? 'da área' : 'de';
+	else if ($valor < -0.005) $sentido = $despesa ? 'para a área' : 'para';
+	else                      $sentido = '';
+	return array('sentido' => $sentido, 'nome' => $nome);
+}
+
+
 // O EXTRATO DE UMA CONTA DE CAIXA DA REDE num período, com o saldo corrido.
 //
 // É o que se confere contra o banco no fim do mês: as contas são pessoais, e o saldo do

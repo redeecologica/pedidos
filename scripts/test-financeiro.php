@@ -3783,6 +3783,31 @@ verifica("falta zero, ou de menos de meio centavo, fica com o fundo de sempre",
     $cor(0.0) === '' && $cor(0.004) === '' && $cor(-0.004) === '',
     var_export(array($cor(0.0), $cor(0.004), $cor(-0.004)), true));
 
+// DE ONDE VEIO, PARA ONDE FOI: a coluna "Veio de / foi para" do extrato das contas da Rede diz o
+// sentido em cada celula, pelo sinal do valor, para quem ve a tela pela primeira vez nao ter de
+// perguntar se e "de" ou "para". Na despesa o que informa e a area; receita, ajuste e abertura nao
+// tem de quem.
+$ponta = function_exists('outra_ponta_no_extrato_da_rede') ? 'outra_ponta_no_extrato_da_rede'
+       : function () { return null; };
+$esperado = array(
+    'o que entrou veio DE alguem (repasse do nucleo)'      => array(array('repasse', 2.00, 'Núcleo Exemplo', ''), array('sentido' => 'de', 'nome' => 'Núcleo Exemplo')),
+    'o que saiu foi PARA alguem (pagamento a produtor)'    => array(array('pagamento_produtor', -3.00, 'Produtor Exemplo', ''), array('sentido' => 'para', 'nome' => 'Produtor Exemplo')),
+    'transferencia que sai: para a outra conta'            => array(array('transferencia_rede', -0.50, 'Rede Ecológica 2', ''), array('sentido' => 'para', 'nome' => 'Rede Ecológica 2')),
+    'transferencia que entra: da outra conta'              => array(array('transferencia_rede', 0.50, 'Rede Ecológica 1', ''), array('sentido' => 'de', 'nome' => 'Rede Ecológica 1')),
+    'despesa da Rede: para a area (e nao o Resultado)'     => array(array('despesa_rede', -1.00, 'Resultado', 'Logística'), array('sentido' => 'para a área', 'nome' => 'Logística')),
+    'despesa que volta (estorno): da area'                 => array(array('despesa_rede', 1.00, 'Resultado', 'Logística'), array('sentido' => 'da área', 'nome' => 'Logística')),
+    'despesa sem area conhecida: celula vazia'             => array(array('despesa_rede', -1.00, 'Resultado', ''), array('sentido' => '', 'nome' => '')),
+    'receita da Rede: nao ha de quem'                      => array(array('receita_rede', 5.00, 'Resultado', ''), array('sentido' => '', 'nome' => '')),
+    'ajuste: vazio'                                        => array(array('ajuste', -5.00, 'Resultado', ''), array('sentido' => '', 'nome' => '')),
+    'abertura: vazio'                                      => array(array('abertura', 100.00, 'Resultado', ''), array('sentido' => '', 'nome' => '')),
+    'sem contraparte: vazio, sem um "de" solto'            => array(array('repasse', 2.00, '', ''), array('sentido' => '', 'nome' => '')),
+    'valor zero: o nome, sem sentido'                      => array(array('repasse', 0.0, 'Núcleo Exemplo', ''), array('sentido' => '', 'nome' => 'Núcleo Exemplo')),
+);
+foreach ($esperado as $caso => $par) {
+    $obtido = call_user_func_array($ponta, $par[0]);
+    verifica("veio de / foi para: " . $caso, $obtido === $par[1], var_export($obtido, true));
+}
+
 // QUANTO A POSICAO LE DO BANCO. Ela filtra pela data da entrega, mas chamadas nao tem indice
 // nessa data, e o MySQL 5.6 comecava a juncao pelos fornecedores: lia toda a chamadaprodutos
 // desde 2013, uma vez por versao de produto, para jogar quase tudo fora na ultima juncao. Na

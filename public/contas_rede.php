@@ -336,7 +336,7 @@
       <tr>
         <th>Data</th>
         <th>O que foi</th>
-        <th>De / para</th>
+        <th>Veio de / foi para</th>
         <th class="text-right">Entrou</th>
         <th class="text-right">Saiu</th>
         <th class="text-right">Saldo</th>
@@ -353,17 +353,11 @@
     ?>
     <?php foreach ($ext['linhas'] as $l) {
         $tipo = isset($rotulo_tipo[$l['tipo']]) ? $rotulo_tipo[$l['tipo']] : $l['tipo'];
-        // A outra ponta só diz algo quando é gente, núcleo, produtor ou a outra conta. Na
-        // despesa a outra perna é o Resultado: ali o que informa é a área. Na receita, no
-        // ajuste e na abertura, não há de quem.
-        if ($l['tipo'] === 'despesa_rede')
-            $outra = isset($areas[$l['categoria']]) ? 'área: ' . $areas[$l['categoria']] : '';
-        else if (in_array($l['tipo'], array('receita_rede', 'ajuste', 'abertura'), true))
-            $outra = '';
-        else if ($l['tipo'] === 'transferencia_rede')
-            $outra = ($l['valor'] > 0 ? 'de ' : 'para ') . $l['contraparte'];
-        else
-            $outra = $l['contraparte'];
+        // Veio de / foi para. A outra ponta só diz algo quando é gente, núcleo, produtor ou a outra
+        // conta; na despesa, a área. O sentido (de / para) fica escrito na célula, para quem vê a tela
+        // pela primeira vez não ter de perguntar: outra_ponta_no_extrato_da_rede().
+        $area  = (isset($l['categoria']) && isset($areas[$l['categoria']])) ? $areas[$l['categoria']] : '';
+        $outra = outra_ponta_no_extrato_da_rede($l['tipo'], $l['valor'], $l['contraparte'], $area);
         $link = comprovante_como_link($l['comprovante']);
     ?>
       <tr>
@@ -396,7 +390,7 @@
                 formulario_corrigir_abertura($l['tra_id'], $l['valor'], $volta_cr);
           ?>
         </td>
-        <td><?php echo(h($outra)); ?></td>
+        <td><?php if ($outra['sentido'] !== '') { ?><span class="text-muted"><?php echo(h($outra['sentido'])); ?></span> <?php } echo(h($outra['nome'])); ?></td>
         <td class="text-right"><?php echo($l['valor'] > 0 ? h(formata_moeda($l['valor'])) : ''); ?></td>
         <td class="text-right"><?php echo($l['valor'] < 0 ? h(formata_moeda(-$l['valor'])) : ''); ?></td>
         <td class="text-right"><?php echo(h(formata_moeda($l['saldo']))); ?></td>
