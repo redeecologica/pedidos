@@ -181,6 +181,10 @@
   .cp-gira { display: inline-block; animation: cp-gira 1s linear infinite; }
   @keyframes cp-gira { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .cp-gira { animation: none; } #cp-conteudo.cp-esmaecido { transition: none; } }
+  /* A cor da Falta do mês (classe_da_falta_no_mes). O id na frente vence o azul da linha do produtor
+     aberto, que no Bootstrap cobriria a cor da célula; vale também para as amostras do texto. */
+  #cp-conteudo .falta-a-pagar     { background-color: #fcf8e3; }
+  #cp-conteudo .falta-pago-a-mais { background-color: #dff0d8; }
 </style>
 <div id="cp-conteudo">
 
@@ -254,13 +258,14 @@
           <button type="button" class="btn btn-default btn-xs abre-pagamento"
                   data-forn="<?php echo(h($f['forn_id'])); ?>"
                   title="registrar um pagamento JÁ FEITO a este produtor — o sistema anota, não transfere">
-            <i class="glyphicon glyphicon-usd"></i> <span class="rotulo">registrar</span>
+            <i class="glyphicon glyphicon-usd"></i> <span class="rotulo"><?php echo($em_pagamento ? 'cancelar' : 'registrar'); ?></span>
           </button>
         <?php } ?>
       </td>
       <td class="text-right"><?php echo(h(formata_moeda($f['a_receber']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($f['pago']))); ?></td>
-      <td class="text-right"><?php echo(h(formata_moeda($f['saldo']))); ?></td>
+      <?php $cor_falta = classe_da_falta_no_mes($f['saldo']);   // amarelo: falta pagar; verde: pagou-se mais ?>
+      <td class="text-right<?php echo($cor_falta !== '' ? ' ' . $cor_falta : ''); ?>"><?php echo(h(formata_moeda($f['saldo']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($a['a_receber']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($a['pago']))); ?></td>
       <td class="text-right<?php echo($a['saldo'] > 0.005 ? ' text-danger' : ''); ?>">
@@ -379,6 +384,9 @@
   gravado: acompanha a confirmação e não pode divergir dela.
   <br><strong>Pago</strong> vem do razão, e junta os dois caminhos: o cestante que pagou
   direto ao produtor e o núcleo que pagou por ele.
+  <br>Na <strong>Falta</strong> do mês, <span class="falta-a-pagar">&nbsp;amarelo&nbsp;</span> é o que ainda falta pagar
+  das entregas do mês, e <span class="falta-pago-a-mais">&nbsp;verde&nbsp;</span> é quando se pagou mais do que elas pediram —
+  pagamento de entrega de outro mês, adiantamento ou produtor errado.
   <br><strong>Falta</strong> acumulado é a fila de quem espera receber. Negativo quer dizer
   que se pagou mais do que foi confirmado — adiantamento, ou pagamento lançado no produtor
   errado; nos dois casos vale olhar.
@@ -451,7 +459,7 @@
 			if (abrir) {
 				linha.show();
 				$('tr.linha-produtor[data-forn="' + forn + '"]').addClass('info');
-				$(this).find('.rotulo').text('fechar');
+				$(this).find('.rotulo').text('cancelar');
 				linha.find('input[name="valor"]').focus();
 			}
 		});

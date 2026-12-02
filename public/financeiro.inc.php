@@ -5397,6 +5397,19 @@ function sql_a_receber_dos_produtores($de, $ate)
 	return $sql;
 }
 
+// A COR DA FALTA DO MÊS em A Pagar Produtores: a classe da célula. Amarelo (falta-a-pagar) quando
+// ainda falta pagar o que o mês pediu; verde (falta-pago-a-mais) quando se pagou mais do que as
+// entregas do mês — o que no mês é comum e quase sempre normal (o pagamento de outubro de uma
+// entrega de setembro deixa outubro negativo), e por isso não é vermelho; zero fica com o fundo de
+// sempre. As classes são da tela, e não as do Bootstrap: a linha do produtor aberto é azul (info),
+// e no Bootstrap a cor da linha cobre a da célula que vem antes dela na folha (o verde, por exemplo).
+function classe_da_falta_no_mes($falta)
+{
+	if ($falta > 0.005)  return 'falta-a-pagar';
+	if ($falta < -0.005) return 'falta-pago-a-mais';
+	return '';
+}
+
 // CONTRATO: array (vazio quando não há produtor com movimento), ou null quando a consulta
 // não roda.
 function posicao_dos_produtores($de, $ate)

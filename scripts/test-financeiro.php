@@ -3771,6 +3771,18 @@ verifica("e a posicao do produtor ja conta esse pagamento, sem precisar saber qu
     $linha_pp !== null && round($linha_pp['pago'], 2) == 250.00,
     var_export($linha_pp, true));
 
+// A COR DA FALTA DO MES em A Pagar Produtores: amarelo quando ainda falta pagar o que o mes pediu,
+// verde quando se pagou mais do que as entregas do mes (pagamento de entrega de outro mes,
+// adiantamento ou produtor errado), e o fundo de sempre no zero. Centavo de arredondamento e zero.
+// As classes sao da propria tela, e nao as do Bootstrap: a linha do produtor aberto ja e azul (info),
+// e uma celula com classe de cor do Bootstrap que venha antes do info na folha perde a cor dentro dela.
+$cor = function_exists('classe_da_falta_no_mes') ? 'classe_da_falta_no_mes' : function () { return null; };
+verifica("falta positiva no mes: classe falta-a-pagar (amarelo)", $cor(100.00) === 'falta-a-pagar', var_export($cor(100.00), true));
+verifica("falta negativa no mes: classe falta-pago-a-mais (verde)", $cor(-50.00) === 'falta-pago-a-mais', var_export($cor(-50.00), true));
+verifica("falta zero, ou de menos de meio centavo, fica com o fundo de sempre",
+    $cor(0.0) === '' && $cor(0.004) === '' && $cor(-0.004) === '',
+    var_export(array($cor(0.0), $cor(0.004), $cor(-0.004)), true));
+
 // QUANTO A POSICAO LE DO BANCO. Ela filtra pela data da entrega, mas chamadas nao tem indice
 // nessa data, e o MySQL 5.6 comecava a juncao pelos fornecedores: lia toda a chamadaprodutos
 // desde 2013, uma vez por versao de produto, para jogar quase tudo fora na ultima juncao. Na
