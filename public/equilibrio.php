@@ -27,18 +27,9 @@
   }
 
   // SEM MÊS NEM ANO NO ENDEREÇO, vale o mês lembrado entre as abas (como a chamada em Entregas); sem
-  // ele, o corrente. O que vem no endereço manda e passa a ser o lembrado.
-  $mes_pedido = request_get("mes", null);
-  $ano_pedido = request_get("ano", null);
-  list($mes_padrao, $ano_padrao) = mes_padrao_do_equilibrio();
-  $mes = ($mes_pedido === null) ? $mes_padrao : (int)$mes_pedido;
-  $ano = ($ano_pedido === null) ? $ano_padrao : (int)$ano_pedido;
-  if ($mes < 1 || $mes > 12)      $mes = (int)date('n');
-  if ($ano < 2000 || $ano > 2200) $ano = (int)date('Y');
-  // lembra só o que difere do que a aba já abriria: o formulário devolve mês e ano em todo envio
-  // (ao trocar o núcleo, por exemplo), e esse eco não é escolha de ninguém
-  if (($mes_pedido !== null || $ano_pedido !== null) && ($mes !== $mes_padrao || $ano !== $ano_padrao))
-      lembra_mes(sprintf('%04d-%02d', $ano, $mes));
+  // ele, o corrente. O que vem no endereço manda, e só a escolha diferente do padrão vira o lembrado
+  // (o formulário reenvia mês e ano em todo envio). A regra mora em mes_e_ano_da_tela().
+  list($mes, $ano) = mes_e_ano_da_tela();
 
   top();
   abas_financeiras('nucleo', 'resultado');

@@ -5720,3 +5720,75 @@ function mes_padrao_do_equilibrio($hoje = null)
 	if ($mes === '') $mes = substr(($hoje === null) ? date('Y-m-d') : $hoje, 0, 7);
 	return array((int)substr($mes, 5, 2), (int)substr($mes, 0, 4));
 }
+
+// Inteiro de um parâmetro que só vale se for número dentro da faixa; senão, null.
+function numero_do_pedido_na_faixa($v, $min, $max)
+{
+	if (!is_string($v) && !is_int($v)) return null;
+	if (!ctype_digit((string)$v)) return null;
+	$n = (int)$v;
+	return ($n >= $min && $n <= $max) ? $n : null;
+}
+
+// O MÊS E O ANO DA TELA, para as abas que trabalham com os dois: o Equilíbrio e as abas de Finanças
+// da Rede (Fechamento contábil, A Pagar Produtores, Despesas da Rede, Contas da Rede). Sem nenhum dos
+// dois no endereço, vale o mês lembrado (ou o corrente). O que vem no endereço manda, mas só vira o
+// lembrado se é diferente do que a aba já abriria: os formulários reenviam o mês e o ano da tela em
+// todo envio, e esse eco não é escolha. Valor inválido abre o corrente e não grava nada.
+function mes_e_ano_da_tela($hoje = null)
+{
+	$hoje = ($hoje === null) ? date('Y-m-d') : $hoje;
+	list($mes_padrao, $ano_padrao) = mes_padrao_do_equilibrio($hoje);
+	$mes_pedido = request_get("mes", null);
+	$ano_pedido = request_get("ano", null);
+	if ($mes_pedido === null && $ano_pedido === null) return array($mes_padrao, $ano_padrao);
+
+	$valido = true;
+	$mes = $mes_padrao;
+	$ano = $ano_padrao;
+	if ($mes_pedido !== null)
+	{
+		$m = numero_do_pedido_na_faixa($mes_pedido, 1, 12);
+		if ($m === null) { $mes = (int)substr($hoje, 5, 2); $valido = false; } else $mes = $m;
+	}
+	if ($ano_pedido !== null)
+	{
+		$a = numero_do_pedido_na_faixa($ano_pedido, 2000, 2200);
+		if ($a === null) { $ano = (int)substr($hoje, 0, 4); $valido = false; } else $ano = $a;
+	}
+	if ($valido && ($mes !== $mes_padrao || $ano !== $ano_padrao))
+		lembra_mes(sprintf('%04d-%02d', $ano, $mes));
+	return array($mes, $ano);
+}
+
+// O ANO DA TELA, para as abas que trabalham só com o ano: o Fluxo e o Caixa da Rede. Sem ano no
+// endereço, vale o do mês lembrado (ou o corrente). Ano escolhido e diferente do padrão muda o ano do
+// mês lembrado e mantém o mês; ano inválido abre o corrente e não grava.
+function ano_da_tela($hoje = null)
+{
+	$hoje   = ($hoje === null) ? date('Y-m-d') : $hoje;
+	$padrao = ano_padrao_do_fluxo($hoje);
+	$pedido = request_get("ano", null);
+	if ($pedido === null) return $padrao;
+	$a = numero_do_pedido_na_faixa($pedido, 2000, 2200);
+	if ($a === null) return (int)substr($hoje, 0, 4);
+	if ($a !== $padrao) lembra_ano_do_fluxo($a, $hoje);
+	return $a;
+}
+
+// A CONTA DA REDE ABERTA por último em Contas da Rede, só dígitos, ou ''. Quem a valida é a tela,
+// com conta_de_caixa_da_rede_valida(): conta lembrada que deixou de valer cai na primeira.
+if (!defined('FIN_PREF_CON')) define('FIN_PREF_CON', 'fin_con_pref');
+
+function conta_da_rede_lembrada()
+{
+	$c = isset($_SESSION[FIN_PREF_CON]) ? $_SESSION[FIN_PREF_CON] : '';
+	if (!is_string($c) && !is_int($c)) return '';
+	return (ctype_digit((string)$c) && (int)$c > 0) ? (string)(int)$c : '';
+}
+
+function lembra_conta_da_rede($con)
+{
+	if (!is_string($con) && !is_int($con)) return;
+	if (ctype_digit((string)$con) && (int)$con > 0) $_SESSION[FIN_PREF_CON] = (string)(int)$con;
+}

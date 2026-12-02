@@ -32,18 +32,8 @@
 
   // SEM ANO NO ENDEREÇO, vale o do mês lembrado entre as abas (como a chamada em Entregas); sem ele,
   // o corrente. Ano válido no endereço manda: muda o ano do mês lembrado e mantém o mês.
-  $ano_pedido = request_get("ano", null);
-  if ($ano_pedido === null) $ano = ano_padrao_do_fluxo();
-  else
-  {
-      $ano = $ano_pedido;
-      if (!is_string($ano) && !is_int($ano)) $ano = "";
-      if (!ctype_digit((string)$ano) || (int)$ano < 2000 || (int)$ano > 2200) $ano = date('Y');
-      // o formulário devolve o ano em todo envio (ao trocar o núcleo, por exemplo): só a escolha de um
-      // ano diferente do que a aba já abriria é lembrada
-      else if ((int)$ano !== ano_padrao_do_fluxo()) lembra_ano_do_fluxo((int)$ano);
-      $ano = (int)$ano;
-  }
+  // (a regra, com a do eco do formulário, mora em ano_da_tela())
+  $ano = ano_da_tela();
 
   top();
   abas_financeiras('nucleo', 'fluxo');

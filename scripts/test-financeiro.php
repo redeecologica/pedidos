@@ -6310,6 +6310,36 @@ lembra_ano_do_fluxo(2025, '2026-12-02');
 verifica("trocar o ano no Fluxo mantem o mes", mes_lembrado() === '2025-09');
 $limpa_fl(); lembra_ano_do_fluxo(2025, '2026-12-02');
 verifica("ano no Fluxo sem mes lembrado usa o mes corrente", mes_lembrado() === '2025-12');
+
+// A LEITURA DO PERÍODO DA TELA, com a regra do eco, para o Equilíbrio, o Fluxo e as abas da Rede: o
+// que vem no endereço manda, mas só vira lembrado o que difere do que a aba já abriria.
+$get_fl = $_GET; $post_fl = $_POST; $_POST = array();
+$limpa_fl(); $_GET = array();
+verifica("sem pedido e sem lembrado: o mes corrente", mes_e_ano_da_tela('2026-12-02') === array(12, 2026));
+$_GET = array('mes' => '9', 'ano' => '2026');
+verifica("mes e ano escolhidos valem e viram o lembrado",
+    mes_e_ano_da_tela('2026-12-02') === array(9, 2026) && mes_lembrado() === '2026-09');
+$limpa_fl(); $_GET = array('mes' => '12', 'ano' => '2026');
+verifica("o eco do padrao (mes e ano correntes reenviados) nao vira lembrado",
+    mes_e_ano_da_tela('2026-12-02') === array(12, 2026) && mes_lembrado() === '');
+$_GET = array('mes' => '13', 'ano' => '2025');
+verifica("mes invalido abre o corrente e nao grava nada",
+    mes_e_ano_da_tela('2026-12-02') === array(12, 2025) && mes_lembrado() === '');
+$limpa_fl(); $_GET = array();
+verifica("ano da tela sem pedido: o corrente", ano_da_tela('2026-12-02') === 2026);
+lembra_mes('2026-09'); $_GET = array('ano' => '2025');
+verifica("ano escolhido vale e muda o ano do lembrado, mantendo o mes",
+    ano_da_tela('2026-12-02') === 2025 && mes_lembrado() === '2025-09');
+$limpa_fl(); $_GET = array('ano' => '2026');
+verifica("o eco do ano corrente nao vira lembrado", ano_da_tela('2026-12-02') === 2026 && mes_lembrado() === '');
+$_GET = array('ano' => '1999');
+verifica("ano invalido abre o corrente e nao grava", ano_da_tela('2026-12-02') === 2026 && mes_lembrado() === '');
+unset($_SESSION['fin_con_pref']);
+lembra_conta_da_rede('5');
+verifica("a conta da Rede aberta vira a lembrada", conta_da_rede_lembrada() === '5');
+lembra_conta_da_rede('x'); lembra_conta_da_rede(0); lembra_conta_da_rede('-1');
+verifica("conta invalida nao se grava", conta_da_rede_lembrada() === '5');
+$_GET = $get_fl; $_POST = $post_fl;
 $_SESSION = $sessao_fl;
 
 
