@@ -235,13 +235,16 @@
               redireciona($volta_para);
           }
 
+          // sem destino é recusa explícita: o aviso abre sem destino escolhido, e quem aprova tem de escolher
+          $sem_destino = (count($lote_a['linhas']) === 1 && trim((string)$lote_a['linhas'][0]['destino']) === '');
           $mensagens_a = array(
               'decidido' => "Este aviso já foi decidido. Recarregue a página para ver a lista atual.",
               'negado'   => "Não aprovado: esta conta não está ao seu alcance.",
               'invalido' => "Não aprovado. Confira o valor, a data e para onde foi o dinheiro.",
           );
-          $msg = isset($mensagens_a[$r_a['estado']]) ? $mensagens_a[$r_a['estado']]
-               : "Não foi possível aprovar agora. Nada foi registrado; tente de novo.";
+          $msg = ($r_a['estado'] === 'invalido' && $sem_destino) ? "Não aprovado: escolha para onde foi o dinheiro."
+               : (isset($mensagens_a[$r_a['estado']]) ? $mensagens_a[$r_a['estado']]
+                  : "Não foi possível aprovar agora. Nada foi registrado; tente de novo.");
           if ($quer_json) responde_json(array('ok' => false, 'mensagem' => $msg));
           adiciona_mensagem_status(MSG_TIPO_ERRO, $msg);
           redireciona($volta_para);
@@ -437,6 +440,9 @@
   // os blocos e diz o que cada um é; os con_id são os da lista plana que
   // registra_pagamento() valida, então a tela não oferece destino que a fronteira recuse.
   $opcoes_destino = '<option value="">-- escolha o destino --</option>';
+  // AS DO AVISO NÃO VÊM COM DESTINO ESCOLHIDO: quem pagou não diz para onde foi o dinheiro, e uma conta já marcada
+  // daria a impressão de que a pessoa informou aquela conta. Quem aprova escolhe, sempre (pedido da coordenação).
+  $opcoes_aviso   = $opcoes_destino;
   //
   // SÓ O CAIXA DO NÚCLEO E AS CONTAS DA REDE PODEM VIRAR DESTINO LEMBRADO (data-lembra).
   // Um cestante que pagou direto a um produtor faria daquele produtor o destino de todo
@@ -445,6 +451,7 @@
   {
       $lembravel = isset($grupo['chave']) && in_array($grupo['chave'], array('nucleo_em_foco', 'rede'), true);
       $opcoes_destino .= '<optgroup label="' . h($grupo['titulo']) . '">';
+      $opcoes_aviso   .= '<optgroup label="' . h($grupo['titulo']) . '">';
       foreach ($grupo['contas'] as $con_id => $rotulo)
       {
           // A conta de passagem leva aqui o nome do caso desta tela, com um exemplo: quem pagou foi
@@ -452,12 +459,13 @@
           // bloco se chama "Outro destino", para a lista não repetir a frase.
           if (isset($grupo['chave']) && $grupo['chave'] === 'passagem')
               $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
-          $opcoes_destino .= '<option value="' . h($con_id) . '"'
-                          .  ($lembravel ? ' data-lembra="1"' : '')
-                          .  (((string)$con_id === $destino_padrao) ? ' selected' : '') . '>'
-                          .  h($rotulo) . '</option>';
+          $abre  = '<option value="' . h($con_id) . '"' . ($lembravel ? ' data-lembra="1"' : '');
+          $fecha = '>' . h($rotulo) . '</option>';
+          $opcoes_destino .= $abre . (((string)$con_id === $destino_padrao) ? ' selected' : '') . $fecha;
+          $opcoes_aviso   .= $abre . $fecha;
       }
       $opcoes_destino .= '</optgroup>';
+      $opcoes_aviso   .= '</optgroup>';
   }
 ?>
 
@@ -708,7 +716,7 @@
           </div></div>
           <div class="col-sm-3 col-xs-12">
             <select name="pg_destino[]" class="form-control input-sm pg-destino"
-                    aria-label="para onde foi o dinheiro de <?php echo(h($n_av)); ?>"><?php echo($opcoes_destino); ?></select>
+                    aria-label="para onde foi o dinheiro de <?php echo(h($n_av)); ?>"><?php echo($opcoes_aviso); ?></select>
           </div>
           <div class="col-sm-3 col-xs-12 text-right pa-acoes">
             <button type="submit" class="btn btn-success btn-sm pa-aprovar">Aprovar</button>
@@ -964,7 +972,8 @@
 
     function aplicaDestino(v, todas) {
       if (!v || !/^\d+$/.test(v)) return;
-      $(".pg-linha, .pa-linha").not(".pg-feito, .pa-feito").each(function () {
+      // só a lista de baixo: o aviso não recebe destino lembrado, quem aprova escolhe
+      $(".pg-linha").not(".pg-feito").each(function () {
         var s = $(this).find(".pg-destino");
         // linha em que a pessoa já escolheu outro destino não é sobrescrita
         if (!todas && s.data("mexido")) return;
@@ -1241,6 +1250,13 @@
 
     function aprova(f, confirmar) {
       if (f.data("gravando")) return;   // dois envios do mesmo aviso não aprovam duas vezes
+      // o destino é pedido explicitamente: o aviso abre sem ele, e quem pagou não o informa
+      var destino = f.find(".pg-destino");
+      if (!destino.val()) {
+        retornoAviso(f, "Escolha para onde foi o dinheiro antes de aprovar.", "text-danger");
+        destino.focus();
+        return;
+      }
 
       // serialize ANTES de travar: campo desabilitado não vai no envio
       var dados = f.serialize() + "&formato=json" + (confirmar ? "&confirmar_repetido=1" : "");
