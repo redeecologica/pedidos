@@ -6313,6 +6313,20 @@ verifica("credito e em dia continuam como estavam",
     texto_do_saldo(12.5) === "crédito R$ 12,50" && texto_do_saldo(0.004) === "em dia" && texto_do_saldo(-0.004) === "em dia");
 verifica("saldo que nao se calculou nao vira em dia", texto_do_saldo(null) === "não foi possível calcular");
 
+
+// ---- pagamento informado (etapa 1): o aviso de quem pagou, fora do razão até ser aprovado ----
+// Spec: docs/superpowers/specs/2026-11-30-pagamento-informado-design.md
+echo "\npagamento informado: esquema\n";
+verifica("pagamentos_informados existe com as 14 colunas",
+    (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                        AND table_name = 'pagamentos_informados'") === 14);
+verifica("o aviso nasce aguardando",
+    valor_escalar("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE()
+                   AND table_name = 'pagamentos_informados' AND column_name = 'pin_situacao'") === 'aguardando');
+verifica("comprovantes_temporarios existe com as 4 colunas",
+    (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                        AND table_name = 'comprovantes_temporarios'") === 4);
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

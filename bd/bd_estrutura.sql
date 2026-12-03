@@ -339,6 +339,37 @@ CREATE TABLE IF NOT EXISTS `transacoes_historico` (
   KEY `trh_tra` (`trh_tra`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+-- O pagamento que o cestante informa, fora do razão até ser aprovado, e a cópia do comprovante
+-- enquanto o aviso precisa dela (bd/migracao-pagamento-informado.sql).
+CREATE TABLE IF NOT EXISTS `pagamentos_informados` (
+  `pin_id`               int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `pin_usr`              mediumint(6) unsigned NOT NULL COMMENT 'quem pagou e informou',
+  `pin_valor`            decimal(10,2) NOT NULL COMMENT 'como a pessoa informou',
+  `pin_dt`               date NOT NULL COMMENT 'dia do pagamento, como a pessoa informou',
+  `pin_obs`              varchar(400) DEFAULT NULL,
+  `pin_situacao`         varchar(12) NOT NULL DEFAULT 'aguardando' COMMENT 'aguardando | aprovado | recusado | cancelado',
+  `pin_motivo`           varchar(200) DEFAULT NULL COMMENT 'motivo da recusa',
+  `pin_tra`              int(10) unsigned DEFAULT NULL COMMENT 'pagamento criado na aprovacao',
+  `pin_dt_registro`      timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `pin_usr_decisao`      mediumint(6) unsigned DEFAULT NULL,
+  `pin_dt_decisao`       datetime DEFAULT NULL,
+  `pin_drive`            varchar(300) DEFAULT NULL COMMENT 'link no Drive, depois do envio',
+  `pin_drive_tentativas` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `pin_drive_erro`       varchar(200) DEFAULT NULL COMMENT 'ultima falha do envio',
+  PRIMARY KEY (`pin_id`),
+  KEY `pin_situacao` (`pin_situacao`),
+  KEY `pin_usr` (`pin_usr`),
+  KEY `pin_tra` (`pin_tra`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE IF NOT EXISTS `comprovantes_temporarios` (
+  `cpt_pin`      int(10) unsigned NOT NULL,
+  `cpt_tipo`     varchar(20) NOT NULL COMMENT 'image/jpeg | image/png | application/pdf',
+  `cpt_bytes`    int(10) unsigned NOT NULL,
+  `cpt_conteudo` mediumblob NOT NULL,
+  PRIMARY KEY (`cpt_pin`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 -- --------------------------------------------------------
 
 --

@@ -35,7 +35,7 @@ cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/ambiente.sh"
 prepara_ambiente || exit 2
 
-TABELAS="contas transacoes lancamentos chamadas chamadaprodutos pedidos pedidoprodutos usuarios nucleos fornecedores produtos nucleotaxas transacoes_historico rateios"
+TABELAS="contas transacoes lancamentos chamadas chamadaprodutos pedidos pedidoprodutos usuarios nucleos fornecedores produtos nucleotaxas transacoes_historico rateios pagamentos_informados comprovantes_temporarios usuariopapeis"
 
 # todas as contagens numa linha só, separadas por tab
 contagens() {
