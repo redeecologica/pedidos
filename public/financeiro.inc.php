@@ -2570,6 +2570,28 @@ function texto_do_aviso_aguardando($aviso)
 }
 
 
+// A PERGUNTA ANTES DE REGISTRAR À MÃO: a do aviso que espera no bloco de cima e a do pagamento igual
+// por perto (pagamento_repetido()). Um "Registrar mesmo assim" responde às duas, e por isso, quando as
+// duas valem, a pergunta traz os dois textos, a do aviso primeiro: mostrando só a primeira, a
+// confirmação calaria o repetido sem que a pessoa o visse — e o repetido já existia antes do aviso.
+//
+// Consulta que não roda não pergunta, como no Registrar de sempre.
+//
+// CONTRATO: o texto da pergunta, ou null quando nada pede confirmação.
+function pergunta_antes_de_registrar($usr_id, $nome, $dt, $valor)
+{
+	$partes = array();
+
+	$aviso = aviso_aguardando_de($usr_id);
+	if (is_array($aviso)) $partes[] = texto_do_aviso_aguardando($aviso);
+
+	$igual = pagamento_repetido($usr_id, $dt, $valor);
+	if (is_string($igual)) $partes[] = texto_do_pagamento_repetido($nome, $valor, $igual, $dt);
+
+	return $partes ? implode(" ", $partes) : null;
+}
+
+
 // O PAGAMENTO QUE VEIO DE UM AVISO SAI — pelo Desfazer ou pelo apagar da correção —, e o aviso volta
 // a esperar conferência, com o que a pessoa informou (pin_valor e pin_dt não mudam). Sem isso, o
 // aviso ficaria aprovado apontando para um pagamento que não existe, e quem pagou leria

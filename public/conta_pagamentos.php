@@ -229,7 +229,9 @@
               $msg = texto_do_pagamento_repetido((is_array($c_a) && $c_a['estado'] === 'ok') ? $c_a['nome'] : '',
                                                  $l_a['valor'], $r_a['dia_repetido'], $l_a['dt']);
               if ($quer_json) responde_json(array('ok' => false, 'repetido' => true, 'mensagem' => $msg));
-              adiciona_mensagem_status(MSG_TIPO_AVISO, $msg);
+              // A mensagem de sessão sai crua na tela (escreve_mensagem_status), e o nome é texto que a
+              // própria pessoa digita no cadastro: escapado aqui.
+              adiciona_mensagem_status(MSG_TIPO_AVISO, h($msg));
               redireciona($volta_para);
           }
 
@@ -293,27 +295,21 @@
           $c    = cestante_da_conta($l['usr']);
           $nome = (is_array($c) && $c['estado'] === 'ok') ? $c['nome'] : '';
 
-          // A PESSOA INFORMOU UM PAGAMENTO que espera no bloco de cima? O lançamento à mão e o aviso
-          // nascem com datas diferentes (o dia do topo e o dia da transferência), e o repetido
-          // sozinho não pegaria o mesmo dinheiro chegando pelos dois caminhos. A pergunta vem antes
-          // da do repetido, pelo mesmo canal, e o mesmo "Registrar mesmo assim" vale para as duas.
+          // PERGUNTAR ANTES? Duas suspeitas de pagamento em dobro, numa pergunta só:
+          //  - a pessoa INFORMOU um pagamento que espera no bloco de cima. O lançamento à mão e o
+          //    aviso nascem com datas diferentes (o dia do topo e o dia da transferência), e o
+          //    repetido sozinho não pegaria o mesmo dinheiro chegando pelos dois caminhos;
+          //  - REPETIDO: com um Enter registrando, duas pessoas recuperando o mesmo mês — ou a mesma
+          //    pessoa com a data trocada por um dia — lançariam o mesmo pagamento duas vezes.
+          // O mesmo "Registrar mesmo assim" responde às duas, e por isso a pergunta traz as duas
+          // quando as duas valem (pergunta_antes_de_registrar(), que tem teste). Só a pessoa
+          // decide; consulta que não roda não pergunta, como sempre foi.
           if ($do_post("confirmar_repetido") !== "1")
           {
-              $aviso_l = aviso_aguardando_de($l['usr']);
-              if (is_array($aviso_l))
-                  responde_json(array('ok' => false, 'repetido' => true,
-                      'mensagem' => texto_do_aviso_aguardando($aviso_l)));
+              $pergunta = pergunta_antes_de_registrar($l['usr'], $nome, $l['dt'], $l['valor']);
+              if ($pergunta !== null)
+                  responde_json(array('ok' => false, 'repetido' => true, 'mensagem' => $pergunta));
           }
-
-          // REPETIDO? Com um Enter registrando, duas pessoas recuperando o mesmo mês — ou a
-          // mesma pessoa com a data trocada por um dia — lançariam o mesmo pagamento duas
-          // vezes. A tela pergunta, com o dia do que já existe; só a pessoa decide. Se a
-          // consulta não rodar (null), registra sem perguntar, como sempre foi.
-          $igual = ($do_post("confirmar_repetido") === "1") ? false
-                 : pagamento_repetido($l['usr'], $l['dt'], $l['valor']);
-          if (is_string($igual))
-              responde_json(array('ok' => false, 'repetido' => true,
-                  'mensagem' => texto_do_pagamento_repetido($nome, $l['valor'], $igual, $l['dt'])));
 
           // O destino também não vem conferido do formulário — quem o confere contra
           // contas_de_destino() é registra_pagamento(), porque um POST carrega qualquer con_id.
@@ -638,6 +634,29 @@
 <?php } ?>
 
 <?php
+  // ONDE MAIS HÁ PAGAMENTO INFORMADO ESPERANDO, para a Rede. O contador do menu e da aba soma todos os
+  // núcleos, e o bloco abaixo mostra só o da tela: sem esta linha, quem alcança todo núcleo via o
+  // número e não achava os avisos. O núcleo da tela fica de fora, porque os avisos dele estão no bloco.
+  // Antes de escolher o núcleo, a mesma linha aparece embaixo do "Escolha um núcleo".
+  $avisos_por_nucleo = ($escolhe_nucleo && !$um_so) ? avisos_aguardando_por_nucleo() : array();
+  $linha_dos_nucleos = function ($rotulo, $exceto) use ($avisos_por_nucleo) {
+      if ($avisos_por_nucleo === null)
+      {
+          echo '<p class="text-danger hidden-print">Não foi possível contar os pagamentos informados.</p>';
+          return;
+      }
+      $outros = array();
+      foreach ($avisos_por_nucleo as $n_id => $pn) if ((string)$n_id !== (string)$exceto) $outros[$n_id] = $pn;
+      if (!count($outros)) return;
+      echo '<p class="pa-nucleos hidden-print">' . h($rotulo);
+      foreach ($outros as $n_id => $pn)
+          echo ' <a href="conta_pagamentos.php?nuc_id=' . (int)$n_id . '">' . h($pn['nome']) . '</a>'
+             . contador_de_avisos($pn['n']);
+      echo '</p>';
+  };
+  if ($tem_lista && $escolhe_nucleo && !$um_so)
+      $linha_dos_nucleos("Pagamentos informados esperando aprovação em outros núcleos:", $nuc_id);
+
   // PAGAMENTOS INFORMADOS PELOS CESTANTES, esperando aprovação: no topo, antes da lista de saldos, e
   // com o escopo dela — o núcleo da tela, ou a pessoa, quando a tela é de uma pessoa só. Núcleo sem
   // aviso vê a tela como antes. Sem destino carregado não há como aprovar, e o bloco não aparece.
@@ -749,19 +768,7 @@
   <div class="alert alert-info">Escolha um núcleo para ver os saldos e registrar pagamentos.</div>
 <?php
     // A Rede, antes de escolher o núcleo, vê onde há pagamento informado esperando aprovação.
-    if ($escolhe_nucleo)
-    {
-        $por_nucleo = avisos_aguardando_por_nucleo();
-        if ($por_nucleo === null) { ?>
-  <p class="text-danger">Não foi possível contar os pagamentos informados.</p>
-<?php   } else if (count($por_nucleo)) { ?>
-  <p class="pa-nucleos">Pagamentos informados esperando aprovação:
-<?php     foreach ($por_nucleo as $n_id => $pn) { ?>
-    <a href="conta_pagamentos.php?nuc_id=<?php echo((int)$n_id); ?>"><?php echo(h($pn['nome'])); ?></a><?php echo(contador_de_avisos($pn['n'])); ?>
-<?php     } ?>
-  </p>
-<?php   }
-    } ?>
+    if ($escolhe_nucleo) $linha_dos_nucleos("Pagamentos informados esperando aprovação:", ""); ?>
 
 <?php } else { ?>
 
@@ -1220,7 +1227,16 @@
 
     $(document).on("submit", ".pa-linha", function (ev) {
       ev.preventDefault();
-      aprova($(this), false);
+      var f = $(this);
+      // COM A RECUSA ABERTA, O ENVIO NÃO APROVA. Teclado de celular pode enviar o formulário sem um
+      // Enter que o keydown acima consiga barrar, e o envio padrão aqui é Aprovar: aprovaria o que a
+      // pessoa estava recusando. Para aprovar, fecha-se a recusa antes.
+      if (!f.find(".pa-recusa").prop("hidden")) {
+        retornoAviso(f, "A recusa está aberta: clique em \"Recusar aviso\" para recusar, "
+          + "ou em \"Não recusar\" para poder aprovar.", "text-warning");
+        return;
+      }
+      aprova(f, false);
     });
 
     function aprova(f, confirmar) {

@@ -6633,6 +6633,24 @@ verifica("com uma pessoa só, o núcleo não filtra", $tem_ag && is_array(avisos
     && count(avisos_aguardando(null, $ces_pa)) === count((array)$ag_um) && count((array)avisos_aguardando($nuc_pb, $ces_pa)) === count((array)$ag_um));
 verifica("entrada que não é id não vira consulta", $tem_ag && avisos_aguardando('1 abc') === null && avisos_aguardando($nuc_pa, 'x') === null);
 
+echo "\npagamento informado: a pergunta antes de registrar à mão\n";
+$tem_pr = function_exists('pergunta_antes_de_registrar');
+$pr = function ($usr, $dt, $valor) use ($tem_pr) { return $tem_pr ? pergunta_antes_de_registrar($usr, 'Fulano', $dt, $valor) : 'x'; };
+$ces_rg  = $pessoa_pi('pirg', $nuc_pa);
+$ces_rg2 = $pessoa_pi('pirg2', $nuc_pa);
+verifica("sem aviso e sem pagamento igual, nada a perguntar", $pr($ces_rg, '2026-11-29', 80.00) === null);
+$t_rg = registra_pagamento($ces_rg, '2026-11-28', 80.00, $cx_pa, null, null);
+verifica("só o pagamento igual: a pergunta do repetido, como antes", $t_rg
+    && $pr($ces_rg, '2026-11-29', 80.00) === texto_do_pagamento_repetido('Fulano', 80.00, '2026-11-28', '2026-11-29'));
+$aviso_pi($ces_rg2, 40.00, '2026-11-27');
+verifica("só o aviso aguardando: a pergunta do aviso", $pr($ces_rg2, '2026-11-29', 40.00)
+    === texto_do_aviso_aguardando(array('valor' => 40.0, 'dt' => '2026-11-27')));
+$aviso_pi($ces_rg, 80.00, '2026-11-28');
+$as_duas = $pr($ces_rg, '2026-11-29', 80.00);
+verifica("as duas valem: uma pergunta só, com os dois textos, a do aviso primeiro", is_string($as_duas)
+    && strpos($as_duas, texto_do_aviso_aguardando(array('valor' => 80.0, 'dt' => '2026-11-28'))) === 0
+    && strpos($as_duas, texto_do_pagamento_repetido('Fulano', 80.00, '2026-11-28', '2026-11-29')) !== false, (string)$as_duas);
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
