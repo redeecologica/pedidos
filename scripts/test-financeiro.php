@@ -6231,6 +6231,70 @@ verifica("e o ano diz se houve alguma, nas duas colunas",
 
 $_SESSION = $sessao_cna;   // fim do bloco da correção na avaliação
 
+
+// ---- arquivados em Pagamentos Cestantes ----
+// O cadastro arquivado sumia da lista, e com ele o que a pessoa devia ou movimentava. Passa a
+// aparecer, marcado, quando tem saldo no dia da tela ou movimento no mês dele.
+echo "\narquivados com saldo ou movimento no mes aparecem em Pagamentos Cestantes\n";
+$nuc_arq  = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('Nucleo arq','Nucleo dos arquivados','0')");
+$nuc_arq2 = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('Nucleo arq 2','Outro nucleo dos arquivados','0')");
+$usr_arq = function ($nome, $arquivado, $nuc) {
+    return insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+        VALUES ('" . $nome . " de teste','" . $nome . "','" . strtolower(str_replace(' ', '.', $nome)) . "@teste.local','x','"
+        . ($arquivado ? 1 : 0) . "'," . (int)$nuc . ")");
+};
+$a_ativa    = $usr_arq('Arq Ativa',    false, $nuc_arq);
+$a_devendo  = $usr_arq('Arq Devendo',  true,  $nuc_arq);
+$a_mexeu    = $usr_arq('Arq Mexeu',    true,  $nuc_arq);
+$a_antiga   = $usr_arq('Arq Antiga',   true,  $nuc_arq);
+$a_vazia    = $usr_arq('Arq Vazia',    true,  $nuc_arq);
+$a_derivada = $usr_arq('Arq Derivada', true,  $nuc_arq);
+$a_outro    = $usr_arq('Arq Outro',    true,  $nuc_arq2);
+$arq_ok = lanca_ajuste(conta_do_cestante($a_devendo, true), '2026-10-15', -80.00, 'associacao de teste') !== null
+       && lanca_ajuste(conta_do_cestante($a_mexeu, true),   '2026-11-10', -50.00, 'debito de teste') !== null
+       && lanca_ajuste(conta_do_cestante($a_mexeu, true),   '2026-11-12',  50.00, 'credito de teste') !== null
+       && lanca_ajuste(conta_do_cestante($a_antiga, true),  '2026-09-10', -30.00, 'debito de teste') !== null
+       && lanca_ajuste(conta_do_cestante($a_antiga, true),  '2026-09-20',  30.00, 'credito de teste') !== null
+       && lanca_ajuste(conta_do_cestante($a_outro, true),   '2026-10-15', -20.00, 'debito de teste') !== null;
+// a derivada não tem conta: só um pedido entregue numa chamada recente, que vira débito derivado
+$cha_arq = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+    VALUES (1, NOW() - INTERVAL 3 DAY, NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 5 DAY, 0.10, NOW() + INTERVAL 5 DAY)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_arq, 1, 2)");
+$ped_arq = insere("INSERT INTO pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
+    VALUES ($a_derivada, 1, $nuc_arq, $cha_arq, '1')");
+insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue) VALUES ($ped_arq, 1, 1, 1)");
+verifica("fixture dos arquivados: ajustes gravados, e a derivada sem conta mas devendo",
+    $arq_ok && conta_do_cestante($a_derivada) === null
+    && (float)saldo_na_data(extrato_do_cestante($a_derivada), date('Y-m-d')) < -0.005);
+
+// A derivada depende do dia em que a suíte roda; as listas por mês a deixam de fora.
+$nomes_arq = function ($lista) {
+    if (!is_array($lista)) return 'null';
+    $o = array();
+    foreach ($lista as $l) if ($l['usr_nome_curto'] !== 'Arq Derivada') $o[] = $l['usr_nome_curto'] . ($l['arquivado'] ? '*' : '');
+    return implode(', ', $o);
+};
+$l_nov = cestantes_para_pagamentos($nuc_arq, '2026-11-30');
+verifica("em 30/11: a ativa, a arquivada que deve e a que mexeu no mes, marcadas, na ordem do nome",
+    $nomes_arq($l_nov) === 'Arq Ativa, Arq Devendo*, Arq Mexeu*', $nomes_arq($l_nov));
+$l_dez = cestantes_para_pagamentos($nuc_arq, '2026-12-01');
+verifica("em dezembro a que zerou e nao mexeu some; a que deve continua",
+    $nomes_arq($l_dez) === 'Arq Ativa, Arq Devendo*', $nomes_arq($l_dez));
+$l_set = cestantes_para_pagamentos($nuc_arq, '2026-09-15');
+verifica("em setembro aparece a que mexeu em setembro, e nao a que so passou a dever em outubro",
+    $nomes_arq($l_set) === 'Arq Antiga*, Arq Ativa', $nomes_arq($l_set));
+$l_hoje = cestantes_para_pagamentos($nuc_arq, date('Y-m-d'));
+$tem_derivada = false;
+foreach ((array)$l_hoje as $l) if ((int)$l['usr_id'] === (int)$a_derivada && $l['arquivado'] === true) $tem_derivada = true;
+verifica("arquivada sem conta, so com debito derivado, aparece marcada", $tem_derivada, $nomes_arq($l_hoje));
+verifica("nucleo ou data que nao servem nao viram lista",
+    cestantes_para_pagamentos('abc', '2026-11-30') === null && cestantes_para_pagamentos($nuc_arq, '30/11/2026') === null);
+// a alavanca: `usuarios` sombreada por uma temporária sem as colunas — a consulta é recusada
+executa_sql("CREATE TEMPORARY TABLE usuarios (x int) ENGINE=InnoDB");
+$l_erro = cestantes_para_pagamentos($nuc_arq, '2026-11-30');
+executa_sql("DROP TEMPORARY TABLE usuarios");
+verifica("consulta que nao roda devolve null, e nao uma lista mais curta", $l_erro === null);
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

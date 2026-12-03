@@ -1822,6 +1822,61 @@ function ultimo_pagamento($extrato)
 }
 
 
+// QUEM APARECE EM PAGAMENTOS CESTANTES: os cestantes ATIVOS do núcleo, tenham conta ou não,
+// e os ARQUIVADOS que ainda têm o que resolver — saldo diferente de zero no dia da tela, ou
+// alguma linha do extrato no mês desse dia.
+//
+// O arquivado sumia da lista, e com ele o que devia: na revisão de um núcleo apareceram uma
+// cestante arquivada que pedia e pagava, sem que ninguém a visse na tela, e cinco que deviam
+// associação cobrada depois de saírem. Mostrar TODO arquivado com lançamento entupiria a
+// lista com quem saiu de conta zerada; o saldo e o movimento do mês são o que pede alguém olhar.
+//
+// Candidato arquivado é quem tem conta de cestante ou pedido fechado numa chamada com entrega
+// desde o corte do financeiro — sem um dos dois, o extrato é vazio. Só para esses o extrato é
+// calculado aqui; a lista de ativos não custa nada a mais.
+//
+// CONTRATO: array de array('usr_id' => int, 'usr_nome_curto' => string, 'arquivado' => bool),
+// na ordem do nome; null quando a entrada não serve ou alguma consulta não roda — a tela diz
+// que a lista não carregou, em vez de mostrar uma lista mais curta como se fosse a inteira.
+function cestantes_para_pagamentos($nuc_id, $dt_ref)
+{
+	if (!is_string($nuc_id) && !is_int($nuc_id)) return null;
+	if (!ctype_digit((string)$nuc_id) || (int)$nuc_id <= 0) return null;
+	if (!is_string($dt_ref) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dt_ref)) return null;
+	$mes = substr($dt_ref, 0, 7);
+
+	$sql = "SELECT u.usr_id, u.usr_nome_curto, u.usr_archive FROM usuarios u ";
+	$sql.= "WHERE u.usr_nuc = " . prep_para_bd((int)$nuc_id) . " AND (u.usr_archive = 0 ";
+	$sql.= "OR EXISTS (SELECT 1 FROM contas c WHERE c.con_usr = u.usr_id) ";
+	$sql.= "OR EXISTS (SELECT 1 FROM pedidos p JOIN chamadas ch ON ch.cha_id = p.ped_cha ";
+	$sql.= "WHERE p.ped_usr = u.usr_id AND p.ped_fechado = 1 ";
+	$sql.= "AND ch.cha_dt_entrega >= " . prep_para_bd(DATA_CORTE_FINANCEIRO) . ")) ";
+	$sql.= "ORDER BY u.usr_nome_curto";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$lista = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$arquivado = ((int)$r['usr_archive'] !== 0);
+		if ($arquivado)
+		{
+			$ext = extrato_do_cestante($r['usr_id']);
+			if ($ext === null) return null;
+			$mexeu = false;
+			foreach ($ext as $l)
+				if (isset($l['dt']) && substr((string)$l['dt'], 0, 7) === $mes) { $mexeu = true; break; }
+			if (abs((float)saldo_na_data($ext, $dt_ref)) < 0.005 && !$mexeu) continue;
+		}
+		$lista[] = array('usr_id' => (int)$r['usr_id'], 'usr_nome_curto' => (string)$r['usr_nome_curto'],
+						 'arquivado' => $arquivado);
+	}
+
+	return $lista;
+}
+
+
 // Quantos dias, para cada lado, um pagamento igual ainda parece o mesmo.
 //
 // SEIS, e não sete: no histórico real (367 pagamentos de setembro a novembro de 2026,

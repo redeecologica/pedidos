@@ -317,26 +317,31 @@
           break;
       }
 
-  // Todos os cestantes ATIVOS do núcleo, tenham conta ou não: a conta nasce no primeiro
-  // lançamento, e quem nunca pagou nada é justamente quem mais deve aparecer aqui.
+  // Os cestantes ATIVOS do núcleo, tenham conta ou não — a conta nasce no primeiro
+  // lançamento, e quem nunca pagou nada é justamente quem mais deve aparecer aqui —, e os
+  // ARQUIVADOS que ainda têm saldo no dia da tela ou movimento no mês dele, marcados. Quem
+  // decide quem entra é cestantes_para_pagamentos(), que tem teste.
   //
   // No caminho avulso é só o cestante pedido, e sem filtro de usr_archive — quem saiu da
   // Rede pode continuar devendo, e quem autorizou a tela a olhar para ele foi
   // pode_ver_conta_de(), que já conferiu o vínculo de núcleo no banco.
+  $tem_lista = ($um_so || $nuc_id !== "");
   if ($um_so)
-      $sql = "SELECT usr_id, usr_nome_curto FROM usuarios WHERE usr_id = " . prep_para_bd($usr_id);
+  {
+      $res_um = executa_sql("SELECT usr_id, usr_nome_curto, usr_archive FROM usuarios WHERE usr_id = " . prep_para_bd($usr_id));
+      $lista  = $res_um ? array() : null;
+      while ($res_um && ($r_um = mysqli_fetch_array($res_um, MYSQLI_ASSOC)))
+          $lista[] = array('usr_id' => (int)$r_um['usr_id'], 'usr_nome_curto' => (string)$r_um['usr_nome_curto'],
+                           'arquivado' => ((int)$r_um['usr_archive'] !== 0));
+  }
   else if ($nuc_id !== "")
-      $sql = "SELECT usr_id, usr_nome_curto FROM usuarios "
-           . "WHERE usr_archive = 0 AND usr_nuc = " . prep_para_bd($nuc_id) . " "
-           . "ORDER BY usr_nome_curto";
+      $lista = cestantes_para_pagamentos($nuc_id, $dt_ref);
   else
-      $sql = "";
-
-  $res = ($sql === "") ? false : executa_sql($sql);
+      $lista = array();
 
   // executa_sql() não aborta: devolve false quando o servidor recusa e 0 sem conexão.
   // Lista que não veio não pode virar lista vazia, que se leria como "não há cestante".
-  $lista_falhou = ($sql !== "" && !$res);
+  $lista_falhou = ($tem_lista && $lista === null);
 
   // O núcleo do cabeçalho. Quem não escolhe núcleo (quem cuida das finanças de um núcleo) não tem o
   // seletor abaixo, e sem isto a tela não diria de qual núcleo é a lista.
@@ -546,7 +551,7 @@
     Nenhum saldo pode ser mostrado agora. Tente de novo daqui a alguns minutos.
   </div>
 
-<?php } else if ($sql === "") { ?>
+<?php } else if (!$tem_lista) { ?>
 
   <br>
   <div class="alert alert-info">Escolha um núcleo para ver os saldos e registrar pagamentos.</div>
@@ -581,7 +586,7 @@
       $sem_saldo    = 0;   // linhas cujo extrato não pôde ser calculado
       $cestantes    = 0;
 
-      while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
+      foreach ($lista as $row)
       {
           $cestantes++;
           $u = (int)$row['usr_id'];
@@ -615,6 +620,9 @@
       <div class="row">
         <div class="col-sm-2 col-xs-7 pg-nome">
           <a href="conta_cestante.php?usr_id=<?php echo(h($u)); ?>"><?php echo(h($nome)); ?></a>
+          <?php if (!empty($row['arquivado'])) { ?>
+          <span class="label label-default" title="O cadastro desta pessoa está arquivado. Ela aparece aqui porque tem saldo ou movimento no mês.">cadastro arquivado</span>
+          <?php } ?>
           <?php
             // "último pagamento", e não "pagou": a coluna do valor que se registra agora se chama
             // "Pagou", e os dois se confundiam. É o último de todos, mesmo depois do dia da lista:
