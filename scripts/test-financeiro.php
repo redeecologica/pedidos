@@ -6471,6 +6471,88 @@ verifica("a linha de quem pagou diz o estado", function_exists('linha_do_aviso_d
            'dt' => '2026-11-15', 'tra_valor' => 110.0, 'tra_dt' => '2026-11-15')) === 'confirmado em 16/11, registrado como R$ 110,00 em 15/11');
 $_SESSION = $sessao_pi;
 
+echo "\npagamento informado: aprovar e recusar\n";
+$tem_ap = function_exists('aprova_aviso') && function_exists('recusa_aviso');
+$aviso_pi = function ($usr, $valor, $dt, $obs = null) {
+    return insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_obs) VALUES ("
+        . (int)$usr . ", " . $valor . ", '" . $dt . "', " . ($obs === null ? "NULL" : prep_para_bd($obs)) . ")");
+};
+$linha_pi = function ($valor, $dt, $destino, $usr = 0) {
+    return array('usr' => $usr, 'dt' => $dt, 'valor' => $valor, 'destino' => (string)$destino, 'comprovante' => '', 'descricao' => '');
+};
+$aprova = function ($pin, $linha, $conf = false) use ($tem_ap) {
+    return $tem_ap ? aprova_aviso($pin, $linha, $conf) : array('estado' => null, 'tra_id' => null, 'dia_repetido' => null); };
+$recusa = function ($pin, $motivo) use ($tem_ap) { return $tem_ap ? recusa_aviso($pin, $motivo) : array('estado' => null); };
+$pgs = function ($usr) { return (int)valor_escalar("SELECT COUNT(*) FROM transacoes t JOIN lancamentos l ON l.lan_tra = t.tra_id
+    JOIN contas c ON c.con_id = l.lan_con AND c.con_tipo = 'cestante' WHERE t.tra_tipo = 'pagamento' AND c.con_usr = " . (int)$usr); };
+$situacao = function ($pin) { return valor_escalar("SELECT pin_situacao FROM pagamentos_informados WHERE pin_id = " . (int)$pin); };
+$ces_ap = $pessoa_pi('piap', $nuc_pa);
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+
+$a1   = $aviso_pi($ces_ap, 80.00, '2026-11-28', 'paguei também a taxa');
+$r_a1 = $aprova($a1, $linha_pi(80.00, '2026-11-28', $cx_pa, $ces_pb));   // o POST nomeia outra pessoa
+$t_a1 = isset($r_a1['tra_id']) ? (int)$r_a1['tra_id'] : 0;
+verifica("aprovar vira pagamento de quem informou, com duas pernas e a observação", $r_a1['estado'] === 'aprovado' && $t_a1 > 0
+    && (int)valor_escalar("SELECT COUNT(*) FROM lancamentos WHERE lan_tra = $t_a1") === 2
+    && cestante_da_transacao($t_a1) === (int)$ces_ap
+    && valor_escalar("SELECT tra_obs FROM transacoes WHERE tra_id = $t_a1") === 'paguei também a taxa', json_encode($r_a1));
+verifica("o aviso fica aprovado, com o pagamento e quem decidiu",
+    valor_escalar("SELECT CONCAT(pin_situacao,'|',pin_tra,'|',pin_usr_decisao,'|',pin_dt_decisao IS NOT NULL)
+                   FROM pagamentos_informados WHERE pin_id = $a1") === "aprovado|$t_a1|$fin_pa|1");
+verifica("a pessoa nomeada no POST não recebe nada", $pgs($ces_pb) === 0);
+verifica("a segunda aprovação do mesmo aviso é recusada e não grava",
+    $aprova($a1, $linha_pi(80.00, '2026-11-28', $cx_pa))['estado'] === 'decidido' && $pgs($ces_ap) === 1);
+
+$a2   = $aviso_pi($ces_ap, 50.00, '2026-11-20');
+$r_a2 = $aprova($a2, $linha_pi(55.00, '2026-11-21', $cx_pa));
+$t_a2 = isset($r_a2['tra_id']) ? (int)$r_a2['tra_id'] : 0;
+verifica("os valores corrigidos é que valem, e o aviso guarda o que foi informado", $r_a2['estado'] === 'aprovado'
+    && valor_escalar("SELECT DATE(tra_dt) FROM transacoes WHERE tra_id = $t_a2") === '2026-11-21'
+    && (float)valor_escalar("SELECT l.lan_valor FROM lancamentos l JOIN contas c ON c.con_id = l.lan_con
+                             AND c.con_tipo = 'cestante' WHERE l.lan_tra = $t_a2") === 55.0
+    && valor_escalar("SELECT CONCAT(pin_valor,'|',pin_dt) FROM pagamentos_informados WHERE pin_id = $a2") === '50.00|2026-11-20');
+
+$t_mao = registra_pagamento($ces_ap, '2026-10-01', 70.00, $cx_pa, null, null);
+$a3    = $aviso_pi($ces_ap, 70.00, '2026-10-07');   // 6 dias depois do lançado à mão
+$r_a3  = $aprova($a3, $linha_pi(70.00, '2026-10-07', $cx_pa));
+verifica("mesmo valor 6 dias depois de um pagamento à mão pede confirmação e não grava", $t_mao
+    && $r_a3['estado'] === 'repetido' && $r_a3['dia_repetido'] === '2026-10-01' && $pgs($ces_ap) === 3
+    && $situacao($a3) === 'aguardando', json_encode($r_a3));
+$a4 = $aviso_pi($ces_ap, 70.00, '2026-10-09');      // 8 dias depois
+verifica("com 8 dias não pede", $aprova($a4, $linha_pi(70.00, '2026-10-09', $cx_pa))['estado'] === 'aprovado');
+verifica("confirmado, o repetido grava", $aprova($a3, $linha_pi(70.00, '2026-10-07', $cx_pa), true)['estado'] === 'aprovado');
+
+$a5 = $aviso_pi($ces_ap, 30.00, '2026-11-02');
+$como_pi($fin_pa, $nuc_pb, array(PAP_RESP_FINANCAS_NUCLEO));   // o papel, mas de outro núcleo
+verifica("sem alcance sobre a pessoa, nega e não grava",
+    $aprova($a5, $linha_pi(30.00, '2026-11-02', $cx_pa))['estado'] === 'negado' && $situacao($a5) === 'aguardando');
+$como_pi($ces_pa, $nuc_pa);
+verifica("quem não lança pagamento nega", $aprova($a5, $linha_pi(30.00, '2026-11-02', $cx_pa))['estado'] === 'negado');
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$antes_inv = $pgs($ces_ap);
+verifica("destino que a lista não oferece não aprova, e o aviso continua aguardando",
+    $aprova($a5, $linha_pi(30.00, '2026-11-02', '999999999'))['estado'] === 'invalido'
+    && $pgs($ces_ap) === $antes_inv && $situacao($a5) === 'aguardando');
+verifica("aviso que não existe, ou id que não é id, é inválido",
+    $aprova(999999999, $linha_pi(30.00, '2026-11-02', $cx_pa))['estado'] === 'invalido'
+    && $aprova('1 abc', $linha_pi(30.00, '2026-11-02', $cx_pa))['estado'] === 'invalido');
+
+insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($a5, 'image/png', 4, 'abcd')");
+verifica("recusar sem motivo não recusa", $recusa($a5, '   ')['estado'] === 'invalido' && $recusa($a5, '🙈')['estado'] === 'invalido');
+$como_pi($fin_pa, $nuc_pb, array(PAP_RESP_FINANCAS_NUCLEO));
+verifica("recusar sem alcance nega", $recusa($a5, 'não confere')['estado'] === 'negado');
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+verifica("recusar com motivo: recusado, com o motivo e quem decidiu, e a cópia é apagada",
+    $recusa($a5, 'o valor não confere com o comprovante')['estado'] === 'recusado'
+    && valor_escalar("SELECT CONCAT(pin_situacao,'|',pin_motivo,'|',pin_usr_decisao) FROM pagamentos_informados WHERE pin_id = $a5")
+       === "recusado|o valor não confere com o comprovante|$fin_pa"
+    && (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = $a5") === 0);
+verifica("o que já foi decidido não se recusa", $recusa($a5, 'de novo')['estado'] === 'decidido');
+verifica("a pergunta do Registrar quando a pessoa tem aviso aguardando", function_exists('texto_do_aviso_aguardando')
+    && texto_do_aviso_aguardando(array('valor' => 80.0, 'dt' => '2026-11-28'))
+       === 'Esta pessoa informou um pagamento de R$ 80,00 em 28/11, que espera aprovação no bloco acima. Registrar mesmo assim?');
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

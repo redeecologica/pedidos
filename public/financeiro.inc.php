@@ -2375,6 +2375,185 @@ function linha_do_aviso_do_cestante($aviso)
 }
 
 
+// O QUE APROVAR E RECUSAR CONFEREM ANTES DA TRANSAÇÃO: o id serve, o aviso existe, e quem decide
+// lança pagamento e alcança a pessoa DO AVISO, lida aqui no banco. A leitura é sem trava; quem
+// impede a decisão em dobro é o SELECT … FOR UPDATE que vem depois, dentro da transação.
+//
+// CONTRATO: array('estado' => 'ok'|'invalido'|'negado'|'falhou', 'pin', 'usr', 'obs'); os três
+// últimos só com 'ok'.
+function aviso_a_decidir($pin_id)
+{
+	$pin = id_informado($pin_id);
+	if (!$pin) return array('estado' => 'invalido');
+
+	$res = executa_sql("SELECT pin_usr, pin_obs FROM pagamentos_informados WHERE pin_id = " . prep_para_bd($pin));
+	if (!$res) return array('estado' => 'falhou');
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return array('estado' => 'invalido');
+
+	if (!pode_lancar_pagamento() || !pode_ver_conta_de((int)$r['pin_usr'])) return array('estado' => 'negado');
+
+	return array('estado' => 'ok', 'pin' => $pin, 'usr' => (int)$r['pin_usr'], 'obs' => $r['pin_obs']);
+}
+
+
+// A trava do aviso, dentro da transação de quem decide: null quando ele ainda espera conferência,
+// senão o estado a devolver — 'decidido' (outra pessoa decidiu antes) ou 'falhou' (a consulta não
+// rodou).
+function trava_aviso_aguardando($pin)
+{
+	$res = executa_sql("SELECT pin_situacao FROM pagamentos_informados WHERE pin_id = " . prep_para_bd($pin) . " FOR UPDATE");
+	if (!$res) return 'falhou';
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+
+	return ($r && (string)$r['pin_situacao'] === 'aguardando') ? null : 'decidido';
+}
+
+
+// APROVAR UM AVISO: ele vira pagamento pelo caminho de sempre, registra_pagamento(), na mesma
+// transação que marca o aviso como aprovado.
+//
+// A PESSOA VEM DO AVISO. $linha é um item de linhas_de_pagamento()['linhas'] — a mesma leitura do
+// Registrar, com valor, dia, destino, comprovante e descrição que quem aprova pode corrigir —, e o
+// 'usr' dela é ignorado: um POST que nomeasse outra pessoa creditaria o pagamento a ela.
+//
+// O REPETIDO usa a janela de pagamento_repetido(), ±6 dias, e não os 7 do spec: quem paga o mesmo
+// valor toda semana tem pagamentos a exatamente 7 dias, e um aviso que toca toda semana deixa de ser
+// lido. Consulta do repetido que não roda segue em frente, como no Registrar.
+//
+// Toda saída antes de registra_pagamento() não grava nada. Qualquer falha com a transação nossa faz
+// rollback, inclusive depois dele: lanca_transacao() entra na transação de fora e não desfaz o que
+// não abriu. O UPDATE do aviso leva `AND pin_situacao = 'aguardando'` e exige uma linha.
+//
+// CONTRATO: array('estado' => 'aprovado'|'repetido'|'decidido'|'negado'|'invalido'|'falhou',
+// 'tra_id' => int|null, 'usr_id' => int|null, 'dia_repetido' => 'Y-m-d'|null).
+function aprova_aviso($pin_id, $linha, $confirmar_repetido = false)
+{
+	$a = aviso_a_decidir($pin_id);
+	if ($a['estado'] !== 'ok')
+		return array('estado' => $a['estado'], 'tra_id' => null, 'usr_id' => null, 'dia_repetido' => null);
+	$usr = $a['usr'];
+
+	$campo = function ($k) use ($linha) {
+		$v = (is_array($linha) && isset($linha[$k])) ? $linha[$k] : null;
+		return (is_string($v) || is_int($v) || is_float($v)) ? $v : null;
+	};
+	$dt      = $campo('dt');
+	$valor   = $campo('valor');
+	$destino = $campo('destino');
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$estado  = trava_aviso_aguardando($a['pin']);
+	$tra     = null;
+	$dia_rep = null;
+
+	if ($estado === null)
+	{
+		$destinos = contas_de_destino();
+		if ($destinos === null) $estado = 'falhou';
+		else if (is_float($destino) || $destino === null || !isset($destinos[$destino])
+		      || !is_string($dt) || !data_aceita_para_pagamento($dt)
+		      || !is_numeric($valor) || (float)$valor <= 0 || (float)$valor > 99999999.99)
+			$estado = 'invalido';
+	}
+
+	if ($estado === null && !$confirmar_repetido)
+	{
+		$dia = pagamento_repetido($usr, $dt, $valor);
+		if (is_string($dia)) { $estado = 'repetido'; $dia_rep = $dia; }
+	}
+
+	if ($estado === null)
+	{
+		$tra = registra_pagamento($usr, $dt, (float)$valor, $destino, (string)$campo('comprovante'), $a['obs'],
+		                          (string)$campo('descricao'));
+		if (!$tra) $estado = 'falhou';
+	}
+
+	if ($estado === null)
+	{
+		$quem = id_informado(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null);
+		$sql  = "UPDATE pagamentos_informados SET pin_situacao = 'aprovado', pin_tra = " . prep_para_bd((int)$tra) . ", ";
+		$sql .= "pin_usr_decisao = " . ($quem ? prep_para_bd($quem) : "NULL") . ", pin_dt_decisao = NOW() ";
+		$sql .= "WHERE pin_id = " . prep_para_bd($a['pin']) . " AND pin_situacao = 'aguardando'";
+		if (!(executa_sql($sql) === true && mysqli_affected_rows($conn_link) === 1)) $estado = 'falhou';
+	}
+
+	if ($estado === null) $estado = 'aprovado';
+
+	if ($nossa)
+	{
+		if ($estado === 'aprovado' && !mysqli_commit($conn_link)) $estado = 'falhou';
+		if ($estado !== 'aprovado') mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return array('estado' => $estado, 'tra_id' => $estado === 'aprovado' ? (int)$tra : null,
+	             'usr_id' => $usr, 'dia_repetido' => $dia_rep);
+}
+
+
+// RECUSAR UM AVISO, com motivo: quem pagou lê o motivo em "Seus avisos". O aviso vira recusado e a
+// cópia do comprovante sai, na mesma transação. As conferências de antes são as de aprovar.
+//
+// CONTRATO: array('estado' => 'recusado'|'decidido'|'negado'|'invalido'|'falhou'). Motivo vazio,
+// depois de limpo por texto_informado(), é 'invalido'.
+function recusa_aviso($pin_id, $motivo)
+{
+	$a = aviso_a_decidir($pin_id);
+	if ($a['estado'] !== 'ok') return array('estado' => $a['estado']);
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$estado = trava_aviso_aguardando($a['pin']);
+
+	$motivo = texto_informado($motivo, 200);
+	if ($estado === null && $motivo === '') $estado = 'invalido';
+
+	if ($estado === null)
+	{
+		$quem = id_informado(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null);
+		$sql  = "UPDATE pagamentos_informados SET pin_situacao = 'recusado', pin_motivo = " . prep_para_bd($motivo) . ", ";
+		$sql .= "pin_usr_decisao = " . ($quem ? prep_para_bd($quem) : "NULL") . ", pin_dt_decisao = NOW() ";
+		$sql .= "WHERE pin_id = " . prep_para_bd($a['pin']) . " AND pin_situacao = 'aguardando'";
+		if (!(executa_sql($sql) === true && mysqli_affected_rows($conn_link) === 1)) $estado = 'falhou';
+	}
+	if ($estado === null
+	    && executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($a['pin'])) !== true)
+		$estado = 'falhou';
+
+	if ($estado === null) $estado = 'recusado';
+
+	if ($nossa)
+	{
+		if ($estado === 'recusado' && !mysqli_commit($conn_link)) $estado = 'falhou';
+		if ($estado !== 'recusado') mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return array('estado' => $estado);
+}
+
+
+// A PERGUNTA DO REGISTRAR quando a pessoa da linha tem um aviso esperando no bloco acima: o
+// lançamento à mão e o aviso nascem com datas diferentes (o dia do topo e o dia da transferência),
+// e por isso o repetido sozinho não pega o mesmo pagamento chegando pelos dois caminhos.
+function texto_do_aviso_aguardando($aviso)
+{
+	$valor = (is_array($aviso) && isset($aviso['valor'])) ? (float)$aviso['valor'] : 0.0;
+	$dt    = (is_array($aviso) && isset($aviso['dt'])) ? (string)$aviso['dt'] : '';
+	$t     = $dt !== '' ? strtotime(substr($dt, 0, 10)) : false;
+
+	return "Esta pessoa informou um pagamento de R$ " . formata_moeda($valor) . ($t ? " em " . date('d/m', $t) : "")
+	     . ", que espera aprovação no bloco acima. Registrar mesmo assim?";
+}
+
+
 // ============================================================================
 // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026)
 //
