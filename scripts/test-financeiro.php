@@ -246,11 +246,17 @@ verifica("chave reservada e recusada em tipo que nao e o dono",
 // funciona, porque depois a UNIQUE recusaria a colisão.
 $variantes_chave = array('REDE_PRINCIPAL', 'rede_principál', 'ReDe_PrInCiPaL');
 $contas_variantes = array();
-$nuc_variante = 101;
-foreach ($variantes_chave as $variante)
+// Cada variante tem o seu núcleo de verdade. Com um id inventado (101, 102, 103), o núcleo que
+// outra seção cria MAIS ADIANTE nesta rodada podia receber o mesmo id, e o caixa dele não nascia
+// (UNIQUE de con_nuc): seções inteiras falhavam sem causa à vista. O id de cada rodada anda,
+// porque o rollback não devolve o auto-incremento e o mysqld reciclado recomeça do maior id + 1;
+// por isso a falha aparecia numa rodada e sumia na seguinte.
+foreach ($variantes_chave as $i => $variante)
 {
+    $nuc_variante = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive)
+        VALUES ('nucvariante$i', 'Nucleo da variante $i', 0)");
     $contas_variantes[$variante] = cria_conta('nucleo',
-        array('con_nuc' => $nuc_variante++, 'con_chave' => $variante));
+        array('con_nuc' => $nuc_variante, 'con_chave' => $variante));
 }
 
 // Sob utf8_general_ci as três colidem entre si e com a chave real, então a UNIQUE
