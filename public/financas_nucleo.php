@@ -27,7 +27,7 @@
         <strong>Pagamentos Cestantes</strong> — registre o que cada cestante pagou e para onde o dinheiro
         foi: o caixa do núcleo, uma conta da Rede, direto a um produtor ou, se o cestante pagou
         um gasto da Rede a alguém que não é produtor, "Custo da Rede pago pelo cestante". É daqui
-        que sai o saldo que cada pessoa vê em Meu Saldo.
+        que sai o saldo que cada pessoa vê na tela Saldo.
       </li>
       <br>
       <li>

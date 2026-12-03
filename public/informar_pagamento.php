@@ -6,7 +6,7 @@
 
   // INFORMAR PAGAMENTO: quem pagou diz quanto e em que dia, e quem cuida das finanças do núcleo
   // confere e aprova em Pagamentos Cestantes. O aviso não mexe no saldo; a aprovação, sim.
-  // A entrada é o botão "Informar pagamento" em Meu Saldo, e não um item do menu.
+  // A entrada é o botão "Informar pagamento" em Saldo (o extrato da própria pessoa), e não um item do menu.
   // Spec: docs/superpowers/specs/2026-11-30-pagamento-informado-design.md
 
   // Primeiro a sessão: logado, não arquivado. Sessão vencida num envio desta tela devolve o login
@@ -89,7 +89,7 @@
 ?>
 <?php if (pode_ver_financeiro()) { ?>
 	<p class="hidden-print">
-	  <a class="btn btn-default btn-sm" href="conta_cestante.php"><i class="glyphicon glyphicon-arrow-left"></i> voltar para Meu Saldo</a>
+	  <a class="btn btn-default btn-sm" href="conta_cestante.php"><i class="glyphicon glyphicon-arrow-left"></i> voltar para Saldo</a>
 	</p>
 <?php } ?>
 

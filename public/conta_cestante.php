@@ -148,7 +148,7 @@
   }
 
   top();
-  // o aviso é para quem corrige; o próprio cestante (Meu Saldo) não corrige nada
+  // o aviso é para quem corrige; o próprio cestante (Saldo) não corrige nada
   if (pode_lancar_pagamento()) aviso_da_correcao_livre();
 
   // A tela não decide nada sobre o saldo por conta própria: resumo_do_extrato()
@@ -166,7 +166,7 @@
   // Cestantes. Quem veio de lá volta pelo histórico do navegador, que devolve a lista como
   // estava (busca, filtro, rolagem); quem chegou por outro caminho (depois de gravar um
   // ajuste aqui, ou por um link salvo) vai para a lista do núcleo da pessoa. No próprio
-  // extrato (Meu Saldo) não há lista para onde voltar.
+  // extrato (Saldo) não há lista para onde voltar.
   $eh_outra_pessoa = ((int)$usr_id !== (int)(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0));
   $volta_lista = "conta_pagamentos.php" . ($cestante['nuc_id'] ? "?nuc_id=" . urlencode($cestante['nuc_id']) : "");
 ?>

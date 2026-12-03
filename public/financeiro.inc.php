@@ -1038,7 +1038,7 @@ function pode_ver_conta_de($usr_id)
 		if ($res && mysqli_num_rows($res)) return true;
 	}
 
-	// O próprio extrato (Meu Saldo) continua atrás do Beta Tester.
+	// O próprio extrato (Saldo) continua atrás do Beta Tester.
 	if (!pode_ver_financeiro()) return false;
 	if (isset($_SESSION['usr.id']) && $_SESSION['usr.id'] == $usr_id) return true;   // o próprio
 
@@ -2345,7 +2345,7 @@ function aviso_aguardando_de($usr_id)
 }
 
 
-// O BOTÃO "Informar pagamento" em Meu Saldo, que é a entrada da tela (não há item no menu): para
+// O BOTÃO "Informar pagamento" em Saldo, que é a entrada da tela (não há item no menu): para
 // quem pode informar, e também para quem tem aviso esperando — essa pessoa continua vendo "Seus
 // avisos" e o Cancelar mesmo com o formulário fechado, pela chave desligada ou pelo núcleo que
 // ficou sem a pessoa do papel.

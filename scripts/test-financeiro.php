@@ -1339,7 +1339,7 @@ verifica("cestante nao alcanca o extrato de outro",
 // responderia antes e o vínculo de núcleo não seria exercitado.
 //
 // RESPONSÁVEL POR NÚCLEO, mesmo com Beta Tester, não alcança mais o cestante do núcleo: as
-// finanças do núcleo são do papel Responsável Finanças do Núcleo. O próprio Meu Saldo continua
+// finanças do núcleo são do papel Responsável Finanças do Núcleo. O próprio extrato (Saldo) continua
 // aberto pelo Beta Tester.
 $_SESSION[PAP_RESP_NUCLEO] = true;
 $_SESSION['usr.id']        = $usr_t2;
@@ -1347,7 +1347,7 @@ $_SESSION['usr.nuc']       = 1;                 // $usr_t nasce com usr_nuc = 1
 verifica("responsavel de nucleo com beta NAO alcanca o cestante do seu nucleo",
     pode_ver_conta_de($usr_t) === false);
 $_SESSION['usr.id'] = $usr_t;
-verifica("responsavel de nucleo com beta continua vendo o proprio Meu Saldo",
+verifica("responsavel de nucleo com beta continua vendo o proprio extrato (Saldo)",
     pode_ver_conta_de($usr_t) === true);
 
 // O PAPEL NOVO alcança o cestante do próprio núcleo, e sem Beta Tester. O resto deste bloco
@@ -1362,7 +1362,7 @@ verifica("responsavel financas do nucleo, sem beta, alcanca o cestante do seu nu
 $_SESSION['usr.nuc'] = 2;
 verifica("responsavel financas do nucleo nao alcanca o cestante de outro nucleo",
     pode_ver_conta_de($usr_t) === false);
-// Beta Tester junto não alarga o papel: continua só o próprio núcleo (e o próprio Meu Saldo).
+// Beta Tester junto não alarga o papel: continua só o próprio núcleo (e o próprio extrato, Saldo).
 $_SESSION[PAP_BETA_TESTER] = true;
 verifica("... e nem com Beta Tester junto",
     pode_ver_conta_de($usr_t) === false);
@@ -2955,7 +2955,7 @@ verifica("resp. financas do nucleo, sem Beta, cuida das financas do proprio nucl
     pode_ver_financas_do_nucleo() === true
     && pode_lancar_no_caixa($nuc_livre[3]) === true && pode_lancar_no_caixa($nuc_livre[2]) === false
     && alcanca_todo_nucleo() === false);
-verifica("resp. financas do nucleo, sem Beta, nao ve as telas da Rede nem o Meu Saldo pelo Beta",
+verifica("resp. financas do nucleo, sem Beta, nao ve as telas da Rede nem o Saldo pelo Beta",
     pode_ver_financas_da_rede() === false && pode_ver_financeiro() === false);
 
 // com Beta Tester junto, continua preso ao proprio nucleo e fora das telas da Rede
@@ -6611,7 +6611,7 @@ verifica("a aba Pagamentos Cestantes mostra o número", strpos($abas_pi, 'Pagame
     && strpos($abas_pi, '>2</span>') !== false, $abas_pi);
 $_SESSION = $sessao_pi;
 
-echo "\npagamento informado: o botão em Meu Saldo\n";
+echo "\npagamento informado: o botão em Saldo\n";
 $tem_of = function_exists('oferece_informar_pagamento');
 $como_pi($ces_pa2, $nuc_pa);   // só tem avisos decididos
 verifica("quem pode informar vê o botão; com a chave desligada e sem aviso aguardando, não vê",

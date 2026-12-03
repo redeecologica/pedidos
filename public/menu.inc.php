@@ -52,7 +52,7 @@
 			if(pode_ver_financeiro())
 			{
 		   ?>
-            <li><a href="conta_cestante.php"><i class="glyphicon glyphicon-list"></i> Meu Saldo</a></li>
+            <li><a href="conta_cestante.php"><i class="glyphicon glyphicon-list"></i> Saldo</a></li>
 		  <?php
 			}
 		   ?>
