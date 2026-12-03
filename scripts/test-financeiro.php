@@ -6304,6 +6304,15 @@ executa_sql("SET SESSION sql_mode = " . prep_para_bd((string)$sql_mode_antes_arq
 verifica("extrato de arquivado que nao roda devolve null, e nao some com a pessoa da lista",
     $l_ext_erro === null, $nomes_arq($l_ext_erro));
 
+
+// ---- o saldo dito em palavras, em Pagamentos Cestantes ----
+echo "\no saldo em palavras: debito, credito, em dia\n";
+verifica("quem deve aparece como debito, com o valor sem sinal",
+    texto_do_saldo(-40) === "débito R$ 40,00" && texto_do_saldo(-1234.5) === "débito R$ 1.234,50");
+verifica("credito e em dia continuam como estavam",
+    texto_do_saldo(12.5) === "crédito R$ 12,50" && texto_do_saldo(0.004) === "em dia" && texto_do_saldo(-0.004) === "em dia");
+verifica("saldo que nao se calculou nao vira em dia", texto_do_saldo(null) === "não foi possível calcular");
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

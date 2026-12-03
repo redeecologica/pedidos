@@ -1822,6 +1822,20 @@ function ultimo_pagamento($extrato)
 }
 
 
+// O SALDO DITO EM PALAVRAS, na tela de Pagamentos Cestantes. No razão o sinal é negativo para
+// quem deve, e um número com sinal obriga quem lê a lembrar a regra; "débito R$ 87,50" não
+// obriga. "Débito" no lugar de "deve" desde 03/12/2026, a pedido de Finanças.
+//
+// CONTRATO: string sempre. Saldo que não se calculou (null) diz isso, e nunca "em dia".
+function texto_do_saldo($saldo)
+{
+	if ($saldo === null) return "não foi possível calcular";
+	if ($saldo < -0.005) return "débito R$ " . formata_moeda(-$saldo);
+	if ($saldo >  0.005) return "crédito R$ " . formata_moeda($saldo);
+	return "em dia";
+}
+
+
 // QUEM APARECE EM PAGAMENTOS CESTANTES: os cestantes ATIVOS do núcleo, tenham conta ou não,
 // e os ARQUIVADOS que ainda têm o que resolver — saldo diferente de zero no dia da tela, ou
 // alguma linha do extrato no mês desse dia.

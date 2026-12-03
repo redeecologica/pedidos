@@ -114,15 +114,7 @@
                        : ($nuc_id !== "" ? ("nuc_id=" . urlencode($nuc_id)) : "");
   $volta_para = "conta_pagamentos.php" . ($ctx !== "" ? "?" . $ctx . "&dt=" . urlencode($dt_ref_br) : "");
 
-  // O saldo dito em palavras. No razão o sinal é negativo para quem deve, e um número com
-  // sinal obriga quem lê a lembrar a regra; "deve R$ 87,50" não obriga.
-  function texto_do_saldo($saldo)
-  {
-      if ($saldo === null) return "não foi possível calcular";
-      if ($saldo < -0.005) return "deve R$ " . formata_moeda(-$saldo);
-      if ($saldo >  0.005) return "crédito R$ " . formata_moeda($saldo);
-      return "em dia";
-  }
+  // O saldo dito em palavras sai de texto_do_saldo(), em financeiro.inc.php, que tem teste.
 
   // Resposta da linha, para o registro sem recarregar. Sai ANTES de top(): uma única
   // linha de HTML antes do JSON e o navegador não conseguiria ler a resposta.
