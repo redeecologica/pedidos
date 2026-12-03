@@ -6611,6 +6611,16 @@ verifica("a aba Pagamentos Cestantes mostra o número", strpos($abas_pi, 'Pagame
     && strpos($abas_pi, '>2</span>') !== false, $abas_pi);
 $_SESSION = $sessao_pi;
 
+echo "\npagamento informado: o botão em Meu Saldo\n";
+$tem_of = function_exists('oferece_informar_pagamento');
+$como_pi($ces_pa2, $nuc_pa);   // só tem avisos decididos
+verifica("quem pode informar vê o botão; com a chave desligada e sem aviso aguardando, não vê",
+    $tem_of && oferece_informar_pagamento('todos') === true && oferece_informar_pagamento('') === false);
+$como_pi($ces_pb, $nuc_pb);
+$aviso_pi($ces_pb, 15.00, '2026-11-15');
+verifica("quem tem aviso aguardando vê o botão mesmo sem poder informar", $tem_of && oferece_informar_pagamento('') === true);
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

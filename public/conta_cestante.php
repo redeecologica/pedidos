@@ -202,6 +202,24 @@
 	</legend>
 
 <?php
+  // INFORMAR PAGAMENTO, só no próprio extrato: é a entrada da tela de quem pagou, que não tem item
+  // no menu. Fora do ramo do extrato, como o botão de registrar logo abaixo — é navegação, e não
+  // some quando a consulta do extrato não roda.
+  if (!$eh_outra_pessoa && oferece_informar_pagamento())
+  {
+    $meus_avisos  = avisos_do_cestante($usr_id);
+    $n_esperando  = 0;
+    foreach ((array)$meus_avisos as $a) if ($a['situacao'] === 'aguardando') $n_esperando++;
+?>
+
+	<div class="hidden-print" style="margin-bottom:10px;">
+	  <a class="btn btn-success hidden-print" href="informar_pagamento.php"><i class="glyphicon glyphicon-send"></i> Informar pagamento</a>
+	  <?php if ($n_esperando > 0) { ?><small class="text-muted"><?php echo((int)$n_esperando); ?> aviso(s) esperando confirmação</small><?php } ?>
+	</div>
+
+<?php }
+
+
   // O botão do lançamento avulso. A pergunta é pode_lancar_pagamento(), e não uma lista
   // de papéis escrita aqui: a mesma regra vive no menu e na tela de pagamentos, e três
   // cópias dela seriam duas a mais do que dá para manter de acordo.
