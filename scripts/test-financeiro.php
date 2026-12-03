@@ -6415,6 +6415,62 @@ verifica("zero, negativo, texto e não-texto não são valor", function_exists('
     && valor_digitado_em_reais(array('80')) === null);
 $_SESSION = $sessao_pi;
 
+echo "\npagamento informado: informar, cancelar e a lista\n";
+$tem_inf = function_exists('informa_pagamento') && function_exists('cancela_aviso') && function_exists('avisos_do_cestante');
+$inf = function ($v, $d, $o = '') use ($tem_inf) { return $tem_inf ? informa_pagamento($v, $d, $o, 'todos') : array('ok' => null, 'mensagem' => ''); };
+$hoje_br = date('d/m/Y');
+$como_pi($ces_pa, $nuc_pa);
+$tra_antes_pi = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
+$r1 = $inf('80,00', $hoje_br, '  paguei 🌱 também a taxa ');
+$p1 = !empty($r1['ok']) ? (int)$r1['pin_id'] : 0;
+verifica("informar grava o aviso aguardando, com a observação limpa", $p1 > 0
+    && valor_escalar("SELECT CONCAT(pin_usr,'|',pin_valor,'|',pin_dt,'|',pin_situacao,'|',pin_obs) FROM pagamentos_informados WHERE pin_id = $p1")
+       === $ces_pa . '|80.00|' . date('Y-m-d') . '|aguardando|paguei também a taxa', json_encode($r1));
+verifica("o aviso não mexe no razão", (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_pi);
+verifica("valor zero, negativo ou que não é número é recusado",
+    $inf('0', $hoje_br)['ok'] === false && $inf('-5,00', $hoje_br)['ok'] === false && $inf('abc', $hoje_br)['ok'] === false);
+verifica("dia antes do corte, no futuro ou impossível é recusado",
+    $inf('10,00', date('d/m/Y', strtotime(substr(DATA_CORTE_FINANCEIRO, 0, 10) . ' -1 day')))['ok'] === false
+    && $inf('10,00', date('d/m/Y', strtotime('+1 day')))['ok'] === false && $inf('10,00', '31/02/2026')['ok'] === false);
+$ok4 = true;
+for ($i = 1; $i <= 4; $i++) $ok4 = $ok4 && $inf($i . '0,00', $hoje_br)['ok'] === true;
+$sexto = $inf('99,00', $hoje_br);
+verifica("o sexto aviso aguardando é recusado", $ok4 && $sexto['ok'] === false && strpos($sexto['mensagem'], '5 avisos') !== false, json_encode($sexto));
+$como_pi($ces_pb, $nuc_pb);
+verifica("quem não pode informar não grava", $inf('10,00', $hoje_br)['ok'] === false);
+verifica("cancelar o aviso de outra pessoa não cancela", $tem_inf && cancela_aviso($p1) === false
+    && valor_escalar("SELECT pin_situacao FROM pagamentos_informados WHERE pin_id = $p1") === 'aguardando');
+insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($p1, 'image/png', 4, 'abcd')");
+$como_pi($ces_pa, $nuc_pa);
+verifica("quem informou cancela, e a cópia vai junto", $tem_inf && cancela_aviso($p1) === true
+    && valor_escalar("SELECT pin_situacao FROM pagamentos_informados WHERE pin_id = $p1") === 'cancelado'
+    && (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = $p1") === 0);
+verifica("o que não está aguardando não se cancela de novo", $tem_inf && cancela_aviso($p1) === false);
+verifica("depois de cancelar, cabe um aviso novo", $inf('99,00', $hoje_br)['ok'] === true);
+$l_pa = $tem_inf ? avisos_do_cestante($ces_pa) : null;
+verifica("a lista traz os 5 aguardando primeiro e o cancelado depois", is_array($l_pa) && count($l_pa) === 6
+    && $l_pa[0]['situacao'] === 'aguardando' && (float)$l_pa[0]['valor'] === 99.0 && $l_pa[5]['situacao'] === 'cancelado', json_encode($l_pa));
+$ces_pa2 = $pessoa_pi('pices2', $nuc_pa);
+for ($i = 1; $i <= 11; $i++)
+    insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_dt_decisao)
+            VALUES ($ces_pa2, $i, '2026-11-01', 'recusado', '2026-11-" . sprintf('%02d', $i) . " 10:00:00')");
+$l11 = $tem_inf ? avisos_do_cestante($ces_pa2) : null;
+verifica("dos decididos, só os 10 mais recentes", is_array($l11) && count($l11) === 10 && (float)$l11[0]['valor'] === 11.0, json_encode($l11));
+verifica("id que não é id não vira consulta", $tem_inf && avisos_do_cestante('1 abc') === null);
+$aa = function_exists('aviso_aguardando_de') ? aviso_aguardando_de($ces_pa) : null;
+verifica("o aviso aguardando mais recente da pessoa", is_array($aa) && (float)$aa['valor'] === 99.0, json_encode($aa));
+verifica("sem aviso aguardando é false", function_exists('aviso_aguardando_de') && aviso_aguardando_de($ces_pa2) === false);
+verifica("a linha de quem pagou diz o estado", function_exists('linha_do_aviso_do_cestante')
+    && linha_do_aviso_do_cestante(array('situacao' => 'aguardando')) === 'aguardando confirmação'
+    && linha_do_aviso_do_cestante(array('situacao' => 'recusado', 'dt_decisao' => '2026-11-03 10:00:00',
+           'motivo' => 'o valor não confere com o comprovante')) === 'recusado em 03/11: o valor não confere com o comprovante'
+    && linha_do_aviso_do_cestante(array('situacao' => 'cancelado', 'dt_decisao' => '2026-11-04 09:00:00')) === 'cancelado em 04/11'
+    && linha_do_aviso_do_cestante(array('situacao' => 'aprovado', 'dt_decisao' => '2026-11-16 09:00:00', 'valor' => 120.0,
+           'dt' => '2026-11-15', 'tra_valor' => 120.0, 'tra_dt' => '2026-11-15')) === 'confirmado em 16/11'
+    && linha_do_aviso_do_cestante(array('situacao' => 'aprovado', 'dt_decisao' => '2026-11-16 09:00:00', 'valor' => 120.0,
+           'dt' => '2026-11-15', 'tra_valor' => 110.0, 'tra_dt' => '2026-11-15')) === 'confirmado em 16/11, registrado como R$ 110,00 em 15/11');
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

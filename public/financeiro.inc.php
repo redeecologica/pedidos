@@ -2169,6 +2169,212 @@ function valor_digitado_em_reais($txt)
 }
 
 
+// O ID QUE CHEGA DE FORA — do JSON, do POST, da sessão —: inteiro positivo, ou null. Com o sql_mode
+// vazio deste servidor, '1 abc' acharia a linha 1 (ver pode_ver_conta_de()), e array no lugar de
+// texto emitiria aviso na tela.
+function id_informado($v)
+{
+	if (!is_string($v) && !is_int($v)) return null;
+	if (!ctype_digit((string)$v) || (int)$v <= 0) return null;
+
+	return (int)$v;
+}
+
+
+// Até quantos avisos uma pessoa pode ter esperando conferência, e quantos já decididos a lista dela
+// mostra. O limite segura o envio em série numa tela aberta a todo cestante, sem atrapalhar quem
+// paga uma semana por vez. É contado sem trava: dois envios no mesmo instante podem fazer um sexto,
+// e isso custa só um aviso a mais para conferir.
+if (!defined('LIMITE_AVISOS_AGUARDANDO'))  define('LIMITE_AVISOS_AGUARDANDO', 5);
+if (!defined('AVISOS_DECIDIDOS_NA_LISTA')) define('AVISOS_DECIDIDOS_NA_LISTA', 10);
+
+
+// QUEM PAGOU INFORMA O PAGAMENTO. A pessoa é a da sessão. Cada conferência que falha devolve a sua
+// mensagem e não grava nada, na ordem da tela: primeiro se a pessoa pode, depois o que ela digitou.
+//
+// O aviso não toca no razão: o saldo só muda quando quem cuida das finanças aprova.
+//
+// O VALOR TEM DE CABER NA COLUNA (decimal 10,2): com o sql_mode vazio deste servidor, o banco
+// gravaria 99.999.999,99 no lugar de um valor maior, calado.
+//
+// CONTRATO: array('ok' => bool, 'mensagem' => string, 'pin_id' => int|null).
+function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null)
+{
+	$saida = function ($ok, $mensagem, $pin_id = null) {
+		return array('ok' => $ok, 'mensagem' => $mensagem, 'pin_id' => $pin_id);
+	};
+	$nao_guardou = "Não foi possível guardar o aviso. Tente de novo daqui a alguns minutos.";
+
+	if (!pode_informar_pagamento($chave))
+		return $saida(false, "Você não pode informar pagamento por aqui. Fale com quem cuida das finanças do seu núcleo.");
+	$usr = id_informado($_SESSION['usr.id']);   // pode_informar_pagamento() já conferiu
+
+	$valor = valor_digitado_em_reais($valor_txt);
+	if ($valor === null || $valor > 99999999.99) return $saida(false, "Digite o valor pago, como 80,00.");
+
+	$dia = data_digitada($dia_txt);
+	if ($dia === null || !data_aceita_para_pagamento($dia))
+		return $saida(false, "Confira o dia: use dd/mm/aaaa, de "
+			. date('d/m/Y', strtotime(substr(DATA_CORTE_FINANCEIRO, 0, 10))) . " até hoje.");
+
+	$res = executa_sql("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . prep_para_bd($usr)
+		. " AND pin_situacao = 'aguardando'");
+	$row = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+	if (!$row) return $saida(false, $nao_guardou);
+	if ((int)$row[0] >= LIMITE_AVISOS_AGUARDANDO)
+		return $saida(false, "Você já tem " . LIMITE_AVISOS_AGUARDANDO . " avisos esperando confirmação. "
+			. "Espere a conferência ou cancele um deles.");
+
+	$obs = texto_informado($obs, 400);
+	$sql = "INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_obs) VALUES (";
+	$sql.= prep_para_bd($usr) . ", " . prep_para_bd(number_format($valor, 2, '.', '')) . ", " . prep_para_bd($dia) . ", ";
+	$sql.= ($obs === '' ? "NULL" : prep_para_bd($obs)) . ")";
+	if (executa_sql($sql) !== true) return $saida(false, $nao_guardou);
+
+	return $saida(true, "Pagamento informado. Quem cuida das finanças do seu núcleo vai conferir.", (int)id_inserido());
+}
+
+
+// QUEM INFORMOU CANCELA, enquanto o aviso espera: é o jeito de corrigir um aviso, cancelar e
+// informar de novo. A cópia do comprovante sai junto, na mesma transação.
+//
+// A conferência mora no próprio UPDATE (desta pessoa, e aguardando) e exige uma linha: entre a tela
+// abrir e o clique, outra pessoa pode ter aprovado o aviso, e o cancelamento não passa por cima.
+//
+// CONTRATO: true quando cancelou; false quando não pôde (e aí nada muda).
+function cancela_aviso($pin_id)
+{
+	$pin = id_informado($pin_id);
+	$usr = id_informado(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null);
+	if (!$pin || !$usr) return false;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$sql = "UPDATE pagamentos_informados SET pin_situacao = 'cancelado', pin_dt_decisao = NOW(), ";
+	$sql.= "pin_usr_decisao = " . prep_para_bd($usr) . " WHERE pin_id = " . prep_para_bd($pin) . " ";
+	$sql.= "AND pin_usr = " . prep_para_bd($usr) . " AND pin_situacao = 'aguardando'";
+	$ok = executa_sql($sql) === true && mysqli_affected_rows($conn_link) === 1;
+	if ($ok) $ok = executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($pin)) === true;
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return (bool)$ok;
+}
+
+
+// A LISTA DE QUEM PAGOU, em "Seus avisos": todos os que esperam conferência, o mais recente
+// primeiro, e os AVISOS_DECIDIDOS_NA_LISTA decididos mais recentes. São duas consultas, e não uma
+// UNION, porque o MySQL não garante a ordem de cada parte dentro dela.
+//
+// De um aviso aprovado vêm também o valor e o dia do pagamento que ele virou (a perna do cestante é
+// +valor), para a linha dizer quando quem aprovou corrigiu o que foi informado.
+//
+// CONTRATO: lista de array('pin_id', 'valor', 'dt', 'obs', 'situacao', 'motivo', 'dt_registro',
+// 'dt_decisao', 'tra_valor', 'tra_dt'); null quando o id não serve ou uma consulta não roda —
+// lista vazia diria que a pessoa não tem aviso nenhum.
+function avisos_do_cestante($usr_id)
+{
+	$usr = id_informado($usr_id);
+	if (!$usr) return null;
+
+	$campos = "p.pin_id, p.pin_valor, p.pin_dt, p.pin_obs, p.pin_situacao, p.pin_motivo, p.pin_dt_registro, "
+	        . "p.pin_dt_decisao, (SELECT l.lan_valor FROM lancamentos l JOIN contas c ON c.con_id = l.lan_con "
+	        . "AND c.con_tipo = 'cestante' WHERE l.lan_tra = p.pin_tra LIMIT 1) AS tra_valor, "
+	        . "(SELECT DATE(t.tra_dt) FROM transacoes t WHERE t.tra_id = p.pin_tra) AS tra_dt";
+	$de = "FROM pagamentos_informados p WHERE p.pin_usr = " . prep_para_bd($usr);
+
+	$lista = array();
+	foreach (array(
+		"SELECT $campos $de AND p.pin_situacao = 'aguardando' ORDER BY p.pin_dt_registro DESC, p.pin_id DESC",
+		"SELECT $campos $de AND p.pin_situacao <> 'aguardando' ORDER BY p.pin_dt_decisao DESC, p.pin_id DESC "
+			. "LIMIT " . (int)AVISOS_DECIDIDOS_NA_LISTA,
+	) as $sql)
+	{
+		$res = executa_sql($sql);
+		if (!$res) return null;
+		while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+			$lista[] = array(
+				'pin_id'      => (int)$r['pin_id'],
+				'valor'       => (float)$r['pin_valor'],
+				'dt'          => (string)$r['pin_dt'],
+				'obs'         => $r['pin_obs'],
+				'situacao'    => (string)$r['pin_situacao'],
+				'motivo'      => $r['pin_motivo'],
+				'dt_registro' => $r['pin_dt_registro'],
+				'dt_decisao'  => $r['pin_dt_decisao'],
+				'tra_valor'   => $r['tra_valor'] === null ? null : (float)$r['tra_valor'],
+				'tra_dt'      => $r['tra_dt'],
+			);
+	}
+
+	return $lista;
+}
+
+
+// O AVISO QUE ESPERA CONFERÊNCIA de uma pessoa, o mais recente. É a pergunta do Registrar antes de
+// lançar à mão: o mesmo pagamento chegando pelos dois caminhos ficaria em dobro.
+//
+// CONTRATO: array('pin_id', 'valor', 'dt'); false quando não há aviso (ou o id não serve); null
+// quando a consulta não roda.
+function aviso_aguardando_de($usr_id)
+{
+	$usr = id_informado($usr_id);
+	if (!$usr) return false;
+
+	$sql = "SELECT pin_id, pin_valor, pin_dt FROM pagamentos_informados ";
+	$sql.= "WHERE pin_usr = " . prep_para_bd($usr) . " AND pin_situacao = 'aguardando' ";
+	$sql.= "ORDER BY pin_dt_registro DESC, pin_id DESC LIMIT 1";
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return false;
+
+	return array('pin_id' => (int)$r['pin_id'], 'valor' => (float)$r['pin_valor'], 'dt' => (string)$r['pin_dt']);
+}
+
+
+// O ESTADO DE UM AVISO na lista de quem pagou, em texto puro: quem mostra escapa. "registrado
+// como" só aparece quando quem aprovou mudou o valor ou o dia do que foi informado.
+function linha_do_aviso_do_cestante($aviso)
+{
+	$campo = function ($k) use ($aviso) { return (is_array($aviso) && isset($aviso[$k])) ? $aviso[$k] : null; };
+	$em    = function ($d) {
+		$t = ($d !== null && $d !== '') ? strtotime(substr((string)$d, 0, 10)) : false;
+		return $t ? ' em ' . date('d/m', $t) : '';
+	};
+
+	$situacao = (string)$campo('situacao');
+	if ($situacao === 'aguardando') return 'aguardando confirmação';
+	if ($situacao === 'cancelado')  return 'cancelado' . $em($campo('dt_decisao'));
+	if ($situacao === 'recusado')
+	{
+		$motivo = trim((string)$campo('motivo'));
+		return 'recusado' . $em($campo('dt_decisao')) . ($motivo !== '' ? ': ' . $motivo : '');
+	}
+	if ($situacao === 'aprovado')
+	{
+		$txt = 'confirmado' . $em($campo('dt_decisao'));
+		$tv  = $campo('tra_valor');
+		$td  = $campo('tra_dt');
+		if ($tv !== null && $td !== null
+		    && (abs((float)$tv - (float)$campo('valor')) >= 0.005
+		        || substr((string)$td, 0, 10) !== substr((string)$campo('dt'), 0, 10)))
+			$txt .= ', registrado como R$ ' . formata_moeda((float)$tv) . $em($td);
+		return $txt;
+	}
+
+	return $situacao;
+}
+
+
 // ============================================================================
 // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026)
 //
