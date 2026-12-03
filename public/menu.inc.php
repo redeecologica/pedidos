@@ -25,6 +25,10 @@
   // coincidiram, e a diferença segue sem se separar do ruído. Medido aqui, não no
   // servidor da Locaweb.
   require_once(__DIR__ . "/financeiro.inc.php");
+
+  // Os pagamentos informados esperando aprovação, calculados UMA vez para os dois lugares do menu
+  // (o "ADM" e "Finanças do núcleo"). Para quem não aprova é 0, sem consulta.
+  $n_avisos_menu = avisos_para_quem_aprova();
 ?>
  <nav class="navbar navbar-default hidden-print" role="navigation">
 
@@ -63,7 +67,7 @@
 			{
            ?>
             <li class="dropdown">
-              <a href="" class="dropdown-toggle" data-toggle="dropdown"><i class="glyphicon glyphicon-lock"></i> ADM <b class="caret"></b></a>
+              <a href="" class="dropdown-toggle" data-toggle="dropdown"><i class="glyphicon glyphicon-lock"></i> ADM<?php echo(contador_de_avisos($n_avisos_menu)); ?> <b class="caret"></b></a>
               <ul class="dropdown-menu">
               
               
@@ -160,7 +164,7 @@
                             if (pode_ver_financas_do_nucleo())
                             {
                        ?>
-			                    <li><a href="financas_nucleo.php"><i class="glyphicon glyphicon-piggy-bank"></i> Finanças do núcleo</a></li>
+			                    <li><a href="financas_nucleo.php"><i class="glyphicon glyphicon-piggy-bank"></i> Finanças do núcleo<?php echo(contador_de_avisos($n_avisos_menu)); ?></a></li>
                       <?php 
                             } 			  
                       ?> 

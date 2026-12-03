@@ -2580,6 +2580,84 @@ function devolve_aviso_do_pagamento($tra_id)
 }
 
 
+// QUANTOS AVISOS ESPERAM CONFERÊNCIA num núcleo — o núcleo de HOJE de quem informou (usr_nuc), que
+// é quem vai aprovar —, ou em todos, quando $nuc_id vem null.
+//
+// CONTRATO: int; null quando o núcleo não é inteiro positivo ou a consulta não roda — zero diria
+// que não há nada esperando.
+function conta_avisos_aguardando($nuc_id = null)
+{
+	$sql = "SELECT COUNT(*) FROM pagamentos_informados p ";
+	if ($nuc_id !== null)
+	{
+		$nuc = id_informado($nuc_id);
+		if (!$nuc) return null;
+		$sql .= "JOIN usuarios u ON u.usr_id = p.pin_usr AND u.usr_nuc = " . prep_para_bd($nuc) . " ";
+	}
+	$sql .= "WHERE p.pin_situacao = 'aguardando'";
+
+	$res = executa_sql($sql);
+	$r   = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+
+	return $r ? (int)$r[0] : null;
+}
+
+
+// QUANTOS AVISOS ESPERAM EM CADA NÚCLEO, para a Rede ver por onde começar antes de escolher um.
+//
+// CONTRATO: array(nuc_id => array('nome' => nuc_nome_curto, 'n' => int)), só os núcleos com aviso,
+// na ordem do nome; null quando a consulta não roda.
+function avisos_aguardando_por_nucleo()
+{
+	$sql = "SELECT n.nuc_id, n.nuc_nome_curto, COUNT(*) AS n FROM pagamentos_informados p ";
+	$sql.= "JOIN usuarios u ON u.usr_id = p.pin_usr JOIN nucleos n ON n.nuc_id = u.usr_nuc ";
+	$sql.= "WHERE p.pin_situacao = 'aguardando' GROUP BY n.nuc_id, n.nuc_nome_curto ";
+	$sql.= "ORDER BY n.nuc_nome_curto, n.nuc_id";
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$lista = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$lista[(int)$r['nuc_id']] = array('nome' => (string)$r['nuc_nome_curto'], 'n' => (int)$r['n']);
+
+	return $lista;
+}
+
+
+// O NÚMERO DO CONTADOR de quem aprova — no "ADM" do menu, em "Finanças do núcleo" e na aba Pagamentos
+// Cestantes. O escopo é o da aprovação: todos os núcleos para a Rede (alcanca_todo_nucleo()), o
+// núcleo das finanças da sessão para quem tem o papel do núcleo.
+//
+// Para quem não aprova, devolve 0 SEM CONSULTAR: o menu está em toda página, e a consulta a mais só
+// se paga para quem tem o que aprovar. O número fica guardado por escopo durante a requisição, para
+// o menu e a aba custarem uma consulta só; $esquece limpa a guarda.
+//
+// CONTRATO: int; null quando a consulta não roda — o contador some, em vez de dizer zero.
+function avisos_para_quem_aprova($esquece = false)
+{
+	static $guardado = array();
+	if ($esquece) $guardado = array();
+
+	if (!pode_lancar_pagamento()) return 0;
+
+	$escopo = alcanca_todo_nucleo() ? null : nucleo_das_financas_da_sessao();
+	$chave  = ($escopo === null) ? 'todos' : (string)$escopo;
+	if (!array_key_exists($chave, $guardado)) $guardado[$chave] = conta_avisos_aguardando($escopo);
+
+	return $guardado[$chave];
+}
+
+
+// O CONTADOR, como o Bootstrap desenha: ' <span class="badge">N</span>', com o espaço antes, para
+// seguir um rótulo. Zero e null não aparecem. É HTML: quem imprime não passa por h().
+function contador_de_avisos($n)
+{
+	if (!is_int($n) || $n <= 0) return '';
+
+	return ' <span class="badge" title="pagamentos informados esperando aprovação">' . $n . '</span>';
+}
+
+
 // ============================================================================
 // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026)
 //
@@ -5675,7 +5753,10 @@ function abas_financeiras($grupo, $ativa)
 		echo('  <li' . ($e_ativa ? ' class="active"' : '') . '>');
 		echo('<a href="' . ($e_ativa ? '#' : h($url)) . '">');
 		if ($icone !== '') echo('<i class="glyphicon ' . h($icone) . '"></i> ');
-		echo(h($rotulo) . '</a></li>' . "\n");
+		echo(h($rotulo));
+		// os pagamentos informados esperando aprovação, na aba onde se aprova (HTML, fora do h())
+		if ($grupo === 'nucleo' && $chave === 'pagamentos') echo(contador_de_avisos(avisos_para_quem_aprova()));
+		echo('</a></li>' . "\n");
 	}
 
 	echo('</ul>' . "\n<br>\n");

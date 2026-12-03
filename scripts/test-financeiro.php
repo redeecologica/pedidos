@@ -6576,6 +6576,41 @@ verifica("se o aviso não volta, o pagamento também não sai",
     $t6c > 0 && $desf_q === false && (int)valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = $t6c") === 1);
 $_SESSION = $sessao_pi;
 
+echo "\npagamento informado: o contador de quem aprova\n";
+$tem_ct = function_exists('conta_avisos_aguardando') && function_exists('avisos_para_quem_aprova') && function_exists('avisos_aguardando_por_nucleo');
+$nuc_pc = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucpi_c','Nucleo informado C',0)");
+$ces_pc = $pessoa_pi('picesc', $nuc_pc);
+$aviso_pi($ces_pc, 10.00, '2026-11-10');
+$aviso_pi($ces_pc, 11.00, '2026-11-11');
+insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao) VALUES ($ces_pc, 12.00, '2026-11-12', 'recusado')");
+$todos_pi = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_situacao = 'aguardando'");
+verifica("conta só os aguardando do núcleo", $tem_ct && conta_avisos_aguardando($nuc_pc) === 2);
+verifica("sem núcleo, conta todos; núcleo que não é id é null", $tem_ct && conta_avisos_aguardando(null) === $todos_pi
+    && conta_avisos_aguardando('1 abc') === null);
+$como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS_NUCLEO));
+verifica("quem cuida das finanças do núcleo vê o número do núcleo", $tem_ct && avisos_para_quem_aprova(true) === 2);
+$como_pi($fin_pa, $nuc_pa, array(PAP_ADM, PAP_BETA_TESTER));
+verifica("a Rede vê o número de todos", $tem_ct && avisos_para_quem_aprova(true) === $todos_pi);
+$como_pi($ces_pa, $nuc_pa);
+verifica("quem não aprova vê zero", $tem_ct && avisos_para_quem_aprova(true) === 0);
+executa_sql("CREATE TEMPORARY TABLE pagamentos_informados (x int) ENGINE=InnoDB");
+$ct_nao = $tem_ct ? avisos_para_quem_aprova(true) : null;
+$como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS_NUCLEO));
+$ct_sim = $tem_ct ? avisos_para_quem_aprova(true) : 'x';
+executa_sql("DROP TEMPORARY TABLE pagamentos_informados");
+verifica("para quem não aprova, a consulta não roda", $ct_nao === 0);
+verifica("para quem aprova, consulta que não roda é null, e não zero", $ct_sim === null);
+$pn = $tem_ct ? avisos_aguardando_por_nucleo() : null;
+verifica("a Rede vê quantos aguardam em cada núcleo, com o nome", is_array($pn) && isset($pn[$nuc_pc])
+    && $pn[$nuc_pc]['n'] === 2 && $pn[$nuc_pc]['nome'] === 'nucpi_c', json_encode($pn));
+verifica("o contador é um badge, e zero ou null não aparecem", function_exists('contador_de_avisos')
+    && contador_de_avisos(0) === '' && contador_de_avisos(null) === '' && strpos(contador_de_avisos(3), '>3</span>') !== false);
+if ($tem_ct) avisos_para_quem_aprova(true);
+ob_start(); abas_financeiras('nucleo', 'hub'); $abas_pi = ob_get_clean();
+verifica("a aba Pagamentos Cestantes mostra o número", strpos($abas_pi, 'Pagamentos Cestantes <span class="badge"') !== false
+    && strpos($abas_pi, '>2</span>') !== false, $abas_pi);
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
