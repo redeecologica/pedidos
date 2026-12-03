@@ -1680,14 +1680,9 @@ function linhas_de_pagamento($campos)
 		$txt = trim((string)$bruto['valor']);
 		if ($txt === '') continue;
 
-		// '1.234,56' é como a Rede escreve dinheiro. formata_numero_para_mysql() TROCA
-		// ponto e vírgula, então sozinho devolveria '1,234.56' — que não é número, e a
-		// linha seria recusada com o valor certo digitado. O separador de milhar sai
-		// antes, e só quando há vírgula decimal para desambiguar.
-		if (strpos($txt, ',') !== false) $txt = str_replace('.', '', $txt);
-
-		$valor = formata_numero_para_mysql($txt);
-		if (!is_numeric($valor) || (float)$valor <= 0) { $ignoradas++; continue; }
+		// '1.234,56' é como a Rede escreve dinheiro: quem lê é valor_digitado_em_reais().
+		$valor = valor_digitado_em_reais($txt);
+		if ($valor === null) { $ignoradas++; continue; }
 
 		// Data impossível não pode escorregar para outro dia, calada: quem confere é
 		// data_digitada(). E a data tem de cair entre o corte e hoje.
@@ -2044,6 +2039,133 @@ function desfaz_pagamento($tra_id)
 	}
 
 	return (bool)$ok;
+}
+
+
+// ============================================================================
+// PAGAMENTO INFORMADO (etapa 1: informar e aprovar, sem arquivo)
+//
+// Quem pagou informa o pagamento — valor, dia, observação —, e quem cuida das finanças do núcleo
+// confere, corrige se precisar e aprova ou recusa no topo de Pagamentos Cestantes. O aviso mora em
+// pagamentos_informados, FORA do razão: nenhuma consulta de saldo o vê. Aprovado, ele vira
+// pagamento pelo caminho de sempre, registra_pagamento(), com a checagem de repetido e o Desfazer.
+//
+// A pessoa do aviso vem SEMPRE da linha do aviso no banco, nunca do que chega no POST.
+// Spec: docs/superpowers/specs/2026-11-30-pagamento-informado-design.md
+// ============================================================================
+
+
+// QUEM PODE INFORMAR um pagamento pela tela nova.
+//
+// A CHAVE DE LIGAR é a constante INFORMAR_PAGAMENTO, no settings.php: 'beta' abre só para quem tem
+// Beta Tester, 'todos' abre para todos, e qualquer outro valor — inclusive a constante ausente —
+// deixa desligado. Ausente é desligado de propósito: o código sobe sem a constante, e o formulário
+// só aparece quando alguém a escreve no servidor. $chave é injetável para a suíte passar pelas
+// três posições numa execução só (constante não se redefine); em produção vem vazio.
+//
+// O NÚCLEO É O DO CADASTRO, lido no banco, e não o da sessão: a sessão guarda o núcleo do login, e
+// quem mudou de núcleo depois mandaria o aviso para quem já não cuida dele. E o núcleo precisa ter
+// alguém ATIVO no papel Responsável Finanças do Núcleo — sem essa pessoa, o aviso ficaria parado
+// sem ninguém para aprovar.
+//
+// Consulta que não roda NEGA: a polaridade das checagens de permissão deste módulo.
+function pode_informar_pagamento($chave = null)
+{
+	if ($chave === null) $chave = defined('INFORMAR_PAGAMENTO') ? INFORMAR_PAGAMENTO : '';
+	if ($chave === 'beta')
+	{
+		if (empty($_SESSION[PAP_BETA_TESTER])) return false;
+	}
+	else if ($chave !== 'todos') return false;
+
+	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null;
+	if (!is_string($usr) && !is_int($usr)) return false;
+	if (!ctype_digit((string)$usr) || (int)$usr <= 0) return false;
+
+	$sql = "SELECT 1 FROM usuarios u ";
+	$sql.= "JOIN usuarios f ON f.usr_nuc = u.usr_nuc AND f.usr_archive = 0 ";
+	$sql.= "JOIN usuariopapeis up ON up.usrp_usr = f.usr_id ";
+	$sql.= "JOIN papeis p ON p.pap_id = up.usrp_pap AND p.pap_nome = " . prep_para_bd(PAP_RESP_FINANCAS_NUCLEO) . " ";
+	$sql.= "WHERE u.usr_id = " . prep_para_bd((int)$usr) . " AND u.usr_archive = 0 ";
+	$sql.= "LIMIT 1";
+	$res = executa_sql($sql);
+	if (!$res) return false;
+
+	return (bool)mysqli_fetch_array($res, MYSQLI_NUM);
+}
+
+
+// O ENVIO VEIO DO PRÓPRIO SITE? Junto com o JSON, é o que faz as vezes de proteção contra CSRF na
+// tela de informar: um formulário de outro site não manda application/json sem a licença do CORS,
+// e o navegador diz de onde veio no Origin.
+//
+// SÓ O HOST CONTA, nunca o esquema. Na Locaweb o PHP-FPM fica atrás de um proxy: o navegador manda
+// Origin https://…, e o PHP vê só o HTTP_HOST. Comparar o esquema recusaria todo envio legítimo em
+// produção. A porta conta quando está escrita (localhost:8084 não é localhost:9999).
+//
+// Sem Origin, vale o Referer; sem os dois, recusa. Origin presente e de fora NÃO é salvo pelo
+// Referer, que vem do mesmo navegador. 'null' (página em sandbox, arquivo local) recusa.
+//
+// CONTRATO: bool. O que não é texto recusa.
+function origem_do_proprio_site($origin, $referer, $host)
+{
+	if (!is_string($host) || trim($host) === '') return false;
+
+	$url = '';
+	if (is_string($origin) && trim($origin) !== '')       $url = trim($origin);
+	else if (is_string($referer) && trim($referer) !== '') $url = trim($referer);
+	if ($url === '' || $url === 'null') return false;
+
+	$partes = parse_url($url);
+	if (!is_array($partes) || !isset($partes['host']) || $partes['host'] === '') return false;
+	$de = $partes['host'] . (isset($partes['port']) ? ':' . $partes['port'] : '');
+
+	return strcasecmp($de, trim($host)) === 0;
+}
+
+
+// O TEXTO LIVRE de quem informa ou de quem recusa, do jeito que o banco consegue guardar.
+//
+// O banco é utf8 de 3 bytes (utf8mb3): um caractere de 4 bytes, como o emoji, CORTA o texto ali,
+// em silêncio — "paguei 🌱 a taxa" seria gravado "paguei ". Por isso U+10000 a U+10FFFF saem antes.
+// Caractere de controle vira espaço, e os espaços se juntam: o celular deixa quebra de linha e
+// espaço duplo onde ninguém vê. O corte é por CARACTERE, para não partir um acento ao meio.
+//
+// CONTRATO: string, possivelmente vazia. O que não é texto, ou não é UTF-8 válido, vira ''.
+function texto_informado($txt, $max)
+{
+	if (!is_string($txt) || !mb_check_encoding($txt, 'UTF-8')) return '';
+
+	$txt = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $txt);
+	$txt = preg_replace('/\p{Cc}/u', ' ', $txt);
+	$txt = trim(preg_replace('/\s+/u', ' ', $txt));
+
+	return mb_substr($txt, 0, max(0, (int)$max), 'UTF-8');
+}
+
+
+// O VALOR COMO A REDE ESCREVE DINHEIRO, '1.234,56', virando número. Mora aqui porque duas portas
+// leem valor digitado — o lote de Pagamentos Cestantes e a tela de quem pagou —, e as duas precisam
+// da mesma leitura.
+//
+// formata_numero_para_mysql() TROCA ponto e vírgula, então sozinho devolveria '1,234.56', que não
+// é número, e o valor certo seria recusado. O separador de milhar sai antes, e só quando há vírgula
+// decimal para desambiguar.
+//
+// CONTRATO: float maior que zero, ou null — vazio, zero, negativo, texto que não é número, e o
+// que não é texto.
+function valor_digitado_em_reais($txt)
+{
+	if (!is_string($txt) && !is_int($txt)) return null;
+	$txt = trim((string)$txt);
+	if ($txt === '') return null;
+
+	if (strpos($txt, ',') !== false) $txt = str_replace('.', '', $txt);
+
+	$valor = formata_numero_para_mysql($txt);
+	if (!is_numeric($valor) || (float)$valor <= 0) return null;
+
+	return (float)$valor;
 }
 
 

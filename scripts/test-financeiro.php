@@ -6327,6 +6327,88 @@ verifica("comprovantes_temporarios existe com as 4 colunas",
     (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
                         AND table_name = 'comprovantes_temporarios'") === 4);
 
+echo "\npagamento informado: quem informa\n";
+$sessao_pi  = $_SESSION;
+$pap_fin_pi = (int)valor_escalar("SELECT pap_id FROM papeis WHERE pap_nome = " . prep_para_bd(PAP_RESP_FINANCAS_NUCLEO));
+$nuc_pa = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucpi_a','Nucleo informado A',0)");
+$nuc_pb = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucpi_b','Nucleo informado B',0)");
+$cx_pa  = conta_do_nucleo($nuc_pa) ?: cria_conta('nucleo', array('con_nuc' => $nuc_pa, 'con_nome' => 'Caixa informado A'));
+$pessoa_pi = function ($curto, $nuc, $arquivada = false) {
+    return insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+        VALUES ('" . $curto . " de teste','" . $curto . "','" . $curto . "@teste.local','x','" . ($arquivada ? 1 : 0) . "'," . (int)$nuc . ")");
+};
+$fin_pa  = $pessoa_pi('pifin', $nuc_pa);                    // cuida das finanças do A
+insere("INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) VALUES ($fin_pa, $pap_fin_pi, $fin_pa)");
+$ces_pa  = $pessoa_pi('pices', $nuc_pa);                    // quem paga, no A
+$ces_pb  = $pessoa_pi('picesb', $nuc_pb);                   // quem paga, no B, que não tem ninguém no papel
+$ces_arq = $pessoa_pi('picesarq', $nuc_pa, true);
+$como_pi = function ($usr, $nuc, $papeis = array()) {      // todos os papéis desligados, depois os pedidos
+    foreach (array(PAP_ADM, PAP_RESP_NUCLEO, PAP_RESP_PEDIDO, PAP_RESP_MUTIRAO, PAP_BETA_TESTER, PAP_ACOMPANHA_PRODUTOR,
+                   PAP_ACOMPANHA_RELATORIOS, PAP_RESP_ENTREGA, PAP_RESP_FINANCAS, PAP_RESP_FINANCAS_NUCLEO) as $p)
+        $_SESSION[$p] = in_array($p, $papeis, true);
+    if ($usr === null) unset($_SESSION['usr.id']); else $_SESSION['usr.id'] = $usr;
+    $_SESSION['usr.nuc'] = $nuc;
+};
+verifica("fixture: papel, núcleos, caixa e pessoas", $pap_fin_pi > 0 && $cx_pa && $fin_pa && $ces_pa && $ces_pb && $ces_arq);
+
+$tem_pi = function_exists('pode_informar_pagamento');
+$pi = function ($chave) use ($tem_pi) { return $tem_pi ? pode_informar_pagamento($chave) : null; };
+$como_pi($ces_pa, $nuc_pa);
+verifica("chave em todos: quem paga num núcleo com a pessoa do papel informa", $pi('todos') === true);
+verifica("chave vazia ou desconhecida não abre", $pi('') === false && $pi('Todos') === false && $pi('sim') === false);
+verifica("chave em beta sem Beta Tester não abre", $pi('beta') === false);
+$como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
+verifica("chave em beta com Beta Tester abre", $pi('beta') === true);
+$como_pi(null, $nuc_pa, array(PAP_BETA_TESTER));
+verifica("sem sessão não abre", $pi('todos') === false);
+$como_pi(999999999, $nuc_pa);
+verifica("cadastro que não existe não abre", $pi('todos') === false);
+$como_pi($ces_pb, $nuc_pb);
+verifica("núcleo sem ninguém no papel não abre", $pi('todos') === false);
+$como_pi($ces_pb, $nuc_pa);
+verifica("vale o núcleo do cadastro, e não o da sessão", $pi('todos') === false);
+$como_pi($ces_arq, $nuc_pa);
+verifica("cadastro arquivado não informa", $pi('todos') === false);
+executa_sql("UPDATE usuarios SET usr_archive = 1 WHERE usr_id = " . (int)$fin_pa);
+$como_pi($ces_pa, $nuc_pa);
+verifica("a pessoa do papel arquivada não conta", $pi('todos') === false);
+executa_sql("UPDATE usuarios SET usr_archive = 0 WHERE usr_id = " . (int)$fin_pa);
+executa_sql("CREATE TEMPORARY TABLE usuariopapeis (x int) ENGINE=InnoDB");
+$pi_quebrado = $pi('todos');
+executa_sql("DROP TEMPORARY TABLE usuariopapeis");
+verifica("consulta que não roda nega", $pi_quebrado === false);
+verifica("com a tabela de volta, abre de novo", $pi('todos') === true);
+
+$tem_or = function_exists('origem_do_proprio_site');
+verifica("origem do próprio site passa, com e sem porta", $tem_or
+    && origem_do_proprio_site('https://pedidos.exemplo.org', '', 'pedidos.exemplo.org')
+    && origem_do_proprio_site('http://localhost:8084', '', 'localhost:8084'));
+verifica("o esquema não conta: o navegador diz https e o proxy entrega http", $tem_or
+    && origem_do_proprio_site('https://localhost:8084', '', 'localhost:8084'));
+verifica("outro site, outra porta, host parecido ou origem nula recusa", $tem_or
+    && !origem_do_proprio_site('https://outro.org', '', 'pedidos.exemplo.org')
+    && !origem_do_proprio_site('https://pedidos.exemplo.org.outro.org', '', 'pedidos.exemplo.org')
+    && !origem_do_proprio_site('http://localhost:9999', '', 'localhost:8084')
+    && !origem_do_proprio_site('null', '', 'localhost:8084'));
+verifica("sem Origin vale o Referer; Origin de fora não é salvo pelo Referer; sem os dois recusa", $tem_or
+    && origem_do_proprio_site('', 'http://localhost:8084/informar_pagamento.php', 'localhost:8084')
+    && !origem_do_proprio_site('https://outro.org', 'http://localhost:8084/x', 'localhost:8084')
+    && !origem_do_proprio_site('', '', 'localhost:8084')
+    && !origem_do_proprio_site(array('x'), null, 'localhost:8084'));
+
+verifica("texto informado: sem emoji, espaços juntados, corte pelo caractere", function_exists('texto_informado')
+    && texto_informado("  paguei 🌱 a   taxa ", 400) === 'paguei a taxa'
+    && texto_informado(str_repeat('á', 401), 400) === str_repeat('á', 400)
+    && texto_informado("\xff", 400) === '' && texto_informado(array('x'), 400) === '' && texto_informado(null, 400) === '');
+verifica("valor em reais como a Rede escreve", function_exists('valor_digitado_em_reais')
+    && valor_digitado_em_reais('80,00') === 80.0 && valor_digitado_em_reais('1.234,56') === 1234.56
+    && valor_digitado_em_reais(' 80 ') === 80.0);
+verifica("zero, negativo, texto e não-texto não são valor", function_exists('valor_digitado_em_reais')
+    && valor_digitado_em_reais('0') === null && valor_digitado_em_reais('-5,00') === null
+    && valor_digitado_em_reais('abc') === null && valor_digitado_em_reais('') === null
+    && valor_digitado_em_reais(array('80')) === null);
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

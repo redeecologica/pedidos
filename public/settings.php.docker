@@ -30,3 +30,6 @@ define('EMAIL_SUPORTE_SISTEMA',"dev@pedidos.local");
 
 define('GA_ACCOUNT',"");   // analytics desligado em DEV
 define('GA_DOMAIN',"");
+
+// Pagamento informado pelo cestante: 'beta' (só Beta Tester), 'todos', ou vazio = desligado.
+define('INFORMAR_PAGAMENTO', 'beta');
