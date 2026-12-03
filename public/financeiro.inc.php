@@ -2113,8 +2113,12 @@ function desfaz_pagamento($tra_id)
 // alguém ATIVO no papel Responsável Finanças do Núcleo — sem essa pessoa, o aviso ficaria parado
 // sem ninguém para aprovar.
 //
+// SÓ NOS NÚCLEOS COM O SALDO ABERTO (nucleos_com_saldo_aberto(), a lista SALDO_NUCLEOS do settings.php): a abertura
+// é núcleo a núcleo, e o botão de informar mora no Saldo. A chave diz quem (Beta Tester, ou todos), a lista diz onde;
+// com a chave em 'todos', quem pode informar sempre vê o Saldo. $nucleos é injetável como $chave.
+//
 // Consulta que não roda NEGA: a polaridade das checagens de permissão deste módulo.
-function pode_informar_pagamento($chave = null)
+function pode_informar_pagamento($chave = null, $nucleos = null)
 {
 	if ($chave === null) $chave = defined('INFORMAR_PAGAMENTO') ? INFORMAR_PAGAMENTO : '';
 	if ($chave === 'beta')
@@ -2127,11 +2131,15 @@ function pode_informar_pagamento($chave = null)
 	if (!is_string($usr) && !is_int($usr)) return false;
 	if (!ctype_digit((string)$usr) || (int)$usr <= 0) return false;
 
+	$abertos = nucleos_com_saldo_aberto($nucleos);
+	if (!$abertos) return false;
+
 	$sql = "SELECT 1 FROM usuarios u ";
 	$sql.= "JOIN usuarios f ON f.usr_nuc = u.usr_nuc AND f.usr_archive = 0 ";
 	$sql.= "JOIN usuariopapeis up ON up.usrp_usr = f.usr_id ";
 	$sql.= "JOIN papeis p ON p.pap_id = up.usrp_pap AND p.pap_nome = " . prep_para_bd(PAP_RESP_FINANCAS_NUCLEO) . " ";
 	$sql.= "WHERE u.usr_id = " . prep_para_bd((int)$usr) . " AND u.usr_archive = 0 ";
+	$sql.= "AND u.usr_nuc IN (" . implode(',', $abertos) . ") ";   // inteiros, de nucleos_com_saldo_aberto()
 	$sql.= "LIMIT 1";
 	$res = executa_sql($sql);
 	if (!$res) return false;
@@ -2243,14 +2251,14 @@ if (!defined('AVISOS_DECIDIDOS_NA_LISTA')) define('AVISOS_DECIDIDOS_NA_LISTA', 1
 // gravaria 99.999.999,99 no lugar de um valor maior, calado.
 //
 // CONTRATO: array('ok' => bool, 'mensagem' => string, 'pin_id' => int|null).
-function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null)
+function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos = null)
 {
 	$saida = function ($ok, $mensagem, $pin_id = null) {
 		return array('ok' => $ok, 'mensagem' => $mensagem, 'pin_id' => $pin_id);
 	};
 	$nao_guardou = "Não foi possível guardar o aviso. Tente de novo daqui a alguns minutos.";
 
-	if (!pode_informar_pagamento($chave))
+	if (!pode_informar_pagamento($chave, $nucleos))
 		return $saida(false, "Você não pode informar pagamento por aqui. Fale com quem cuida das finanças do seu núcleo.");
 	$usr = id_informado($_SESSION['usr.id']);   // pode_informar_pagamento() já conferiu
 
@@ -2390,9 +2398,9 @@ function aviso_aguardando_de($usr_id)
 // quem pode informar, e também para quem tem aviso esperando — essa pessoa continua vendo "Seus
 // avisos" e o Cancelar mesmo com o formulário fechado, pela chave desligada ou pelo núcleo que
 // ficou sem a pessoa do papel.
-function oferece_informar_pagamento($chave = null)
+function oferece_informar_pagamento($chave = null, $nucleos = null)
 {
-	if (pode_informar_pagamento($chave)) return true;
+	if (pode_informar_pagamento($chave, $nucleos)) return true;
 
 	return is_array(aviso_aguardando_de(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null));
 }

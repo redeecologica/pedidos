@@ -6361,9 +6361,11 @@ $como_pi = function ($usr, $nuc, $papeis = array()) {      // todos os papéis d
     $_SESSION['usr.nuc'] = $nuc;
 };
 verifica("fixture: papel, núcleos, caixa e pessoas", $pap_fin_pi > 0 && $cx_pa && $fin_pa && $ces_pa && $ces_pb && $ces_arq);
+// Informar pagamento só vale nos núcleos com o Saldo aberto (SALDO_NUCLEOS); a suíte passa a lista dos núcleos dela.
+$lista_pi = $nuc_pa . ',' . $nuc_pb;
 
 $tem_pi = function_exists('pode_informar_pagamento');
-$pi = function ($chave) use ($tem_pi) { return $tem_pi ? pode_informar_pagamento($chave) : null; };
+$pi = function ($chave) use ($tem_pi, $lista_pi) { return $tem_pi ? pode_informar_pagamento($chave, $lista_pi) : null; };
 $como_pi($ces_pa, $nuc_pa);
 verifica("chave em todos: quem paga num núcleo com a pessoa do papel informa", $pi('todos') === true);
 verifica("chave vazia ou desconhecida não abre", $pi('') === false && $pi('Todos') === false && $pi('sim') === false);
@@ -6389,6 +6391,12 @@ $pi_quebrado = $pi('todos');
 executa_sql("DROP TEMPORARY TABLE usuariopapeis");
 verifica("consulta que não roda nega", $pi_quebrado === false);
 verifica("com a tabela de volta, abre de novo", $pi('todos') === true);
+verifica("fora dos núcleos com o Saldo aberto, ninguém informa, nem com a chave em todos", $tem_pi
+    && pode_informar_pagamento('todos', (string)$nuc_pb) === false && pode_informar_pagamento('todos', '') === false);
+$como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
+verifica("com a chave em beta, o Beta Tester informa só no núcleo da lista", $tem_pi
+    && pode_informar_pagamento('beta', (string)$nuc_pa) === true && pode_informar_pagamento('beta', '999999') === false);
+$como_pi($ces_pa, $nuc_pa);
 
 $tem_or = function_exists('origem_do_proprio_site');
 verifica("origem do próprio site passa, com e sem porta", $tem_or
@@ -6422,7 +6430,7 @@ $_SESSION = $sessao_pi;
 
 echo "\npagamento informado: informar, cancelar e a lista\n";
 $tem_inf = function_exists('informa_pagamento') && function_exists('cancela_aviso') && function_exists('avisos_do_cestante');
-$inf = function ($v, $d, $o = '') use ($tem_inf) { return $tem_inf ? informa_pagamento($v, $d, $o, 'todos') : array('ok' => null, 'mensagem' => ''); };
+$inf = function ($v, $d, $o = '') use ($tem_inf, $lista_pi) { return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', $lista_pi) : array('ok' => null, 'mensagem' => ''); };
 $hoje_br = date('d/m/Y');
 $como_pi($ces_pa, $nuc_pa);
 $tra_antes_pi = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
@@ -6620,10 +6628,10 @@ echo "\npagamento informado: o botão em Saldo\n";
 $tem_of = function_exists('oferece_informar_pagamento');
 $como_pi($ces_pa2, $nuc_pa);   // só tem avisos decididos
 verifica("quem pode informar vê o botão; com a chave desligada e sem aviso aguardando, não vê",
-    $tem_of && oferece_informar_pagamento('todos') === true && oferece_informar_pagamento('') === false);
+    $tem_of && oferece_informar_pagamento('todos', $lista_pi) === true && oferece_informar_pagamento('', $lista_pi) === false);
 $como_pi($ces_pb, $nuc_pb);
 $aviso_pi($ces_pb, 15.00, '2026-11-15');
-verifica("quem tem aviso aguardando vê o botão mesmo sem poder informar", $tem_of && oferece_informar_pagamento('') === true);
+verifica("quem tem aviso aguardando vê o botão mesmo sem poder informar", $tem_of && oferece_informar_pagamento('', $lista_pi) === true);
 $_SESSION = $sessao_pi;
 
 echo "\npagamento informado: o bloco de aprovação\n";
