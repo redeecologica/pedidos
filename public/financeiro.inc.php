@@ -2636,6 +2636,51 @@ function avisos_aguardando_por_nucleo()
 }
 
 
+// OS AVISOS DO BLOCO DE APROVAÇÃO, na ordem em que chegaram: os do núcleo (pelo núcleo de HOJE de
+// quem informou), ou só os de uma pessoa quando $usr_id vem. Com $usr_id, o núcleo não filtra e
+// pode vir null: na tela de uma pessoa só, a Rede pode estar com outro núcleo lembrado, e o bloco
+// tem de mostrar os avisos dela.
+//
+// CONTRATO: lista de array('pin_id', 'usr_id', 'usr_nome_curto', 'valor', 'dt', 'obs',
+// 'dt_registro'); null quando a entrada não é id ou a consulta não roda.
+function avisos_aguardando($nuc_id, $usr_id = null)
+{
+	$sql = "SELECT p.pin_id, p.pin_usr, u.usr_nome_curto, p.pin_valor, p.pin_dt, p.pin_obs, p.pin_dt_registro ";
+	$sql.= "FROM pagamentos_informados p JOIN usuarios u ON u.usr_id = p.pin_usr ";
+	$sql.= "WHERE p.pin_situacao = 'aguardando' ";
+	if ($usr_id !== null)
+	{
+		$usr = id_informado($usr_id);
+		if (!$usr) return null;
+		$sql .= "AND p.pin_usr = " . prep_para_bd($usr) . " ";
+	}
+	else
+	{
+		$nuc = id_informado($nuc_id);
+		if (!$nuc) return null;
+		$sql .= "AND u.usr_nuc = " . prep_para_bd($nuc) . " ";
+	}
+	$sql.= "ORDER BY p.pin_dt_registro, p.pin_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$lista = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$lista[] = array(
+			'pin_id'         => (int)$r['pin_id'],
+			'usr_id'         => (int)$r['pin_usr'],
+			'usr_nome_curto' => (string)$r['usr_nome_curto'],
+			'valor'          => (float)$r['pin_valor'],
+			'dt'             => (string)$r['pin_dt'],
+			'obs'            => $r['pin_obs'],
+			'dt_registro'    => $r['pin_dt_registro'],
+		);
+
+	return $lista;
+}
+
+
 // O NÚMERO DO CONTADOR de quem aprova — no "ADM" do menu, em "Finanças do núcleo" e na aba Pagamentos
 // Cestantes. O escopo é o da aprovação: todos os núcleos para a Rede (alcanca_todo_nucleo()), o
 // núcleo das finanças da sessão para quem tem o papel do núcleo.

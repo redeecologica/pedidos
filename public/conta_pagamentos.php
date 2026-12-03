@@ -126,6 +126,32 @@
       exit();
   }
 
+  // A RESPOSTA DE UM PAGAMENTO GRAVADO, pelo Registrar ou pela aprovação de um pagamento informado:
+  // os mesmos campos, para a mesma confirmação na linha e o mesmo Desfazer.
+  //
+  // O SALDO QUE VOLTA É O DE DEPOIS DESTE PAGAMENTO. Pagamento datado depois do dia do topo não
+  // entraria no saldo daquele dia, e a linha diria que a pessoa continua devendo tudo logo depois
+  // de pagar — parece que não gravou.
+  $resposta_do_pagamento = function ($tra, $usr, $l) use ($dt_ref) {
+      $planos   = contas_de_destino();
+      $dt_saldo = max($dt_ref, $l['dt']);
+      $saldo    = saldo_na_data(extrato_do_cestante($usr), $dt_saldo);
+
+      return array(
+          'ok'          => true,
+          'tra_id'      => (int)$tra,
+          'valor'       => (float)$l['valor'],
+          'valor_txt'   => formata_moeda($l['valor']),
+          'destino_txt' => rotulo_de_destino_do_cestante($l['destino'], $planos),
+          'dt_txt'      => date('d/m/Y', strtotime($l['dt'])),
+          'saldo'       => $saldo,
+          'saldo_dt'    => date('d/m', strtotime($dt_saldo)),
+          'saldo_txt'   => texto_do_saldo($saldo),
+          'deve'        => ($saldo !== null && $saldo < -0.005),
+          'desfazer_em' => MINUTOS_PARA_DESFAZER * 60,
+      );
+  };
+
   // GRAVA SÓ POR POST, e os campos que decidem a gravação vêm só do corpo do POST.
   // request_get() também lê a URL, e aí um link ou uma imagem em qualquer página bastaria
   // para desfazer o pagamento que a pessoa logada acabou de registrar. O lote já lia só
@@ -174,6 +200,71 @@
           redireciona($volta_para);
       }
 
+      // ---- PAGAMENTO INFORMADO: APROVAR, no bloco de cima ----
+      // A linha é lida pelo mesmo linhas_de_pagamento() do Registrar, com os mesmos campos; a
+      // pessoa vem do aviso, no banco (o pg_usr[] vai só porque a leitura o exige). Quem confere
+      // permissão, trava e repetido é aprova_aviso(), que tem teste.
+      if ($o_que === "aprovar")
+      {
+          $lote_a = linhas_de_pagamento($_POST);
+          $r_a    = (count($lote_a['linhas']) === 1)
+                  ? aprova_aviso($do_post("pin_id"), $lote_a['linhas'][0], $do_post("confirmar_repetido") === "1")
+                  : array('estado' => 'invalido', 'tra_id' => null, 'usr_id' => null, 'dia_repetido' => null);
+
+          if ($r_a['estado'] === 'aprovado')
+          {
+              $resp = $resposta_do_pagamento($r_a['tra_id'], $r_a['usr_id'], $lote_a['linhas'][0]);
+              $resp['usr_id'] = (int)$r_a['usr_id'];
+              $resp['pin_id'] = (int)$do_post("pin_id");
+              if ($quer_json) responde_json($resp);
+              adiciona_mensagem_status(MSG_TIPO_SUCESSO, "Pagamento informado aprovado: R$ " . $resp['valor_txt']
+                                       . " em " . $resp['dt_txt'] . ".");
+              redireciona($volta_para);
+          }
+
+          if ($r_a['estado'] === 'repetido')
+          {
+              $c_a = cestante_da_conta($r_a['usr_id']);
+              $l_a = $lote_a['linhas'][0];
+              $msg = texto_do_pagamento_repetido((is_array($c_a) && $c_a['estado'] === 'ok') ? $c_a['nome'] : '',
+                                                 $l_a['valor'], $r_a['dia_repetido'], $l_a['dt']);
+              if ($quer_json) responde_json(array('ok' => false, 'repetido' => true, 'mensagem' => $msg));
+              adiciona_mensagem_status(MSG_TIPO_AVISO, $msg);
+              redireciona($volta_para);
+          }
+
+          $mensagens_a = array(
+              'decidido' => "Este aviso já foi decidido. Recarregue a página para ver a lista atual.",
+              'negado'   => "Não aprovado: esta conta não está ao seu alcance.",
+              'invalido' => "Não aprovado. Confira o valor, a data e para onde foi o dinheiro.",
+          );
+          $msg = isset($mensagens_a[$r_a['estado']]) ? $mensagens_a[$r_a['estado']]
+               : "Não foi possível aprovar agora. Nada foi registrado; tente de novo.";
+          if ($quer_json) responde_json(array('ok' => false, 'mensagem' => $msg));
+          adiciona_mensagem_status(MSG_TIPO_ERRO, $msg);
+          redireciona($volta_para);
+      }
+
+      // ---- PAGAMENTO INFORMADO: RECUSAR, com o motivo que quem pagou vai ler ----
+      if ($o_que === "recusar")
+      {
+          $r_r = recusa_aviso($do_post("pin_id"), $do_post("motivo"));
+          $mensagens_r = array(
+              'recusado' => "Aviso recusado.",
+              'invalido' => "Escreva o motivo da recusa (até 200 caracteres).",
+              'decidido' => "Este aviso já foi decidido. Recarregue a página para ver a lista atual.",
+              'negado'   => "Não recusado: esta conta não está ao seu alcance.",
+          );
+          $ok_r = ($r_r['estado'] === 'recusado');
+          $msg  = isset($mensagens_r[$r_r['estado']]) ? $mensagens_r[$r_r['estado']]
+                : "Não foi possível recusar agora. Nada mudou; tente de novo.";
+          if ($quer_json)
+              responde_json(array('ok' => $ok_r, 'mensagem' => $msg,
+                                  'motivo' => $ok_r ? texto_informado($do_post("motivo"), 200) : ''));
+          adiciona_mensagem_status($ok_r ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $msg);
+          redireciona($volta_para);
+      }
+
       // A leitura do POST mora em linhas_de_pagamento() para poder ter teste: escrita
       // aqui, nenhuma asserção da suíte a alcançaria. Ela devolve só as linhas que dão
       // para ler, e conta à parte as que estavam preenchidas e não deram.
@@ -202,6 +293,18 @@
           $c    = cestante_da_conta($l['usr']);
           $nome = (is_array($c) && $c['estado'] === 'ok') ? $c['nome'] : '';
 
+          // A PESSOA INFORMOU UM PAGAMENTO que espera no bloco de cima? O lançamento à mão e o aviso
+          // nascem com datas diferentes (o dia do topo e o dia da transferência), e o repetido
+          // sozinho não pegaria o mesmo dinheiro chegando pelos dois caminhos. A pergunta vem antes
+          // da do repetido, pelo mesmo canal, e o mesmo "Registrar mesmo assim" vale para as duas.
+          if ($do_post("confirmar_repetido") !== "1")
+          {
+              $aviso_l = aviso_aguardando_de($l['usr']);
+              if (is_array($aviso_l))
+                  responde_json(array('ok' => false, 'repetido' => true,
+                      'mensagem' => texto_do_aviso_aguardando($aviso_l)));
+          }
+
           // REPETIDO? Com um Enter registrando, duas pessoas recuperando o mesmo mês — ou a
           // mesma pessoa com a data trocada por um dia — lançariam o mesmo pagamento duas
           // vezes. A tela pergunta, com o dia do que já existe; só a pessoa decide. Se a
@@ -220,26 +323,7 @@
               responde_json(array('ok' => false,
                   'mensagem' => "Não registrado. Confira para onde foi o dinheiro."));
 
-          // O SALDO QUE VOLTA É O DE DEPOIS DESTE PAGAMENTO. Pagamento datado depois do
-          // dia do topo não entraria no saldo daquele dia, e a linha diria que a pessoa
-          // continua devendo tudo logo depois de pagar — parece que não gravou.
-          $planos   = contas_de_destino();
-          $dt_saldo = max($dt_ref, $l['dt']);
-          $saldo    = saldo_na_data(extrato_do_cestante($l['usr']), $dt_saldo);
-
-          responde_json(array(
-              'ok'          => true,
-              'tra_id'      => (int)$tra,
-              'valor'       => (float)$l['valor'],
-              'valor_txt'   => formata_moeda($l['valor']),
-              'destino_txt' => rotulo_de_destino_do_cestante($l['destino'], $planos),
-              'dt_txt'      => date('d/m/Y', strtotime($l['dt'])),
-              'saldo'       => $saldo,
-              'saldo_dt'    => date('d/m', strtotime($dt_saldo)),
-              'saldo_txt'   => texto_do_saldo($saldo),
-              'deve'        => ($saldo !== null && $saldo < -0.005),
-              'desfazer_em' => MINUTOS_PARA_DESFAZER * 60,
-          ));
+          responde_json($resposta_do_pagamento($tra, $l['usr'], $l));
       }
 
       // ---- SEM JAVASCRIPT: o formulário chega inteiro, e a tela volta para a lista ----
@@ -400,11 +484,29 @@
   .pg-linha.pg-feito { background-color: #dff0d8; }
   .pg-confirmacao { padding: 2px 0; }
   .pg-total { padding: 8px 0; }
+  /* O bloco dos pagamentos informados: um aviso por faixa, como as linhas da lista de saldos. */
+  .pa-bloco .panel-body { padding-top: 0; padding-bottom: 0; }
+  .pa-linha { border-bottom: 1px solid #eee; padding: 8px 0; }
+  .pa-linha:last-child { border-bottom: 0; }
+  .pa-linha:focus-within { background-color: #f5f9fc; }
+  .pa-linha .pa-nome { padding-top: 5px; }
+  .pa-info { margin-top: 2px; }
+  .pa-detalhes, .pa-recusa { margin-top: 6px; }
+  .pa-detalhes label, .pa-recusa label { font-weight: normal; margin-bottom: 2px; }
+  .pa-recusa .pa-motivo { display: inline-block; width: 320px; max-width: 100%; vertical-align: middle; }
+  .pa-retorno { padding: 4px 0 0; }
+  .pa-retorno:empty { display: none; }
+  .pa-linha.pa-feito { background-color: #dff0d8; }
+  .pa-linha.pa-recusado { background-color: #f5f5f5; }
+  .pa-nucleos a { white-space: nowrap; }
+  .pa-nucleos .badge { margin-right: 10px; }
   /* O balão do (i) de "Saldos do dia" tem três parágrafos: no computador abre mais largo, e por isso mais baixo. */
   @media (min-width: 768px) { .popover { min-width: 400px; } }
   @media (max-width: 767px) {
     .pg-linha .row > div { margin-bottom: 4px; }
     .pg-ferramentas input[type=search] { width: 100%; margin-bottom: 6px; }
+    .pa-linha .row > div { margin-bottom: 4px; }
+    .pa-recusa .pa-motivo { width: 100%; margin-bottom: 4px; }
   }
 </style>
 
@@ -535,6 +637,104 @@
 
 <?php } ?>
 
+<?php
+  // PAGAMENTOS INFORMADOS PELOS CESTANTES, esperando aprovação: no topo, antes da lista de saldos, e
+  // com o escopo dela — o núcleo da tela, ou a pessoa, quando a tela é de uma pessoa só. Núcleo sem
+  // aviso vê a tela como antes. Sem destino carregado não há como aprovar, e o bloco não aparece.
+  //
+  // Cada aviso é um formulário com os campos do Registrar, já preenchidos com o que a pessoa
+  // informou; quem aprova corrige o que precisar. O envio padrão é Aprovar.
+  $avisos_bloco = ($tem_lista && !$sem_destinos)
+                ? ($um_so ? avisos_aguardando(null, $usr_id) : avisos_aguardando($nuc_id)) : array();
+  if ($avisos_bloco === null) { ?>
+
+  <div class="alert alert-danger hidden-print">Não foi possível carregar os pagamentos informados.</div>
+
+<?php } else if (count($avisos_bloco)) { ?>
+
+  <div class="panel panel-default pa-bloco hidden-print">
+    <div class="panel-heading">
+      <strong>Informados pelos cestantes</strong><span id="pa-contador"><?php echo(contador_de_avisos(count($avisos_bloco))); ?></span>
+    </div>
+    <div class="panel-body">
+<?php foreach ($avisos_bloco as $av) {
+        $p_av = (int)$av['pin_id'];
+        $u_av = (int)$av['usr_id'];
+        $n_av = (string)$av['usr_nome_curto']; ?>
+      <form class="pa-linha" method="post" action="conta_pagamentos.php" id="aviso-<?php echo($p_av); ?>"
+            data-usr="<?php echo($u_av); ?>" autocomplete="off">
+        <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+        <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
+        <?php if ($um_so) { ?><input type="hidden" name="usr_id" value="<?php echo(h($usr_id)); ?>" /><?php } ?>
+        <input type="hidden" name="dt" value="<?php echo(h($dt_ref_br)); ?>" />
+        <input type="hidden" name="o_que" value="aprovar" />
+        <input type="hidden" name="pin_id" value="<?php echo($p_av); ?>" />
+        <input type="hidden" name="pg_usr[]" value="<?php echo($u_av); ?>" />
+
+        <div class="row pa-principal">
+          <div class="col-sm-3 col-xs-12 pa-nome">
+            <a href="conta_cestante.php?usr_id=<?php echo($u_av); ?>"><?php echo(h($n_av)); ?></a>
+          </div>
+          <div class="col-sm-3 col-xs-12"><div class="row">
+            <div class="col-xs-6">
+              <input type="text" name="pg_valor[]" class="form-control input-sm pg-valor" inputmode="decimal"
+                     value="<?php echo(h(formata_moeda($av['valor']))); ?>" placeholder="0,00"
+                     aria-label="valor que <?php echo(h($n_av)); ?> informou" />
+            </div>
+            <div class="col-xs-6">
+              <input type="text" name="pg_dt[]" class="form-control input-sm data pg-quando"
+                     value="<?php echo(h(date('d/m/Y', strtotime($av['dt'])))); ?>"
+                     aria-label="quando <?php echo(h($n_av)); ?> pagou" />
+            </div>
+          </div></div>
+          <div class="col-sm-3 col-xs-12">
+            <select name="pg_destino[]" class="form-control input-sm pg-destino"
+                    aria-label="para onde foi o dinheiro de <?php echo(h($n_av)); ?>"><?php echo($opcoes_destino); ?></select>
+          </div>
+          <div class="col-sm-3 col-xs-12 text-right pa-acoes">
+            <button type="submit" class="btn btn-success btn-sm pa-aprovar">Aprovar</button>
+            <button type="button" class="btn btn-default btn-sm pa-recusar">Recusar</button>
+            <button type="button" class="btn btn-default btn-sm pa-mais" aria-expanded="false"
+                    aria-controls="pa-det-<?php echo($p_av); ?>" title="comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-chevron-down" aria-hidden="true"></i><span class="sr-only">comprovante e descrição</span></button>
+          </div>
+        </div>
+
+        <div class="small text-muted pa-info">informou em <?php echo(h(date('d/m', strtotime((string)$av['dt_registro'])))); ?><?php
+          if ($av['obs'] !== null && $av['obs'] !== '') { ?> · "<?php echo(h($av['obs'])); ?>"<?php } ?></div>
+
+        <div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>" hidden>
+          <div class="col-sm-6">
+            <label for="pa-comp-<?php echo($p_av); ?>" class="small">Comprovante</label>
+            <input type="text" id="pa-comp-<?php echo($p_av); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+          </div>
+          <div class="col-sm-6">
+            <label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato</label>
+            <input type="text" id="pa-desc-<?php echo($p_av); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento" />
+          </div>
+        </div>
+
+        <?php
+          // A RECUSA, escondida até o botão. O campo do motivo fica dentro do formulário, cujo envio
+          // padrão é Aprovar: por isso Enter nele não faz nada (no script), e só o clique em
+          // "Recusar aviso" recusa. Sem JavaScript, a área nem abre.
+        ?>
+        <div class="pa-recusa" hidden>
+          <label for="pa-motivo-<?php echo($p_av); ?>" class="small">Motivo da recusa, que <?php echo(h($n_av)); ?> vai ler</label>
+          <div>
+            <input type="text" id="pa-motivo-<?php echo($p_av); ?>" name="motivo" class="form-control input-sm pa-motivo" maxlength="200" />
+            <button type="button" class="btn btn-danger btn-xs pa-recusar-sim">Recusar aviso</button>
+            <button type="button" class="btn btn-link btn-xs pa-recusar-nao">Não recusar</button>
+          </div>
+        </div>
+
+        <div class="pa-retorno" aria-live="polite"></div>
+      </form>
+<?php } ?>
+    </div>
+  </div>
+
+<?php } ?>
+
 <?php if ($lista_falhou) { ?>
 
   <br>
@@ -547,6 +747,21 @@
 
   <br>
   <div class="alert alert-info">Escolha um núcleo para ver os saldos e registrar pagamentos.</div>
+<?php
+    // A Rede, antes de escolher o núcleo, vê onde há pagamento informado esperando aprovação.
+    if ($escolhe_nucleo)
+    {
+        $por_nucleo = avisos_aguardando_por_nucleo();
+        if ($por_nucleo === null) { ?>
+  <p class="text-danger">Não foi possível contar os pagamentos informados.</p>
+<?php   } else if (count($por_nucleo)) { ?>
+  <p class="pa-nucleos">Pagamentos informados esperando aprovação:
+<?php     foreach ($por_nucleo as $n_id => $pn) { ?>
+    <a href="conta_pagamentos.php?nuc_id=<?php echo((int)$n_id); ?>"><?php echo(h($pn['nome'])); ?></a><?php echo(contador_de_avisos($pn['n'])); ?>
+<?php     } ?>
+  </p>
+<?php   }
+    } ?>
 
 <?php } else { ?>
 
@@ -742,7 +957,7 @@
 
     function aplicaDestino(v, todas) {
       if (!v || !/^\d+$/.test(v)) return;
-      $(".pg-linha").not(".pg-feito").each(function () {
+      $(".pg-linha, .pa-linha").not(".pg-feito, .pa-feito").each(function () {
         var s = $(this).find(".pg-destino");
         // linha em que a pessoa já escolheu outro destino não é sobrescrita
         if (!todas && s.data("mexido")) return;
@@ -818,7 +1033,7 @@
     // hábito, logo depois de o cursor pular de linha, pagaria a próxima. Os dois são
     // barrados aqui, antes de o formulário ser enviado.
     var enterLiberadoEm = 0;
-    $(document).on("keydown", ".pg-linha input", function (ev) {
+    $(document).on("keydown", ".pg-linha input, .pa-linha input", function (ev) {
       var oe = ev.originalEvent || {};
       if (oe.key !== "Enter" && ev.which !== 13) return;
       if (oe.repeat || Date.now() < enterLiberadoEm) ev.preventDefault();
@@ -972,6 +1187,199 @@
           b.prop("disabled", false).text("Desfazer");
           f.find(".pg-retorno").append($("<span>").addClass("text-danger")
             .text(" Não deu para confirmar. Recarregue a página e confira o saldo."));
+        });
+    });
+
+    // ---- O BLOCO DOS PAGAMENTOS INFORMADOS ----
+    // Cada aviso se aprova como uma linha se registra: um Enter no valor, ou o botão. O envio
+    // padrão do formulário é Aprovar; por isso o campo do motivo da recusa não aceita Enter, e só o
+    // clique em "Recusar aviso" recusa. Tudo montado com .text(): nome e motivo são texto digitado.
+    function retornoAviso(f, texto, classe) {
+      f.find(".pa-retorno").attr("class", "pa-retorno " + (classe || "")).text(texto || "");
+    }
+    // O número do título acompanha o que se aprova, recusa e desfaz. O do menu e o da aba se
+    // atualizam na próxima página.
+    function contaBloco() {
+      var n = $(".pa-linha").not(".pa-feito").length;
+      $("#pa-contador .badge").text(n).toggle(n > 0);
+    }
+    function linhaDaLista(f) { return $("#cestante-" + f.attr("data-usr")).not(".pg-feito"); }
+
+    $(document).on("keydown", ".pa-motivo", function (ev) {
+      var oe = ev.originalEvent || {};
+      if (oe.key === "Enter" || ev.which === 13) ev.preventDefault();
+    });
+
+    $(document).on("click", ".pa-mais", function () {
+      var f = $(this).closest(".pa-linha"), det = f.find(".pa-detalhes"), abrir = det.prop("hidden");
+      det.prop("hidden", !abrir);
+      $(this).attr("aria-expanded", abrir ? "true" : "false")
+             .find(".glyphicon").toggleClass("glyphicon-chevron-down", !abrir).toggleClass("glyphicon-chevron-up", abrir);
+      if (abrir) det.find("input").first().focus();
+    });
+
+    $(document).on("submit", ".pa-linha", function (ev) {
+      ev.preventDefault();
+      aprova($(this), false);
+    });
+
+    function aprova(f, confirmar) {
+      if (f.data("gravando")) return;   // dois envios do mesmo aviso não aprovam duas vezes
+
+      // serialize ANTES de travar: campo desabilitado não vai no envio
+      var dados = f.serialize() + "&formato=json" + (confirmar ? "&confirmar_repetido=1" : "");
+      f.data("gravando", true);
+      trava(f, true);
+      f.find(".pa-aprovar").text("Aprovando…");
+      retornoAviso(f, "", "");
+      var aprovou = false;
+
+      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
+        .done(function (r) {
+          if (r && r.repetido) { perguntaAviso(f, r.mensagem); return; }
+          if (!r || !r.ok) { retornoAviso(f, (r && r.mensagem) || "Não aprovado.", "text-danger"); return; }
+          aprovou = true;
+          var s = f.find(".pg-destino");
+          if (lembravel(s)) { lembra(s.val()); aplicaDestino(s.val(), false); }
+          marcaAprovado(f, r);
+          if (f[0].contains(document.activeElement)) document.activeElement.blur();
+        })
+        .fail(function () {
+          retornoAviso(f, "Não deu para confirmar a aprovação: a conexão caiu ou a sessão expirou. "
+            + "Recarregue a página e confira antes de aprovar de novo.", "text-danger");
+        })
+        .always(function () {
+          f.data("gravando", false);
+          if (!aprovou) trava(f, false);   // o aprovado só destrava no Desfazer
+          f.find(".pa-aprovar").text("Aprovar");
+        });
+    }
+
+    // A pergunta do repetido fica na linha, como no Registrar, e o botão que confirma não é o
+    // padrão do formulário: nenhum Enter o aperta.
+    function perguntaAviso(f, msg) {
+      var caixa = f.find(".pa-retorno").attr("class", "pa-retorno text-warning").empty();
+      caixa.append(document.createTextNode(msg + " "));
+      $("<button>").attr("type", "button").addClass("btn btn-warning btn-xs pa-repetido-sim")
+        .text("Aprovar mesmo assim").appendTo(caixa);
+      caixa.append(" ");
+      $("<button>").attr("type", "button").addClass("btn btn-link btn-xs pa-repetido-nao")
+        .text("Não aprovar").appendTo(caixa);
+    }
+    $(document).on("click", ".pa-repetido-sim", function () { aprova($(this).closest(".pa-linha"), true); });
+    $(document).on("click", ".pa-repetido-nao", function () {
+      var f = $(this).closest(".pa-linha");
+      retornoAviso(f, "", "");
+      f.find(".pg-valor").focus();
+    });
+
+    // APROVADO: a linha do aviso diz o que foi gravado, com o Desfazer. A linha da pessoa na lista
+    // perde o valor sugerido — um Enter ali registraria de novo a dívida que o aviso acabou de
+    // pagar — e ganha uma nota. O saldo da lista é o do dia do topo, e não muda.
+    function marcaAprovado(f, r) {
+      f.addClass("pa-feito");
+      f.children(".pa-principal, .pa-info, .pa-detalhes, .pa-recusa").prop("hidden", true);
+      var caixa = f.find(".pa-retorno").attr("class", "pa-retorno pg-confirmacao").empty();
+      $("<i>").addClass("glyphicon glyphicon-ok text-success").attr("aria-hidden", "true").appendTo(caixa);
+      caixa.append(" ");
+      $("<strong>").text(f.find(".pa-nome a").first().text()).appendTo(caixa);
+      caixa.append(document.createTextNode(": aprovado R$ " + r.valor_txt + " para " + r.destino_txt
+        + ", em " + String(r.dt_txt).slice(0, 5) + ". "));
+      var desfazer = $("<button>").attr("type", "button").addClass("btn btn-link btn-sm pa-desfazer")
+        .attr("data-tra", r.tra_id).text("Desfazer");
+      caixa.append(desfazer);
+      setTimeout(function () { desfazer.remove(); }, Math.max(0, r.desfazer_em - 10) * 1000);
+
+      var lf = linhaDaLista(f);
+      if (lf.length) {
+        lf.attr("data-sugerido", lf.find(".pg-valor").val());
+        lf.find(".pg-valor").val("");
+        retorno(lf, "pagamento informado aprovado no bloco acima", "text-success");
+      }
+      contaBloco();
+    }
+
+    // DESFAZER A APROVAÇÃO: o mesmo Desfazer do Registrar, no mesmo prazo. O servidor devolve o
+    // aviso a esperar; aqui voltam a linha dele, o valor sugerido da lista e o número do título.
+    $(document).on("click", ".pa-desfazer", function () {
+      var b = $(this), f = b.closest(".pa-linha");
+      if (b.prop("disabled")) return;
+      b.prop("disabled", true).text("Desfazendo…");
+
+      var dados = f.find("input[name=action], input[name=nuc_id], input[name=usr_id], input[name=dt]").serialize()
+                + "&o_que=desfazer&formato=json&tra_id=" + encodeURIComponent(b.attr("data-tra"));
+
+      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
+        .done(function (r) {
+          if (!r || !r.ok) {
+            b.remove();
+            f.find(".pa-retorno").append($("<span>").addClass("text-danger")
+              .text(" " + ((r && r.mensagem) || "Não foi possível desfazer.")));
+            return;
+          }
+          f.removeClass("pa-feito");
+          trava(f, false);
+          f.children(".pa-principal, .pa-info").prop("hidden", false);
+          f.find(".pa-mais").attr("aria-expanded", "false")
+           .find(".glyphicon").addClass("glyphicon-chevron-down").removeClass("glyphicon-chevron-up");
+          retornoAviso(f, "Aprovação desfeita: o aviso voltou a esperar, e nada ficou registrado.", "text-muted");
+          var lf = linhaDaLista(f);
+          if (lf.length && lf.attr("data-sugerido") !== undefined) {
+            lf.find(".pg-valor").val(lf.attr("data-sugerido"));
+            lf.removeAttr("data-sugerido");
+            retorno(lf, "", "");
+          }
+          contaBloco();
+          f.find(".pg-valor").focus();
+        })
+        .fail(function () {
+          b.prop("disabled", false).text("Desfazer");
+          f.find(".pa-retorno").append($("<span>").addClass("text-danger")
+            .text(" Não deu para confirmar. Recarregue a página e confira."));
+        });
+    });
+
+    // RECUSAR: o botão abre o motivo; só "Recusar aviso" envia.
+    $(document).on("click", ".pa-recusar", function () {
+      var f = $(this).closest(".pa-linha");
+      f.find(".pa-recusa").prop("hidden", false);
+      f.find(".pa-motivo").focus();
+    });
+    $(document).on("click", ".pa-recusar-nao", function () {
+      var f = $(this).closest(".pa-linha");
+      f.find(".pa-recusa").prop("hidden", true);
+      f.find(".pa-motivo").val("");
+      retornoAviso(f, "", "");
+    });
+    $(document).on("click", ".pa-recusar-sim", function () {
+      var f = $(this).closest(".pa-linha");
+      if (f.data("gravando")) return;
+      var dados = f.find("input[name=action], input[name=nuc_id], input[name=usr_id], input[name=dt], "
+                + "input[name=pin_id], input[name=motivo]").serialize() + "&o_que=recusar&formato=json";
+      f.data("gravando", true);
+      trava(f, true);
+      retornoAviso(f, "", "");
+      var recusou = false;
+
+      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
+        .done(function (r) {
+          if (!r || !r.ok) { retornoAviso(f, (r && r.mensagem) || "Não recusado.", "text-danger"); return; }
+          recusou = true;
+          f.addClass("pa-feito pa-recusado");
+          f.children(".pa-principal, .pa-info, .pa-detalhes, .pa-recusa").prop("hidden", true);
+          var caixa = f.find(".pa-retorno").attr("class", "pa-retorno text-muted").empty();
+          $("<strong>").text(f.find(".pa-nome a").first().text()).appendTo(caixa);
+          caixa.append(document.createTextNode(": aviso recusado. Motivo: " + (r.motivo || "") + "."));
+          contaBloco();
+          if (f[0].contains(document.activeElement)) document.activeElement.blur();
+        })
+        .fail(function () {
+          retornoAviso(f, "Não deu para confirmar a recusa: a conexão caiu ou a sessão expirou. "
+            + "Recarregue a página e confira.", "text-danger");
+        })
+        .always(function () {
+          f.data("gravando", false);
+          if (!recusou) trava(f, false);
         });
     });
   });

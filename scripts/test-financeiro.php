@@ -6621,6 +6621,18 @@ $aviso_pi($ces_pb, 15.00, '2026-11-15');
 verifica("quem tem aviso aguardando vê o botão mesmo sem poder informar", $tem_of && oferece_informar_pagamento('') === true);
 $_SESSION = $sessao_pi;
 
+echo "\npagamento informado: o bloco de aprovação\n";
+$tem_ag = function_exists('avisos_aguardando');
+$ag = $tem_ag ? avisos_aguardando($nuc_pc) : null;
+verifica("o bloco traz os aguardando do núcleo, na ordem em que chegaram", is_array($ag) && count($ag) === 2
+    && $ag[0]['usr_nome_curto'] === 'picesc' && (float)$ag[0]['valor'] === 10.0 && $ag[0]['dt'] === '2026-11-10', json_encode($ag));
+$ag_um = $tem_ag ? avisos_aguardando($nuc_pa, $ces_pa) : null;
+verifica("com uma pessoa só, só os dela", is_array($ag_um) && count($ag_um) === (int)valor_escalar(
+    "SELECT COUNT(*) FROM pagamentos_informados WHERE pin_situacao = 'aguardando' AND pin_usr = " . (int)$ces_pa));
+verifica("com uma pessoa só, o núcleo não filtra", $tem_ag && is_array(avisos_aguardando(null, $ces_pa))
+    && count(avisos_aguardando(null, $ces_pa)) === count((array)$ag_um) && count((array)avisos_aguardando($nuc_pb, $ces_pa)) === count((array)$ag_um));
+verifica("entrada que não é id não vira consulta", $tem_ag && avisos_aguardando('1 abc') === null && avisos_aguardando($nuc_pa, 'x') === null);
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
