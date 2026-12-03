@@ -551,8 +551,7 @@
 <?php } else { ?>
 
   <div class="form-inline hidden-print pg-ferramentas">
-    <input type="search" id="pg-busca" class="form-control input-sm" placeholder="buscar nome" aria-label="buscar cestante pelo nome" />
-    <label class="checkbox-inline"><input type="checkbox" id="pg-so-devem" /> só quem deve</label>
+    <label class="checkbox-inline"><input type="checkbox" id="pg-so-devem" /> mostrar só contas com débito</label>
     <span id="pg-contador" class="text-muted" aria-live="polite"></span>
   </div>
 
@@ -692,7 +691,7 @@
       <div class="col-sm-3 col-xs-7"><strong>Total em aberto em <?php echo(h($dt_ref_curta)); ?><?php if ($sem_saldo) { ?> (parcial)<?php } ?></strong></div>
       <div class="col-sm-2 col-xs-5 text-right"><strong id="pg-total-valor">R$ <?php echo(h(formata_moeda($total_aberto))); ?></strong></div>
       <div class="col-sm-7 col-xs-12">
-        <span class="text-muted" id="pg-total-n"><?php echo(h($devedores)); ?> pessoa(s) devendo</span>
+        <span class="text-muted" id="pg-total-n"><?php echo(h($devedores)); ?> pessoa(s) em débito</span>
         <?php
           // Total que ignora linha quebrada em silêncio é pior que total nenhum: quem
           // olha para ele acha que está vendo a dívida do núcleo inteira.
@@ -770,24 +769,18 @@
       if (abrir) det.find("input").first().focus();
     });
 
-    // Busca pelo nome, sem acento e sem caixa, e o filtro de quem deve.
-    function semAcento(s) {
-      return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-    }
+    // O filtro das contas com débito. A busca pelo nome saiu em 03/12/2026: a lista de um
+    // núcleo costuma ter menos de 30 pessoas, e a caixa só ocupava a linha.
     function filtra() {
-      var q = semAcento($("#pg-busca").val()), so = $("#pg-so-devem").prop("checked");
+      var so = $("#pg-so-devem").prop("checked");
       $(".pg-linha").each(function () {
         var f = $(this);
-        var mostra = (!q || semAcento(f.attr("data-nome")).indexOf(q) !== -1)
-                  && (!so || f.attr("data-deve") === "1" || f.hasClass("pg-feito"));
-        f.toggle(mostra);
+        f.toggle(!so || f.attr("data-deve") === "1" || f.hasClass("pg-feito"));
       });
     }
-    $("#pg-busca").on("input", filtra);
     $("#pg-so-devem").on("change", filtra);
-    // E também ao abrir e ao voltar para a página: o navegador repõe o texto da busca e a
-    // caixa "só quem deve" quando se volta do extrato de alguém, mas não dispara o evento.
-    // Sem isto a busca aparecia preenchida com a lista inteira embaixo.
+    // E também ao abrir e ao voltar para a página: o navegador repõe a caixa marcada quando
+    // se volta do extrato de alguém, mas não dispara o evento — e a lista viria inteira.
     filtra();
     $(window).on("pageshow", filtra);
 
@@ -809,7 +802,7 @@
         if (!isNaN(s) && s < -0.005) { total += -s; n++; }
       });
       $("#pg-total-valor").text("R$ " + moeda(Math.round(total * 100) / 100));
-      $("#pg-total-n").text(n + " pessoa(s) devendo");
+      $("#pg-total-n").text(n + " pessoa(s) em débito");
     }
     function guardaSaldo(f, r) {
       f.attr("data-saldo", (r.saldo === null || r.saldo === undefined) ? "" : String(r.saldo));
