@@ -73,7 +73,7 @@
       responde_informar(400, $recusado);
   }
 
-  // A TELA: o formulário para quem pode informar, e "Seus avisos" para quem tem aviso — essa pessoa
+  // A TELA: o formulário para quem pode informar, e "Seus avisos de pagamento" para quem tem aviso — essa pessoa
   // continua vendo a lista e o Cancelar mesmo com o formulário fechado. Quem não tem nenhum dos
   // dois não tem o que fazer aqui. Lista que não carregou não conta como "nenhum aviso": a tela
   // abre e diz que não carregou.
@@ -132,10 +132,10 @@
 	</form>
 <?php } ?>
 
-	<h4 style="margin-top:25px;">Seus avisos</h4>
+	<h4 style="margin-top:25px;">Seus avisos de pagamento</h4>
 	<p id="ip-lista-retorno" class="text-danger" aria-live="polite"></p>
 <?php if ($avisos === null) { ?>
-	<div class="alert alert-danger">Não foi possível carregar a lista dos seus avisos. Tente de novo daqui a alguns minutos.</div>
+	<div class="alert alert-danger">Não foi possível carregar a lista dos seus avisos de pagamento. Tente de novo daqui a alguns minutos.</div>
 <?php } else if (count($avisos) === 0) { ?>
 	<p class="text-muted">Nenhum aviso ainda.</p>
 <?php } else { ?>
@@ -164,7 +164,7 @@
 
 <script>
   (function () {
-    var SESSAO = "Não deu para confirmar: a sessão pode ter expirado. Recarregue a página e confira em Seus avisos.";
+    var SESSAO = "Não deu para confirmar: a sessão pode ter expirado. Recarregue a página e confira em Seus avisos de pagamento.";
 
     // Um envio por vez: o botão fica travado enquanto grava, e um Enter ou um clique a mais não
     // faz um segundo aviso. Deu certo, a página recarrega e a mensagem vem do servidor; a trava

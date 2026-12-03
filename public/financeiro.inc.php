@@ -2322,7 +2322,7 @@ function cancela_aviso($pin_id)
 }
 
 
-// A LISTA DE QUEM PAGOU, em "Seus avisos": todos os que esperam conferência, o mais recente
+// A LISTA DE QUEM PAGOU, em "Seus avisos de pagamento": todos os que esperam conferência, o mais recente
 // primeiro, e os AVISOS_DECIDIDOS_NA_LISTA decididos mais recentes. São duas consultas, e não uma
 // UNION, porque o MySQL não garante a ordem de cada parte dentro dela.
 //
@@ -2396,7 +2396,7 @@ function aviso_aguardando_de($usr_id)
 
 // O BOTÃO "Informar pagamento" em Saldo, que é a entrada da tela (não há item no menu): para
 // quem pode informar, e também para quem tem aviso esperando — essa pessoa continua vendo "Seus
-// avisos" e o Cancelar mesmo com o formulário fechado, pela chave desligada ou pelo núcleo que
+// avisos de pagamento" e o Cancelar mesmo com o formulário fechado, pela chave desligada ou pelo núcleo que
 // ficou sem a pessoa do papel.
 function oferece_informar_pagamento($chave = null, $nucleos = null)
 {
@@ -2561,7 +2561,7 @@ function aprova_aviso($pin_id, $linha, $confirmar_repetido = false)
 }
 
 
-// RECUSAR UM AVISO, com motivo: quem pagou lê o motivo em "Seus avisos". O aviso vira recusado e a
+// RECUSAR UM AVISO, com motivo: quem pagou lê o motivo em "Seus avisos de pagamento". O aviso vira recusado e a
 // cópia do comprovante sai, na mesma transação. As conferências de antes são as de aprovar.
 //
 // CONTRATO: array('estado' => 'recusado'|'decidido'|'negado'|'invalido'|'falhou'). Motivo vazio,
