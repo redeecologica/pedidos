@@ -6553,6 +6553,29 @@ verifica("a pergunta do Registrar quando a pessoa tem aviso aguardando", functio
        === 'Esta pessoa informou um pagamento de R$ 80,00 em 28/11, que espera aprovação no bloco acima. Registrar mesmo assim?');
 $_SESSION = $sessao_pi;
 
+echo "\npagamento informado: desfazer e apagar devolvem o aviso\n";
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$tra_de = function ($r) { return isset($r['tra_id']) ? (int)$r['tra_id'] : 0; };
+$a6 = $aviso_pi($ces_ap, 40.00, '2026-11-25');
+$t6 = $tra_de($aprova($a6, $linha_pi(45.00, '2026-11-26', $cx_pa)));
+verifica("desfazer a aprovação apaga o pagamento e devolve o aviso, com o que foi informado",
+    $t6 > 0 && desfaz_pagamento($t6) === true && (int)valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = $t6") === 0
+    && valor_escalar("SELECT CONCAT(pin_situacao,'|',IFNULL(pin_tra,'-'),'|',IFNULL(pin_usr_decisao,'-'),'|',IFNULL(pin_dt_decisao,'-'),'|',pin_valor,'|',pin_dt)
+                      FROM pagamentos_informados WHERE pin_id = $a6") === 'aguardando|-|-|-|40.00|2026-11-25');
+$t_mao2 = registra_pagamento($ces_ap, '2026-11-27', 12.00, $cx_pa, null, null);
+verifica("desfazer um pagamento lançado à mão continua funcionando", $t_mao2 && desfaz_pagamento($t_mao2) === true);
+$t6b = $tra_de($aprova($a6, $linha_pi(40.00, '2026-11-25', $cx_pa)));
+verifica("apagar na correção até 31/12 devolve o aviso e deixa o retrato",
+    $t6b > 0 && apaga_lancamento($t6b, 'teste do aviso', '2026-12-15') === true && $situacao($a6) === 'aguardando'
+    && (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = $t6b AND trh_acao = 'apagado'") === 1);
+$t6c = $tra_de($aprova($a6, $linha_pi(40.00, '2026-11-25', $cx_pa)));
+executa_sql("CREATE TEMPORARY TABLE pagamentos_informados (x int) ENGINE=InnoDB");
+$desf_q = desfaz_pagamento($t6c);
+executa_sql("DROP TEMPORARY TABLE pagamentos_informados");
+verifica("se o aviso não volta, o pagamento também não sai",
+    $t6c > 0 && $desf_q === false && (int)valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_id = $t6c") === 1);
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

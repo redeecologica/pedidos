@@ -2022,6 +2022,10 @@ function desfaz_pagamento($tra_id)
 		$ok  = ($rw && (int)$rw[0] === 2);
 	}
 
+	// O aviso de quem pagou, se o pagamento veio de um, volta a esperar ANTES de o pagamento sair:
+	// se ele não voltar, o pagamento também fica.
+	if ($ok) $ok = devolve_aviso_do_pagamento($tra_id);
+
 	if ($ok)
 		$ok = executa_sql("DELETE FROM lancamentos WHERE lan_tra = " . prep_para_bd($tra_id)) === true
 		   && mysqli_affected_rows($conn_link) === 2;
@@ -2554,6 +2558,28 @@ function texto_do_aviso_aguardando($aviso)
 }
 
 
+// O PAGAMENTO QUE VEIO DE UM AVISO SAI — pelo Desfazer ou pelo apagar da correção —, e o aviso volta
+// a esperar conferência, com o que a pessoa informou (pin_valor e pin_dt não mudam). Sem isso, o
+// aviso ficaria aprovado apontando para um pagamento que não existe, e quem pagou leria
+// "confirmado" para um dinheiro que saiu do saldo.
+//
+// Chamada DENTRO da transação de quem apaga, antes dos DELETE.
+//
+// CONTRATO: true quando o UPDATE rodou — com 1 linha, ou 0 se o pagamento não veio de aviso —;
+// false quando não rodou, e aí quem chama não apaga nada.
+function devolve_aviso_do_pagamento($tra_id)
+{
+	$tra = id_informado($tra_id);
+	if (!$tra) return false;
+
+	$sql = "UPDATE pagamentos_informados SET pin_situacao = 'aguardando', pin_tra = NULL, ";
+	$sql.= "pin_usr_decisao = NULL, pin_dt_decisao = NULL ";
+	$sql.= "WHERE pin_tra = " . prep_para_bd($tra) . " AND pin_situacao = 'aprovado'";
+
+	return executa_sql($sql) === true;
+}
+
+
 // ============================================================================
 // CORREÇÃO NA AVALIAÇÃO (até 31/12/2026)
 //
@@ -2782,6 +2808,8 @@ function apaga_lancamento($tra_id, $motivo = null, $hoje = null)
 	$ok = $ok && $retrato !== null;
 
 	if ($ok) $ok = grava_historico($tra_id, 'apagado', $retrato, $motivo);
+	// como no Desfazer: o aviso de quem pagou volta a esperar antes de o pagamento sair
+	if ($ok) $ok = devolve_aviso_do_pagamento($tra_id);
 	if ($ok) $ok = executa_sql("DELETE FROM rateios WHERE rat_tra = " . prep_para_bd($tra_id)) === true
 	            && mysqli_affected_rows($conn_link) === count($retrato['rateios']);
 	if ($ok) $ok = executa_sql("DELETE FROM lancamentos WHERE lan_tra = " . prep_para_bd($tra_id)) === true
