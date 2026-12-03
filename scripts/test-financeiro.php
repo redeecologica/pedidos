@@ -6294,6 +6294,15 @@ executa_sql("CREATE TEMPORARY TABLE usuarios (x int) ENGINE=InnoDB");
 $l_erro = cestantes_para_pagamentos($nuc_arq, '2026-11-30');
 executa_sql("DROP TEMPORARY TABLE usuarios");
 verifica("consulta que nao roda devolve null, e nao uma lista mais curta", $l_erro === null);
+// a segunda alavanca: o extrato de um arquivado que não roda. ONLY_FULL_GROUP_BY recusa o débito
+// derivado (agrupa por chamada) e não toca na consulta dos candidatos, que não agrupa nada. Sem a
+// trava, o arquivado que deve sairia da lista calado — a lista mais curta que a tela não pode mostrar.
+$sql_mode_antes_arq = valor_escalar("SELECT @@SESSION.sql_mode");
+executa_sql("SET SESSION sql_mode = 'ONLY_FULL_GROUP_BY'");
+$l_ext_erro = cestantes_para_pagamentos($nuc_arq, '2026-11-30');
+executa_sql("SET SESSION sql_mode = " . prep_para_bd((string)$sql_mode_antes_arq));
+verifica("extrato de arquivado que nao roda devolve null, e nao some com a pessoa da lista",
+    $l_ext_erro === null, $nomes_arq($l_ext_erro));
 
 mysqli_rollback($conn_link);
 
