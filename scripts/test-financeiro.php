@@ -1290,6 +1290,11 @@ verifica("sem beta tester o modulo nao abre nem para o administrador",
 // trava do beta existe para fechar, reaberto com a suíte verde.
 //
 // O caso do ADM é o que pega a linha MOVIDA (o atalho responderia antes dela).
+//
+// Desde 04/12/2026 o próprio extrato (Saldo) abre também sem Beta Tester para os cestantes dos núcleos de
+// SALDO_NUCLEOS (settings.php). Este bloco roda com o núcleo 1 na sessão, que não pode estar na lista.
+verifica("pre-condicao: o nucleo 1 nao esta entre os que tem o Saldo aberto (SALDO_NUCLEOS)",
+    !function_exists('nucleos_com_saldo_aberto') || !in_array(1, nucleos_com_saldo_aberto(), true));
 verifica("sem beta tester ninguem alcanca conta nenhuma, nem o administrador",
     pode_ver_conta_de($usr_t) === false);
 
@@ -6650,6 +6655,46 @@ $as_duas = $pr($ces_rg, '2026-11-29', 80.00);
 verifica("as duas valem: uma pergunta só, com os dois textos, a do aviso primeiro", is_string($as_duas)
     && strpos($as_duas, texto_do_aviso_aguardando(array('valor' => 80.0, 'dt' => '2026-11-28'))) === 0
     && strpos($as_duas, texto_do_pagamento_repetido('Fulano', 80.00, '2026-11-28', '2026-11-29')) !== false, (string)$as_duas);
+$_SESSION = $sessao_pi;
+
+// ---- Saldo aberto por núcleo (04/12/2026): o próprio extrato sem Beta Tester, núcleo a núcleo ----
+echo "\nSaldo aberto por nucleo, sem Beta Tester\n";
+verifica("a lista dos nucleos: ids separados por virgula, o resto ignorado", function_exists('nucleos_com_saldo_aberto')
+    && nucleos_com_saldo_aberto('5') === array(5)
+    && nucleos_com_saldo_aberto(' 5, 12 ;7 ') === array(5, 12, 7)
+    && nucleos_com_saldo_aberto('5,abc,-3,0,5') === array(5)
+    && nucleos_com_saldo_aberto('') === array() && nucleos_com_saldo_aberto(array(5)) === array());
+$tem_ps = function_exists('pode_ver_o_proprio_saldo');
+$ps = function ($lista) use ($tem_ps) { return $tem_ps ? pode_ver_o_proprio_saldo($lista) : null; };
+$como_pi($ces_pa, $nuc_pa);                                   // sem papel nenhum
+verifica("sem Beta e com o nucleo na lista, ve o proprio Saldo", $ps((string)$nuc_pa) === true);
+verifica("sem Beta e com o nucleo fora da lista, ou lista vazia, nao ve", $ps('999999') === false && $ps('') === false);
+verifica("abrir o Saldo nao abre o modulo: pode_ver_financeiro() continua so do Beta", pode_ver_financeiro() === false);
+$como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
+verifica("com Beta, ve como sempre, com ou sem lista", $ps('') === true);
+$como_pi(null, $nuc_pa);
+verifica("sem sessao nao ve", $ps((string)$nuc_pa) === false);
+
+// pode_ver_conta_de() pergunta com a lista do settings.php. Sem a constante (outra máquina), a suíte a define com um
+// núcleo dela, para o teste não depender de quem roda.
+if (!defined('SALDO_NUCLEOS')) define('SALDO_NUCLEOS', (string)$nuc_pa);
+$abertos = function_exists('nucleos_com_saldo_aberto') ? nucleos_com_saldo_aberto() : array();
+$nuc_ab  = $abertos ? $abertos[0] : null;
+verifica("ha nucleo com o Saldo aberto para este teste", $nuc_ab !== null, "defina SALDO_NUCLEOS no settings.php, ou deixe sem a constante");
+if ($nuc_ab !== null)
+{
+    $ces_ab  = $pessoa_pi('pisaldo', $nuc_ab);
+    $ces_ab2 = $pessoa_pi('pisaldo2', $nuc_ab);
+    $como_pi($ces_ab, $nuc_ab);                               // sem papel nenhum
+    verifica("cestante de nucleo aberto, sem Beta, alcanca a propria conta", pode_ver_conta_de($ces_ab) === true);
+    verifica("e nao a de outra pessoa do mesmo nucleo, nem de outro nucleo",
+        pode_ver_conta_de($ces_ab2) === false && pode_ver_conta_de($ces_pa) === false);
+    verifica("e continua sem lancar pagamento nem ver as financas do nucleo",
+        pode_lancar_pagamento() === false && pode_ver_financas_do_nucleo() === false);
+    $como_pi($ces_ab, $nuc_ab + 1000000);                     // a sessão diz outro núcleo
+    verifica("vale o nucleo da sessao: fora da lista, nao alcanca nem a propria", pode_ver_conta_de($ces_ab) === false);
+}
+$_SESSION = $sessao_pi;
 
 mysqli_rollback($conn_link);
 

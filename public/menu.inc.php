@@ -44,12 +44,13 @@
             <li><a href="meuspedidos.php"><i class="icon-pedidos-shopping-bag"></i> Meus Pedidos</a></li>
 
 		  <?php
-		   // Módulo financeiro, ainda atrás do papel Beta Tester.
+		   // O Saldo (o próprio extrato): quem tem Beta Tester e os cestantes dos núcleos com o
+		   // Saldo aberto (SALDO_NUCLEOS, no settings.php). O resto do módulo segue atrás do Beta.
 		   //
 		   // Esconder o item não tranca nada: quem tranca é a MESMA pergunta refeita
 		   // dentro do conta_cestante.php, antes de qualquer saída. Aqui não há segunda
 		   // cópia da regra — só a chamada.
-			if(pode_ver_financeiro())
+			if(pode_ver_o_proprio_saldo())
 			{
 		   ?>
             <li><a href="conta_cestante.php"><i class="glyphicon glyphicon-list"></i> Saldo</a></li>

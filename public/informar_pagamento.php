@@ -87,7 +87,7 @@
 
   top();
 ?>
-<?php if (pode_ver_financeiro()) { ?>
+<?php if (pode_ver_o_proprio_saldo()) { ?>
 	<p class="hidden-print">
 	  <a class="btn btn-default btn-sm" href="conta_cestante.php"><i class="glyphicon glyphicon-arrow-left"></i> voltar para Saldo</a>
 	</p>

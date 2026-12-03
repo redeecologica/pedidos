@@ -33,3 +33,6 @@ define('GA_DOMAIN',"");
 
 // Pagamento informado pelo cestante: 'beta' (só Beta Tester), 'todos', ou vazio = desligado.
 define('INFORMAR_PAGAMENTO', 'beta');
+
+// Saldo sem Beta Tester: ids dos núcleos, separados por vírgula ('5' = Santa na cópia de produção).
+define('SALDO_NUCLEOS', '5');

@@ -978,6 +978,45 @@ function pode_ver_financeiro()
 }
 
 
+// OS NÚCLEOS QUE JÁ VEEM O PRÓPRIO SALDO SEM BETA TESTER. A abertura é gradual, núcleo a núcleo, conforme quem cuida
+// das finanças de cada um confirma que os números estão bons para mostrar. A lista mora no settings.php do servidor —
+// SALDO_NUCLEOS, ids separados por vírgula —, e não no banco: abrir um núcleo é uma linha de configuração. Ausente ou
+// vazia, ninguém além do Beta Tester vê. $lista é injetável para a suíte (constante não se redefine).
+//
+// CONTRATO: array de ids (int), sem repetição; o que não é inteiro positivo é ignorado.
+function nucleos_com_saldo_aberto($lista = null)
+{
+	if ($lista === null) $lista = defined('SALDO_NUCLEOS') ? SALDO_NUCLEOS : '';
+	if (!is_string($lista) && !is_int($lista)) return array();
+
+	$ids = array();
+	foreach (preg_split('/[\s,;]+/', (string)$lista, -1, PREG_SPLIT_NO_EMPTY) as $p)
+		if (ctype_digit($p) && (int)$p > 0) $ids[(int)$p] = (int)$p;
+
+	return array_values($ids);
+}
+
+
+// QUEM VÊ O PRÓPRIO SALDO (a tela Saldo, o extrato da própria conta): quem tem Beta Tester, como sempre, e todo cestante
+// de um núcleo de nucleos_com_saldo_aberto(). SÓ ISSO: a conta de outra pessoa segue as regras de pode_ver_conta_de(),
+// e o resto do módulo continua atrás de pode_ver_financeiro() — abrir o Saldo de um núcleo não abre tela da Rede a
+// ninguém, nem a quem tem Administrador ali.
+//
+// O núcleo é o da sessão, o do cadastro no login: a pergunta é feita em toda página, pelo menu, e ler o banco a cada
+// página custaria uma consulta a todo mundo. Quem muda de núcleo passa a valer no próximo login.
+function pode_ver_o_proprio_saldo($lista = null)
+{
+	if (pode_ver_financeiro()) return true;
+	if (empty($_SESSION['usr.id'])) return false;
+
+	$nuc = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : null;
+	if (!is_string($nuc) && !is_int($nuc)) return false;
+	if (!ctype_digit((string)$nuc) || (int)$nuc <= 0) return false;
+
+	return in_array((int)$nuc, nucleos_com_saldo_aberto($lista), true);
+}
+
+
 // Quem alcança a conta de quem. Escopo por núcleo IMPOSTO, não sugerido: em
 // cestantes.php:18 o núcleo é um padrão vindo de request_get, que outro núcleo na URL
 // contorna. Numa tela de dinheiro isso não serve, então o vínculo é conferido no banco.
@@ -1038,9 +1077,11 @@ function pode_ver_conta_de($usr_id)
 		if ($res && mysqli_num_rows($res)) return true;
 	}
 
-	// O próprio extrato (Saldo) continua atrás do Beta Tester.
-	if (!pode_ver_financeiro()) return false;
-	if (isset($_SESSION['usr.id']) && $_SESSION['usr.id'] == $usr_id) return true;   // o próprio
+	// O PRÓPRIO extrato (Saldo): quem tem Beta Tester e, desde 04/12/2026, os cestantes dos núcleos com o Saldo aberto
+	// (pode_ver_o_proprio_saldo()). Só a própria conta; a de outra pessoa não passa por aqui.
+	$sessao = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null;
+	if ((is_string($sessao) || is_int($sessao)) && ctype_digit((string)$sessao)
+	    && (int)$sessao === (int)$usr_id && pode_ver_o_proprio_saldo()) return true;   // o próprio
 
 	return false;
 }

@@ -42,6 +42,10 @@ define('GA_DOMAIN',"redeecologicario.org");  // exemplo: redeecologicario.org
 // abre para todos os cestantes, e qualquer outro valor (vazio, ou a linha ausente) deixa desligado.
 define('INFORMAR_PAGAMENTO', '');
 
+// Saldo (o próprio extrato) sem Beta Tester: ids dos núcleos cujos cestantes já veem o Saldo, separados por
+// vírgula (ex.: '5' ou '5,12'). Vazio, ou a linha ausente: só quem tem Beta Tester.
+define('SALDO_NUCLEOS', '');
+
 
 
 
