@@ -6844,6 +6844,132 @@ $ea_q = $ea($nuc_ea);
 executa_sql("DROP TEMPORARY TABLE pagamentos_informados");
 verifica("consulta que não roda é null", $ea_q === null);
 
+echo "\ncomprovante: a passada da noite\n";
+$tem_noite = function_exists('nome_do_comprovante') && function_exists('processa_comprovantes') && function_exists('comprovantes_a_enviar');
+$nm = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => 'Santa', 'cestante' => 'Ful/ano', 'valor' => 80.0,
+                                             'pin_id' => 7, 'tipo' => 'application/pdf')) : null;
+verifica("o nome do arquivo e a subpasta do mês", $nm === array('mes' => '2026-11', 'nome' => '2026-11-28 - Santa - Ful-ano - R$ 80,00 - aviso 7.pdf'),
+    json_encode($nm));
+$nm2 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => 'Santa', 'cestante' => str_repeat('a', 300), 'valor' => 1234.5,
+                                              'pin_id' => 7, 'tipo' => 'image/jpeg')) : null;
+verifica("nome comprido corta o nome da pessoa, nunca o fim", is_array($nm2) && mb_strlen($nm2['nome'], 'UTF-8') === 150
+    && substr($nm2['nome'], -strlen(' - R$ 1.234,50 - aviso 7.jpg')) === ' - R$ 1.234,50 - aviso 7.jpg', json_encode($nm2));
+$nm3 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => "Nucleo\\de\x01teste", 'cestante' => "Nome\nde teste", 'valor' => 5.0,
+                                              'pin_id' => 8, 'tipo' => 'image/png')) : null;
+verifica("barra invertida e caractere de controle não passam", is_array($nm3)
+    && $nm3['nome'] === '2026-11-28 - Nucleo-de teste - Nome de teste - R$ 5,00 - aviso 8.png', json_encode($nm3));
+
+// Avisos aprovados com cópia, de uma pessoa nova do núcleo A, e um transporte falso no lugar do Google:
+// ele anota quem foi chamado e responde o que o teste mandar (por padrão, um link do Drive).
+$ces_n = $pessoa_pi('pinoite', $nuc_pa);
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$aprovado_c = function ($informado, $aprovado, $dt, $decidido, $copia = true) use ($aviso_pi, $aprova, $linha_pi, $ces_n, $cx_pa, $png) {
+    $p = $aviso_pi($ces_n, $informado, '2026-11-27');
+    if ($copia) insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($p, 'image/png', "
+                       . strlen($png) . ", " . prep_para_bd($png) . ")");
+    $r = $aprova($p, $linha_pi($aprovado, $dt, $cx_pa), true);
+    executa_sql("UPDATE pagamentos_informados SET pin_dt_decisao = $decidido WHERE pin_id = $p");
+    return array('pin' => $p, 'tra' => (int)$r['tra_id'], 'estado' => $r['estado']);
+};
+$chamadas = array(); $envios = array();
+$falso = function ($respostas = array()) use (&$chamadas, &$envios) {
+    return function ($envio) use (&$chamadas, &$envios, $respostas) {
+        $pin = preg_match('/ - aviso (\d+)\.(jpg|png|pdf)$/', (string)$envio['nome'], $m) ? (int)$m[1] : 0;
+        $chamadas[] = $pin; $envios[$pin] = $envio;
+        return array_key_exists($pin, $respostas) ? $respostas[$pin]
+            : array('ok' => true, 'url' => 'https://drive.google.com/file/d/teste' . $pin . '/view');
+    };
+};
+$pin_de = function ($pin, $campo) { return valor_escalar("SELECT $campo FROM pagamentos_informados WHERE pin_id = " . (int)$pin); };
+$copias = function ($pin) { return (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = " . (int)$pin); };
+$tra_de = function ($tra, $campo) { return valor_escalar("SELECT $campo FROM transacoes WHERE tra_id = " . (int)$tra); };
+
+$A = $aprovado_c(12.00, 12.50, '2026-11-28', "NOW() - INTERVAL 10 MINUTE");   // aprovado com valor e dia corrigidos
+$C = $aprovado_c(13.00, 13.00, '2026-11-28', "NOW() - INTERVAL 11 MINUTE");
+executa_sql("UPDATE transacoes SET tra_comprovante = 'PIX 123' WHERE tra_id = " . (int)$C['tra']);
+$B = $aprovado_c(14.00, 14.00, '2026-11-28', "NOW() - INTERVAL 1 MINUTE");    // dentro do Desfazer
+$N3 = $aprovado_c(15.00, 15.00, '2026-11-28', "'2020-01-01 09:00:00'", false); // aprovado sem cópia
+$N4 = $aprovado_c(16.00, 16.00, '2026-11-28', "'2020-01-01 09:01:00'");        // já foi ao Drive
+executa_sql("UPDATE pagamentos_informados SET pin_drive = 'https://drive.google.com/file/d/antes/view' WHERE pin_id = " . (int)$N4['pin']);
+$N1 = $aviso_pi($ces_n, 17.00, '2026-11-27');                                    // aguardando, com cópia
+insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($N1, 'image/png', 4, 'abcd')");
+$N2 = insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_dt_decisao)
+              VALUES ($ces_n, 18, '2026-11-27', 'recusado', '2020-01-01 09:02:00')");   // recusado, com cópia
+insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($N2, 'image/png', 4, 'abcd')");
+verifica("fixture: os avisos aprovados", $A['estado'] === 'aprovado' && $C['estado'] === 'aprovado' && $B['estado'] === 'aprovado'
+    && $N3['estado'] === 'aprovado' && $N4['estado'] === 'aprovado');
+
+$r1 = $tem_noite ? processa_comprovantes(50, $falso()) : null;
+verifica("a passada leva o aprovado fora do Desfazer: link no aviso e no pagamento, cópia apagada", is_array($r1)
+    && $pin_de($A['pin'], 'pin_drive') === 'https://drive.google.com/file/d/teste' . $A['pin'] . '/view'
+    && $pin_de($A['pin'], 'pin_drive_erro') === null && $copias($A['pin']) === 0
+    && $tra_de($A['tra'], 'tra_comprovante') === 'https://drive.google.com/file/d/teste' . $A['pin'] . '/view', json_encode($r1));
+verifica("com o rastro de quem aprovou", (int)$tra_de($A['tra'], 'tra_usr_alteracao') === (int)$fin_pa && $tra_de($A['tra'], 'tra_dt_alteracao') !== null);
+verifica("o envio leva o mês, o nome com o dia e o valor do pagamento, o tipo e o arquivo em base64",
+    isset($envios[$A['pin']]) && $envios[$A['pin']]['mes'] === '2026-11'
+    && $envios[$A['pin']]['nome'] === '2026-11-28 - nucpi_a - pinoite de teste - R$ 12,50 - aviso ' . $A['pin'] . '.png'
+    && $envios[$A['pin']]['tipo'] === 'image/png' && $envios[$A['pin']]['conteudo'] === base64_encode($png),
+    json_encode(isset($envios[$A['pin']]) ? array_diff_key($envios[$A['pin']], array('conteudo' => 1)) : null));
+verifica("comprovante já preenchido no pagamento fica; o aviso guarda o link e a cópia sai",
+    $tra_de($C['tra'], 'tra_comprovante') === 'PIX 123' && $tra_de($C['tra'], 'tra_usr_alteracao') === null
+    && $pin_de($C['pin'], 'pin_drive') !== null && $copias($C['pin']) === 0);
+verifica("dentro do Desfazer, aguardando, recusado, sem cópia ou já no Drive: ninguém chama",
+    !array_intersect(array($B['pin'], $N1, $N2, $N3['pin'], $N4['pin']), $chamadas) && $copias($B['pin']) === 1, json_encode($chamadas));
+
+$D = $aprovado_c(21.00, 21.00, '2026-11-28', "'2020-01-02 10:00:00'");
+$E = $aprovado_c(22.00, 22.00, '2026-11-28', "'2020-01-02 10:01:00'");
+$F = $aprovado_c(23.00, 23.00, '2026-11-28', "'2020-01-02 10:02:00'");
+$chamadas = array();
+$r2 = $tem_noite ? processa_comprovantes(50, $falso(array(
+    $D['pin'] => array('ok' => false, 'erro' => 'cota ' . str_repeat('x', 300)),
+    $E['pin'] => null,                                                               // HTML, ou nada
+    $F['pin'] => array('ok' => true, 'url' => 'https://evil.example/x')))) : null;
+$falhou_bem = function ($a) use ($pin_de, $copias, $tra_de) {
+    return (int)$pin_de($a['pin'], 'pin_drive_tentativas') === 1 && $pin_de($a['pin'], 'pin_drive') === null
+        && (string)$pin_de($a['pin'], 'pin_drive_erro') !== '' && mb_strlen((string)$pin_de($a['pin'], 'pin_drive_erro'), 'UTF-8') <= 200
+        && $copias($a['pin']) === 1 && in_array($tra_de($a['tra'], 'tra_comprovante'), array(null, ''), true); };
+verifica("o script recusa, não responde JSON ou manda link fora do Drive: tentativa + 1, erro, cópia mantida",
+    $falhou_bem($D) && $falhou_bem($E) && $falhou_bem($F) && strpos((string)$pin_de($D['pin'], 'pin_drive_erro'), 'cota') !== false,
+    json_encode(array($pin_de($D['pin'], 'pin_drive_erro'), $pin_de($E['pin'], 'pin_drive_erro'), $pin_de($F['pin'], 'pin_drive_erro'))));
+verifica("e as falhas voltam na resposta da passada", is_array($r2) && count(array_intersect(array($D['pin'], $E['pin'], $F['pin']),
+    array_map(function ($f) { return $f['pin_id']; }, $r2['falhas']))) === 3, json_encode($r2));
+executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin IN (" . $D['pin'] . "," . $E['pin'] . "," . $F['pin'] . ")");
+
+$G1 = $aprovado_c(31.00, 31.00, '2026-11-28', "'2020-01-03 10:00:00'");
+$G2 = $aprovado_c(32.00, 32.00, '2026-11-28', "'2020-01-03 10:01:00'");
+$G3 = $aprovado_c(33.00, 33.00, '2026-11-28', "'2020-01-03 10:02:00'");
+$chamadas = array();
+$r3 = $tem_noite ? processa_comprovantes(50, $falso(array($G2['pin'] => array('ok' => false, 'erro' => 'falhou')))) : null;
+verifica("o segundo de três falha: o primeiro e o terceiro ficam gravados",
+    $pin_de($G1['pin'], 'pin_drive') !== null && $pin_de($G2['pin'], 'pin_drive') === null && $pin_de($G3['pin'], 'pin_drive') !== null
+    && $copias($G2['pin']) === 1, json_encode($r3));
+executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . $G2['pin']);
+
+$L1 = $aprovado_c(41.00, 41.00, '2026-11-28', "'2020-01-04 10:00:00'");
+$L2 = $aprovado_c(42.00, 42.00, '2026-11-28', "'2020-01-04 10:01:00'");
+$L3 = $aprovado_c(43.00, 43.00, '2026-11-28', "'2020-01-04 10:02:00'");
+$chamadas = array();
+if ($tem_noite) processa_comprovantes(2, $falso());
+verifica("o limite da passada: dois, do mais antigo", $chamadas === array($L1['pin'], $L2['pin']), json_encode($chamadas));
+executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . $L3['pin']);
+
+$K = array();
+for ($k = 0; $k < 4; $k++) $K[] = $aprovado_c(51.00 + $k, 51.00 + $k, '2026-11-28', "'2020-01-05 10:0$k:00'");
+$chamadas = array();
+$r5 = $tem_noite ? processa_comprovantes(50, $falso(array_fill_keys(array_map(function ($x) { return $x['pin']; }, $K),
+                                                                   array('ok' => false, 'erro' => 'fora do ar')))) : null;
+verifica("três falhas seguidas param a passada: o quarto fica para a noite seguinte",
+    $chamadas === array($K[0]['pin'], $K[1]['pin'], $K[2]['pin']) && is_array($r5) && $r5['parou'] === true
+    && (int)$pin_de($K[3]['pin'], 'pin_drive_tentativas') === 0, json_encode(array($chamadas, $r5)));
+verifica("sem endereço do script, o envio de verdade não sai", function_exists('envia_ao_drive')
+    && envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), '', 'abc')['ok'] === false
+    && envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), 'http://exemplo.org/x', 'abc')['ok'] === false);
+$rec = function_exists('envia_ao_drive')
+    ? envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), 'https://127.0.0.1:9/x', 'abc') : null;
+verifica("servidor que não atende vira erro com o motivo, e não exceção", is_array($rec) && $rec['ok'] === false
+    && strpos((string)$rec['erro'], 'curl') === 0, json_encode($rec));
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
