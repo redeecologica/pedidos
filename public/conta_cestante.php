@@ -6,6 +6,7 @@
   // essa morreria por redeclaração de função.
   require_once(__DIR__ . "/financeiro.inc.php");
   require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
+  require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante dos pagamentos informados (etapa 2)
 
   $usr_id = request_get("usr_id", isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : "");
 
@@ -156,6 +157,10 @@
   // aqui só se escolhe o que desenhar para cada estado.
   $extrato = extrato_do_cestante($usr_id);
   $resumo  = resumo_do_extrato($extrato);
+  // Os comprovantes que a passada da noite levou ao Drive: para quem não aprova pagamento, "comprovante
+  // guardado" no lugar do link (comprovantes_guardados_de()). Consulta que não roda deixa os links como
+  // sempre foram.
+  $comprovantes_guardados = pode_lancar_pagamento() ? array() : (comprovantes_guardados_de($usr_id) ?: array());
 
 
   // Uma consulta recusada basta para a tela calar sobre dinheiro, seja a do nome, seja a
@@ -332,7 +337,12 @@
 			  // comprovante_como_link() recusa o resto, inclusive javascript:.
 			  $comp      = trim((string)$linha['comprovante']);
 			  $comp_link = comprovante_como_link($comp);
-			  if ($comp_link !== '') { ?>
+			  // O comprovante que a pessoa anexou ao informar o pagamento, já no Drive da Rede: o link abre só
+			  // para quem tem a pasta, então quem não aprova pagamento lê só que ele está guardado.
+			  if ($comp_link !== '' && !empty($linha['tra_id']) && isset($comprovantes_guardados[(int)$linha['tra_id']])
+			      && $comprovantes_guardados[(int)$linha['tra_id']] === $comp) { ?>
+			  <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> comprovante guardado</small>
+			<?php } else if ($comp_link !== '') { ?>
 			  <br><small><a href="<?php echo(h($comp_link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
 			<?php } else if ($comp !== '') { ?>
 			  <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($comp)); ?></small>

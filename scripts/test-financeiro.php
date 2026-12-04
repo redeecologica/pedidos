@@ -6968,6 +6968,14 @@ $rec = function_exists('envia_ao_drive')
     ? envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), 'https://127.0.0.1:9/x', 'abc') : null;
 verifica("servidor que não atende vira erro com o motivo, e não exceção", is_array($rec) && $rec['ok'] === false
     && strpos((string)$rec['erro'], 'curl') === 0, json_encode($rec));
+
+echo "\ncomprovante: o Saldo de quem pagou\n";
+$cg = function ($usr) { return function_exists('comprovantes_guardados_de') ? comprovantes_guardados_de($usr) : 'x'; };
+$g_n = $cg($ces_n);
+verifica("os pagamentos de quem pagou cujo comprovante a passada levou ao Drive, com o link",
+    is_array($g_n) && isset($g_n[$A['tra']]) && $g_n[$A['tra']] === 'https://drive.google.com/file/d/teste' . $A['pin'] . '/view'
+    && !isset($g_n[$D['tra']]), json_encode($g_n));
+verifica("quem não tem nenhum dá lista vazia; id que não é id dá null", $cg($ces_pb) === array() && $cg('1 abc') === null);
 $_SESSION = $sessao_pi;
 
 mysqli_rollback($conn_link);

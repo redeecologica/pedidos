@@ -403,3 +403,24 @@ function envia_ao_drive($envio, $url = null, $segredo = null)
 
 	return $j;
 }
+
+
+// OS COMPROVANTES QUE A PASSADA DA NOITE LEVOU AO DRIVE, dos pagamentos de uma pessoa: o Saldo de quem
+// pagou mostra "comprovante guardado" no lugar desses links, que abrem só para quem tem a pasta — para os
+// outros, levariam à página do Google que pede acesso. O link que alguém pôs à mão continua link.
+//
+// CONTRATO: array(tra_id => link); null quando o id não serve ou a consulta não roda.
+function comprovantes_guardados_de($usr_id)
+{
+	$usr = id_informado($usr_id);
+	if (!$usr) return null;
+
+	$res = executa_sql("SELECT pin_tra, pin_drive FROM pagamentos_informados WHERE pin_usr = " . prep_para_bd($usr)
+	                 . " AND pin_tra IS NOT NULL AND pin_drive IS NOT NULL");
+	if (!$res) return null;
+
+	$guardados = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC)) $guardados[(int)$r['pin_tra']] = (string)$r['pin_drive'];
+
+	return $guardados;
+}
