@@ -1,13 +1,17 @@
 // O COMPROVANTE DO PAGAMENTO INFORMADO, no Drive da conta de finanças da Rede (etapa 2).
 //
 // O sistema de pedidos (public/cron_comprovantes.php, toda noite) manda aqui, por POST JSON, o comprovante
-// de cada pagamento informado e aprovado: {segredo, mes: 'AAAA-MM', nome, tipo, conteudo em base64}. O
-// script guarda o arquivo na subpasta do mês, dentro da pasta dos comprovantes, e devolve o link:
-// {ok: true, url}. Qualquer problema devolve {ok: false, erro}.
+// de cada pagamento informado e aprovado: {segredo, nucleo, mes: 'AAAA-MM', nome, tipo, conteudo em
+// base64}. O script guarda o arquivo em <núcleo>/<AAAA-MM>, dentro da pasta dos comprovantes — a pasta do
+// núcleo do cestante e, dentro dela, a do mês do pagamento —, e devolve o link: {ok: true, url}. Qualquer
+// problema devolve {ok: false, erro}.
 //
-// Um arquivo de mesmo nome na subpasta não é gravado de novo: o script devolve o link dele. O nome termina
-// no número do aviso, então isso cobre a resposta que se perdeu na volta e a nova tentativa da noite
-// seguinte.
+// As pastas dos núcleos e dos meses o script cria sozinho, com o nome curto do núcleo como está no
+// sistema. Uma pasta feita à mão só é usada se tiver exatamente esse nome.
+//
+// Um arquivo de mesmo nome na pasta do mês não é gravado de novo: o script devolve o link dele. O nome
+// termina no número do aviso, então isso cobre a resposta que se perdeu na volta e a nova tentativa da
+// noite seguinte.
 //
 // O que ele nunca faz: procurar fora da pasta dos comprovantes, ler o conteúdo de um arquivo, apagar.
 //
@@ -42,17 +46,22 @@ function doPost(e) {
     if (TIPOS.indexOf(j.tipo) < 0) return saida({ok: false, erro: 'tipo'});
     var mes = String(j.mes || '');
     if (!/^\d{4}-\d{2}$/.test(mes)) return saida({ok: false, erro: 'mes'});
+    // Antes do conteúdo: a sonda da implantação manda o núcleo e o conteúdo vazios, e esta versão responde
+    // "nucleo" — a anterior, sem a pasta do núcleo, responderia "conteudo". Nenhuma das duas grava nada.
+    var nucleo = String(j.nucleo || '');
+    if (!nucleo || nucleo.length > 100 || /[\/\\\u0000-\u001f\u007f]/.test(nucleo)) return saida({ok: false, erro: 'nucleo'});
     var nome = String(j.nome || '');
     if (!nome || nome.length > 150 || /[\/\\\u0000-\u001f\u007f]/.test(nome)) return saida({ok: false, erro: 'nome'});
     var bytes = Utilities.base64Decode(String(j.conteudo || ''));
     if (!bytes.length) return saida({ok: false, erro: 'conteudo'});
 
-    // Uma passada por vez cria a subpasta e o arquivo: duas chamadas juntas não fazem dois "2026-11", nem
-    // dois arquivos de mesmo nome.
+    // Uma chamada por vez cria as pastas e o arquivo: duas juntas não fazem duas pastas do mesmo núcleo,
+    // dois "2026-11" no mesmo núcleo, nem dois arquivos de mesmo nome.
     var trava = LockService.getScriptLock();
     trava.waitLock(30000);
     try {
-      var pasta = subpasta(DriveApp.getFolderById(props.getProperty('PASTA_ID')), mes);
+      var raiz = DriveApp.getFolderById(props.getProperty('PASTA_ID'));
+      var pasta = subpasta(subpasta(raiz, nucleo), mes);
       var iguais = pasta.getFilesByName(nome);
       if (iguais.hasNext()) return saida({ok: true, url: iguais.next().getUrl()});
       var arquivo = pasta.createFile(Utilities.newBlob(bytes, j.tipo, nome));
@@ -65,10 +74,11 @@ function doPost(e) {
   }
 }
 
-// A subpasta 'AAAA-MM' dentro da pasta dos comprovantes, achada ou criada.
-function subpasta(raiz, mes) {
-  var achadas = raiz.getFoldersByName(mes);
-  return achadas.hasNext() ? achadas.next() : raiz.createFolder(mes);
+// A pasta de nome dado dentro de outra, achada ou criada: a do núcleo na pasta dos comprovantes, a do mês
+// na do núcleo.
+function subpasta(pai, nome) {
+  var achadas = pai.getFoldersByName(nome);
+  return achadas.hasNext() ? achadas.next() : pai.createFolder(nome);
 }
 
 function saida(o) {

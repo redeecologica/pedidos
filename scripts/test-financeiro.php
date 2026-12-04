@@ -6860,7 +6860,8 @@ echo "\ncomprovante: a passada da noite\n";
 $tem_noite = function_exists('nome_do_comprovante') && function_exists('processa_comprovantes') && function_exists('comprovantes_a_enviar');
 $nm = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => 'Santa', 'cestante' => 'Ful/ano', 'valor' => 80.0,
                                              'pin_id' => 7, 'tipo' => 'application/pdf')) : null;
-verifica("o nome do arquivo e a subpasta do mês", $nm === array('mes' => '2026-11', 'nome' => '2026-11-28 - Santa - Ful-ano - R$ 80,00 - aviso 7.pdf'),
+verifica("o nome do arquivo e as pastas: a do núcleo e, dentro dela, a do mês",
+    $nm === array('nucleo' => 'Santa', 'mes' => '2026-11', 'nome' => '2026-11-28 - Santa - Ful-ano - R$ 80,00 - aviso 7.pdf'),
     json_encode($nm));
 $nm2 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => 'Santa', 'cestante' => str_repeat('a', 300), 'valor' => 1234.5,
                                               'pin_id' => 7, 'tipo' => 'image/jpeg')) : null;
@@ -6868,8 +6869,23 @@ verifica("nome comprido corta o nome da pessoa, nunca o fim", is_array($nm2) && 
     && substr($nm2['nome'], -strlen(' - R$ 1.234,50 - aviso 7.jpg')) === ' - R$ 1.234,50 - aviso 7.jpg', json_encode($nm2));
 $nm3 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => "Nucleo\\de\x01teste", 'cestante' => "Nome\nde teste", 'valor' => 5.0,
                                               'pin_id' => 8, 'tipo' => 'image/png')) : null;
-verifica("barra invertida e caractere de controle não passam", is_array($nm3)
-    && $nm3['nome'] === '2026-11-28 - Nucleo-de teste - Nome de teste - R$ 5,00 - aviso 8.png', json_encode($nm3));
+verifica("barra invertida e caractere de controle não passam, no nome nem na pasta", is_array($nm3)
+    && $nm3['nome'] === '2026-11-28 - Nucleo-de teste - Nome de teste - R$ 5,00 - aviso 8.png'
+    && isset($nm3['nucleo']) && $nm3['nucleo'] === 'Nucleo-de teste', json_encode($nm3));
+$nm4 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => null, 'cestante' => 'Fulano', 'valor' => 5.0,
+                                              'pin_id' => 9, 'tipo' => 'image/png')) : null;
+verifica("cestante sem núcleo vai para a pasta 'sem núcleo'", is_array($nm4) && isset($nm4['nucleo']) && $nm4['nucleo'] === 'sem núcleo',
+    json_encode($nm4));
+// A pasta tem teto próprio (o script recusa acima de 100), tirado antes do corte que faz o núcleo caber no
+// nome do arquivo: esse corte depende do valor e do número do aviso, e daria pastas diferentes a um núcleo só.
+$nm5 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => str_repeat('ú', 300), 'cestante' => 'Fulano',
+                                              'valor' => 5.0, 'pin_id' => 9, 'tipo' => 'image/png')) : null;
+$nm6 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => str_repeat('ú', 300), 'cestante' => 'Fulano',
+                                              'valor' => 1234567.89, 'pin_id' => 123456, 'tipo' => 'application/pdf')) : null;
+verifica("núcleo de nome comprido: a pasta para em 100 caracteres, a mesma para qualquer valor e aviso",
+    is_array($nm5) && is_array($nm6) && isset($nm5['nucleo'], $nm6['nucleo']) && $nm5['nucleo'] === str_repeat('ú', 100)
+    && $nm6['nucleo'] === $nm5['nucleo'] && mb_strlen($nm5['nome'], 'UTF-8') <= 150 && mb_strlen($nm6['nome'], 'UTF-8') <= 150,
+    json_encode(array($nm5, $nm6)));
 
 // Avisos aprovados com cópia, de uma pessoa nova do núcleo A, e um transporte falso no lugar do Google:
 // ele anota quem foi chamado e responde o que o teste mandar (por padrão, um link do Drive).
@@ -6917,8 +6933,8 @@ verifica("a passada leva o aprovado fora do Desfazer: link no aviso e no pagamen
     && $pin_de($A['pin'], 'pin_drive_erro') === null && $copias($A['pin']) === 0
     && $tra_de($A['tra'], 'tra_comprovante') === 'https://drive.google.com/file/d/teste' . $A['pin'] . '/view', json_encode($r1));
 verifica("com o rastro de quem aprovou", (int)$tra_de($A['tra'], 'tra_usr_alteracao') === (int)$fin_pa && $tra_de($A['tra'], 'tra_dt_alteracao') !== null);
-verifica("o envio leva o mês, o nome com o dia e o valor do pagamento, o tipo e o arquivo em base64",
-    isset($envios[$A['pin']]) && $envios[$A['pin']]['mes'] === '2026-11'
+verifica("o envio leva a pasta do núcleo do cestante, o mês, o nome com o dia e o valor do pagamento, o tipo e o arquivo em base64",
+    isset($envios[$A['pin']]['nucleo']) && $envios[$A['pin']]['nucleo'] === 'nucpi_a' && $envios[$A['pin']]['mes'] === '2026-11'
     && $envios[$A['pin']]['nome'] === '2026-11-28 - nucpi_a - pinoite de teste - R$ 12,50 - aviso ' . $A['pin'] . '.png'
     && $envios[$A['pin']]['tipo'] === 'image/png' && $envios[$A['pin']]['conteudo'] === base64_encode($png),
     json_encode(isset($envios[$A['pin']]) ? array_diff_key($envios[$A['pin']], array('conteudo' => 1)) : null));
@@ -6973,6 +6989,19 @@ $r5 = $tem_noite ? processa_comprovantes(50, $falso(array_fill_keys(array_map(fu
 verifica("três falhas seguidas param a passada: o quarto fica para a noite seguinte",
     $chamadas === array($K[0]['pin'], $K[1]['pin'], $K[2]['pin']) && is_array($r5) && $r5['parou'] === true
     && (int)$pin_de($K[3]['pin'], 'pin_drive_tentativas') === 0, json_encode(array($chamadas, $r5)));
+executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . $K[3]['pin']);
+
+// A pasta é a do núcleo do CESTANTE, lido do cadastro dele na hora do envio, e não a de quem aprovou: aqui
+// quem aprova é do núcleo A, e o cestante passa para o B antes da passada.
+$M = $aprovado_c(61.00, 61.00, '2026-11-28', "'2020-01-06 10:00:00'");
+executa_sql("UPDATE usuarios SET usr_nuc = $nuc_pb WHERE usr_id = $ces_n");
+$chamadas = array(); $envios = array();
+if ($tem_noite) processa_comprovantes(50, $falso());
+executa_sql("UPDATE usuarios SET usr_nuc = $nuc_pa WHERE usr_id = $ces_n");
+verifica("a pasta é a do núcleo do cestante no cadastro, e não a de quem aprovou",
+    isset($envios[$M['pin']]['nucleo']) && $envios[$M['pin']]['nucleo'] === 'nucpi_b'
+    && strpos((string)$envios[$M['pin']]['nome'], ' - nucpi_b - ') !== false,
+    json_encode(isset($envios[$M['pin']]) ? array_diff_key($envios[$M['pin']], array('conteudo' => 1)) : null));
 verifica("sem endereço do script, o envio de verdade não sai", function_exists('envia_ao_drive')
     && envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), '', 'abc')['ok'] === false
     && envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), 'http://exemplo.org/x', 'abc')['ok'] === false);
@@ -6980,6 +7009,17 @@ $rec = function_exists('envia_ao_drive')
     ? envia_ao_drive(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), 'https://127.0.0.1:9/x', 'abc') : null;
 verifica("servidor que não atende vira erro com o motivo, e não exceção", is_array($rec) && $rec['ok'] === false
     && strpos((string)$rec['erro'], 'curl') === 0, json_encode($rec));
+// O corpo do POST é o que o script recebe: o transporte falso acima não o vê, então ele tem teste próprio.
+$cp = function_exists('corpo_do_envio')
+    ? corpo_do_envio(array('nucleo' => 'Grajaú', 'mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), " abc \n")
+    : null;
+verifica("o corpo do POST: o segredo sem espaços nas pontas, a pasta do núcleo, o mês, o nome, o tipo e o conteúdo",
+    is_string($cp) && json_decode($cp, true) === array('segredo' => 'abc', 'nucleo' => 'Grajaú', 'mes' => '2026-11', 'nome' => 'x.png',
+                                                        'tipo' => 'image/png', 'conteudo' => 'eA=='), (string)$cp);
+$cp2 = function_exists('corpo_do_envio')
+    ? corpo_do_envio(array('mes' => '2026-11', 'nome' => 'x.png', 'tipo' => 'image/png', 'conteudo' => 'eA=='), 'abc') : null;
+verifica("envio sem a pasta do núcleo vai com ela vazia, e o script recusa: nunca cai na raiz da pasta",
+    is_string($cp2) && is_array(json_decode($cp2, true)) && json_decode($cp2, true)['nucleo'] === '', (string)$cp2);
 
 echo "\ncomprovante: o Saldo de quem pagou\n";
 $cg = function ($usr) { return function_exists('comprovantes_guardados_de') ? comprovantes_guardados_de($usr) : 'x'; };

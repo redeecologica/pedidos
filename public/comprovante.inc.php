@@ -173,17 +173,20 @@ if (!defined('COMPROVANTES_POR_PASSADA'))   define('COMPROVANTES_POR_PASSADA', 5
 if (!defined('FALHAS_SEGUIDAS_PARA_PARAR')) define('FALHAS_SEGUIDAS_PARA_PARAR', 3);
 
 
-// O NOME DO ARQUIVO NO DRIVE e a subpasta do mês, os dois pelo dia do pagamento:
-// 'AAAA-MM-DD - <núcleo> - <nome> - R$ 80,00 - aviso <pin>.<ext>', em 'AAAA-MM'. O número do aviso faz o
-// nome único, e é por ele que o script reconhece um arquivo que já recebeu — a resposta que se perdeu na
-// volta, a nova tentativa da noite seguinte.
+// O NOME DO ARQUIVO NO DRIVE e as pastas onde ele fica: a do núcleo do cestante e, dentro dela, a do mês
+// do pagamento. 'AAAA-MM-DD - <núcleo> - <nome> - R$ 80,00 - aviso <pin>.<ext>', em '<núcleo>/AAAA-MM'.
+// O número do aviso faz o nome único, e é por ele que o script reconhece um arquivo que já recebeu — a
+// resposta que se perdeu na volta, a nova tentativa da noite seguinte. O núcleo segue no nome do arquivo:
+// baixado, ele ainda diz de onde veio.
 //
-// O script recusa nome com '/', '\' ou caractere de controle, e acima de 150 caracteres: as barras viram
-// '-', o controle vira espaço, e o que passa do limite sai do nome da pessoa, nunca do fim, que tem o
-// valor e o número do aviso.
+// O script recusa nome e pasta com '/', '\' ou caractere de controle, o nome acima de 150 caracteres e a
+// pasta acima de 100: as barras viram '-', o controle vira espaço, e o que passa do limite do nome sai do
+// nome da pessoa, nunca do fim, que tem o valor e o número do aviso. A pasta tem o seu teto antes do corte
+// que faz o núcleo caber no nome: esse corte depende do valor e do aviso, e daria pastas diferentes a um
+// núcleo só.
 //
-// CONTRATO: array('mes' => 'AAAA-MM', 'nome' => string). $a traz 'dt' (Y-m-d), 'nucleo', 'cestante',
-// 'valor', 'pin_id' e 'tipo'.
+// CONTRATO: array('nucleo' => a pasta do núcleo, 'mes' => 'AAAA-MM', 'nome' => string). $a traz 'dt'
+// (Y-m-d), 'nucleo', 'cestante', 'valor', 'pin_id' e 'tipo'.
 function nome_do_comprovante($a)
 {
 	$limpa = function ($t, $se_vazio) {
@@ -198,6 +201,7 @@ function nome_do_comprovante($a)
 
 	$dt       = (string)$a['dt'];
 	$nucleo   = $limpa($a['nucleo'], 'sem núcleo');
+	$pasta    = $corta($nucleo, 100);
 	$cestante = $limpa($a['cestante'], 'sem nome');
 	$fim      = ' - R$ ' . formata_moeda((float)$a['valor']) . ' - aviso ' . (int)$a['pin_id'] . '.'
 	          . (isset($extensao[$a['tipo']]) ? $extensao[$a['tipo']] : 'bin');
@@ -206,7 +210,7 @@ function nome_do_comprovante($a)
 	if ($sobra < 1) { $nucleo = $corta($nucleo, $medida($nucleo) + $sobra - 1); $sobra = 1; }   // núcleo de nome absurdo
 	if ($medida($cestante) > $sobra) $cestante = $corta($cestante, $sobra);
 
-	return array('mes' => substr($dt, 0, 7), 'nome' => $dt . ' - ' . $nucleo . ' - ' . $cestante . $fim);
+	return array('nucleo' => $pasta, 'mes' => substr($dt, 0, 7), 'nome' => $dt . ' - ' . $nucleo . ' - ' . $cestante . $fim);
 }
 
 
@@ -321,7 +325,7 @@ function grava_envio_ao_drive($pin, $url)
 
 // A PASSADA. Cada aviso tem a sua transação: o que já foi fica gravado, e uma queda no meio deixa o resto
 // para a noite seguinte. $envia é quem fala com o Google — envia_ao_drive(), ou o transporte falso do
-// teste —, e recebe array('mes', 'nome', 'tipo', 'conteudo' em base64).
+// teste —, e recebe array('nucleo', 'mes', 'nome', 'tipo', 'conteudo' em base64).
 //
 // Na falha, a cópia fica, a tentativa soma 1 e o erro fica anotado: é o que o bloco de aprovação mostra
 // a partir da segunda (envios_atrasados()), e o que o cron escreve no STDERR.
@@ -346,8 +350,8 @@ function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null
 		$res  = executa_sql("SELECT cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($a['pin_id']));
 		$r    = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
 		$resposta = $r
-			? call_user_func($envia, array('mes' => $nome['mes'], 'nome' => $nome['nome'], 'tipo' => $a['tipo'],
-			                               'conteudo' => base64_encode($r[0])))
+			? call_user_func($envia, array('nucleo' => $nome['nucleo'], 'mes' => $nome['mes'], 'nome' => $nome['nome'],
+			                               'tipo' => $a['tipo'], 'conteudo' => base64_encode($r[0])))
 			: array('ok' => false, 'erro' => 'a cópia não foi lida do banco');
 		unset($r);
 
@@ -362,6 +366,20 @@ function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null
 	}
 
 	return array('enviados' => $enviados, 'falhas' => $falhas, 'parou' => $parou);
+}
+
+
+// O CORPO DO POST que o script do Google recebe: o segredo sem espaços nas pontas, a pasta do núcleo, o
+// mês, o nome, o tipo e o arquivo em base64. Sem a pasta do núcleo, ela vai vazia e o script recusa: o
+// arquivo nunca cai solto na pasta dos comprovantes.
+//
+// CONTRATO: o JSON (string); false quando não vira JSON.
+function corpo_do_envio($envio, $segredo)
+{
+	return json_encode(array('segredo' => trim((string)$segredo),
+	                         'nucleo'  => isset($envio['nucleo']) ? $envio['nucleo'] : '',
+	                         'mes'     => $envio['mes'], 'nome' => $envio['nome'],
+	                         'tipo'    => $envio['tipo'], 'conteudo' => $envio['conteudo']));
 }
 
 
@@ -380,8 +398,7 @@ function envia_ao_drive($envio, $url = null, $segredo = null)
 	if (stripos($url, 'https://') !== 0)  return array('ok' => false, 'erro' => 'o endereço do script tem de ser https');
 	if (!function_exists('curl_init'))   return array('ok' => false, 'erro' => 'o PHP não tem curl');
 
-	$corpo = json_encode(array('segredo' => trim($segredo), 'mes' => $envio['mes'], 'nome' => $envio['nome'],
-	                           'tipo' => $envio['tipo'], 'conteudo' => $envio['conteudo']));
+	$corpo = corpo_do_envio($envio, $segredo);
 	if ($corpo === false) return array('ok' => false, 'erro' => 'o envio não virou JSON');
 
 	$ch = curl_init($url);

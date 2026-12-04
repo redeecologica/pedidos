@@ -48,7 +48,8 @@ if ($simulacao || !$ligado)
 		if (!$ligado) echo "(DRIVE_SCRIPT_URL ou DRIVE_SCRIPT_SEGREDO vazias no settings.php: a passada de verdade não enviaria nada)\n";
 		foreach ($lista as $a) {
 			$n = nome_do_comprovante($a);
-			echo "enviaria o aviso " . $a['pin_id'] . " (" . $a['tipo'] . ", " . $a['bytes'] . " bytes): " . $n['mes'] . "/" . $n['nome'] . "\n";
+			echo "enviaria o aviso " . $a['pin_id'] . " (" . $a['tipo'] . ", " . $a['bytes'] . " bytes): "
+			   . $n['nucleo'] . "/" . $n['mes'] . "/" . $n['nome'] . "\n";
 		}
 		echo count($lista) . " comprovante(s) nesta passada.\n";
 		exit(0);
