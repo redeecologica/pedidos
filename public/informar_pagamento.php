@@ -255,28 +255,37 @@
         });
         return;
       }
+      // O canvas também pode falhar sem avisar — memória curta no celular, imagem que o navegador não deixa
+      // exportar —, e a exceção deixaria o botão preso em "Enviando…": qualquer falha vira o pedido do
+      // print ou do PDF.
       var url = URL.createObjectURL(arquivo), img = new Image();
-      img.onerror = function () { URL.revokeObjectURL(url); pronto(NAO_ABRE); };
+      var falhou = function () { URL.revokeObjectURL(url); pronto(NAO_ABRE); };
+      img.onerror = falhou;
       img.onload = function () {
-        var l = img.naturalWidth, a = img.naturalHeight;
-        if (!l || !a) { URL.revokeObjectURL(url); pronto(NAO_ABRE); return; }
-        var escala = Math.min(1, 1600 / Math.max(l, a));
-        var tela = document.createElement("canvas");
-        tela.width = Math.max(1, Math.round(l * escala));
-        tela.height = Math.max(1, Math.round(a * escala));
-        var ctx = tela.getContext("2d");
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(0, 0, tela.width, tela.height);
-        ctx.drawImage(img, 0, 0, tela.width, tela.height);
-        URL.revokeObjectURL(url);
-        tela.toBlob(function (jpeg) {
-          if (!jpeg) { pronto(NAO_ABRE); return; }
-          if (jpeg.size > LIMITE) { pronto("A foto passa de 2 MB. Mande um print da tela ou o PDF do comprovante."); return; }
-          em_base64(jpeg, function (b64) {
-            if (b64 === null) pronto(NAO_ABRE);
-            else pronto(null, { tipo: "image/jpeg", conteudo: b64 });
-          });
-        }, "image/jpeg", 0.8);
+        try {
+          var l = img.naturalWidth, a = img.naturalHeight;
+          if (!l || !a) { falhou(); return; }
+          var escala = Math.min(1, 1600 / Math.max(l, a));
+          var tela = document.createElement("canvas");
+          tela.width = Math.max(1, Math.round(l * escala));
+          tela.height = Math.max(1, Math.round(a * escala));
+          var ctx = tela.getContext("2d");
+          if (!ctx) { falhou(); return; }
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, tela.width, tela.height);
+          ctx.drawImage(img, 0, 0, tela.width, tela.height);
+          URL.revokeObjectURL(url);
+          tela.toBlob(function (jpeg) {
+            try {
+              if (!jpeg) { pronto(NAO_ABRE); return; }
+              if (jpeg.size > LIMITE) { pronto("A foto passa de 2 MB. Mande um print da tela ou o PDF do comprovante."); return; }
+              em_base64(jpeg, function (b64) {
+                if (b64 === null) pronto(NAO_ABRE);
+                else pronto(null, { tipo: "image/jpeg", conteudo: b64 });
+              });
+            } catch (e) { pronto(NAO_ABRE); }
+          }, "image/jpeg", 0.8);
+        } catch (e) { falhou(); }
       };
       img.src = url;
     }
