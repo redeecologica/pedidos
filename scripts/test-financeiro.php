@@ -6670,6 +6670,31 @@ verifica("as duas valem: uma pergunta só, com os dois textos, a do aviso primei
     && strpos($as_duas, texto_do_pagamento_repetido('Fulano', 80.00, '2026-11-28', '2026-11-29')) !== false, (string)$as_duas);
 $_SESSION = $sessao_pi;
 
+// ---- O selo "novo" do informar (04/12/2026): onde a tela está em teste, e o convite a contar o que achou ----
+echo "\nO selo novo do informar\n";
+$tem_nn = function_exists('nomes_dos_nucleos_com_saldo_aberto');
+verifica("os nomes dos núcleos da lista, em ordem alfabética", $tem_nn
+    && nomes_dos_nucleos_com_saldo_aberto($nuc_pb . ',' . $nuc_pa) === array('nucpi_a', 'nucpi_b'));
+verifica("lista vazia: nenhum nome; id que não existe não vira nome", $tem_nn
+    && nomes_dos_nucleos_com_saldo_aberto('') === array()
+    && nomes_dos_nucleos_com_saldo_aberto($nuc_pa . ',999999999') === array('nucpi_a'));
+executa_sql("CREATE TEMPORARY TABLE nucleos (x int) ENGINE=InnoDB");
+$nn_quebrado = $tem_nn ? nomes_dos_nucleos_com_saldo_aberto((string)$nuc_pa) : 'sem a função';
+executa_sql("DROP TEMPORARY TABLE nucleos");
+verifica("consulta que não roda: null", $nn_quebrado === null, var_export($nn_quebrado, true));
+$tem_ft  = function_exists('frase_do_teste_do_informar');
+$convite = 'use e conte o que achou a quem cuida das finanças do seu núcleo.';
+verifica("um núcleo: no núcleo", $tem_ft
+    && frase_do_teste_do_informar(array('Santa')) === 'Em teste no núcleo Santa: ' . $convite);
+verifica("dois: nos núcleos, com e", $tem_ft
+    && frase_do_teste_do_informar(array('Santa', 'Urca')) === 'Em teste nos núcleos Santa e Urca: ' . $convite);
+verifica("três: vírgula, e o último com e", $tem_ft
+    && frase_do_teste_do_informar(array('Grajaú', 'Santa', 'Urca')) === 'Em teste nos núcleos Grajaú, Santa e Urca: ' . $convite);
+verifica("sem nomes (lista vazia, consulta que não roda, nome em branco): só o convite", $tem_ft
+    && frase_do_teste_do_informar(array()) === 'Em teste: ' . $convite
+    && frase_do_teste_do_informar(null) === 'Em teste: ' . $convite
+    && frase_do_teste_do_informar(array('', '  ')) === 'Em teste: ' . $convite);
+
 // ---- Saldo aberto por núcleo (04/12/2026): o próprio extrato sem Beta Tester, núcleo a núcleo ----
 echo "\nSaldo aberto por nucleo, sem Beta Tester\n";
 verifica("a lista dos nucleos: ids separados por virgula, o resto ignorado", function_exists('nucleos_com_saldo_aberto')

@@ -218,7 +218,7 @@
 ?>
 
 	<div class="hidden-print" style="margin-bottom:10px;">
-	  <a class="btn btn-success hidden-print" href="informar_pagamento.php"><i class="glyphicon glyphicon-send"></i> Informar pagamento</a>
+	  <a class="btn btn-success hidden-print" href="informar_pagamento.php"><i class="glyphicon glyphicon-send"></i> Informar pagamento <span class="badge">novo</span></a>
 	  <?php if ($n_esperando > 0) { ?><small class="text-muted"><?php echo((int)$n_esperando); ?> aviso(s) esperando confirmação</small><?php } ?>
 	</div>
 

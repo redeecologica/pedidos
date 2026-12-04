@@ -2148,6 +2148,44 @@ function pode_informar_pagamento($chave = null, $nucleos = null)
 }
 
 
+// O SELO DE NOVO DA TELA DE INFORMAR: ela está em teste nos núcleos com o Saldo aberto, e quem informa é
+// convidado a contar o que achou. Os nomes saem da mesma lista que abre a tela (SALDO_NUCLEOS), para a
+// frase seguir certa quando outro núcleo abrir. $lista é injetável como em nucleos_com_saldo_aberto().
+//
+// CONTRATO: array dos nomes curtos, em ordem alfabética; array() com a lista vazia; null quando a consulta
+// não roda.
+function nomes_dos_nucleos_com_saldo_aberto($lista = null)
+{
+	$ids = nucleos_com_saldo_aberto($lista);
+	if (!$ids) return array();
+
+	$res = executa_sql("SELECT nuc_nome_curto FROM nucleos WHERE nuc_id IN (" . implode(',', $ids) . ") "   // inteiros
+	                 . "ORDER BY nuc_nome_curto");
+	if (!$res) return null;
+
+	$nomes = array();
+	while ($r = mysqli_fetch_assoc($res)) $nomes[] = $r['nuc_nome_curto'];
+	return $nomes;
+}
+
+
+// A FRASE DO SELO: onde a tela está em teste, e o convite. Sem nome nenhum (lista vazia, consulta que não
+// roda), fica só o convite: a frase nunca diz um lugar que não sabe.
+//
+// CONTRATO: string, texto puro (quem imprime escapa).
+function frase_do_teste_do_informar($nomes)
+{
+	$convite = 'use e conte o que achou a quem cuida das finanças do seu núcleo.';
+	$nomes   = array_values(array_filter(is_array($nomes) ? $nomes : array(),
+	                                     function ($n) { return is_string($n) && trim($n) !== ''; }));
+	if (!$nomes) return 'Em teste: ' . $convite;
+
+	$ultimo = array_pop($nomes);
+	$onde   = $nomes ? 'nos núcleos ' . implode(', ', $nomes) . ' e ' . $ultimo : 'no núcleo ' . $ultimo;
+	return 'Em teste ' . $onde . ': ' . $convite;
+}
+
+
 // O ENVIO VEIO DO PRÓPRIO SITE? Junto com o JSON, é o que faz as vezes de proteção contra CSRF na
 // tela de informar: um formulário de outro site não manda application/json sem a licença do CORS,
 // e o navegador diz de onde veio no Origin.
