@@ -24,6 +24,10 @@ if (PHP_SAPI !== 'cli') {
 	exit;
 }
 
+// Erro do PHP vai para o STDERR, que vira e-mail: na saída normal ele sumiria no >/dev/null do crontab,
+// e com display_errors desligado não sairia em lugar nenhum.
+ini_set('display_errors', 'stderr');
+
 require __DIR__ . "/common.inc.php";
 require_once __DIR__ . "/financeiro.inc.php";
 require_once __DIR__ . "/comprovante.inc.php";

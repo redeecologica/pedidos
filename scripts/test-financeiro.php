@@ -6822,18 +6822,30 @@ $nuc_ea = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_ar
 $ces_ea = $pessoa_pi('piea', $nuc_ea);
 $atrasado = function ($tent, $erro, $sit = 'aprovado', $copia = true, $quando = '2026-11-20 10:00:00') use ($ces_ea) {
     $p = insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_dt_decisao, pin_drive_tentativas, pin_drive_erro)
-                 VALUES ($ces_ea, 10, '2026-11-20', '$sit', '$quando', $tent, " . prep_para_bd($erro) . ")");
+                 VALUES ($ces_ea, 10, '2026-11-20', '$sit', '$quando', $tent, " . ($erro === null ? "NULL" : prep_para_bd($erro)) . ")");
     if ($copia) insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($p, 'image/png', 4, 'abcd')");
     return $p;
 };
-$atrasado(1, 'uma vez');                                       // ainda não conta
+$ha_1_dia  = valor_escalar("SELECT NOW() - INTERVAL 1 DAY");    // pelo relógio do banco, que é o da passada
+$ha_3_dias = valor_escalar("SELECT NOW() - INTERVAL 3 DAY");
+$atrasado(1, 'uma vez', 'aprovado', true, $ha_1_dia);          // uma falha, aprovado ontem: ainda não conta
 $atrasado(2, 'cota antiga', 'aprovado', true, '2026-11-20 10:00:00');
 $atrasado(3, 'cota nova', 'aprovado', true, '2026-11-21 10:00:00');
+$atrasado(0, null, 'aprovado', true, $ha_3_dias);              // nenhuma tentativa em 3 dias: a passada não está rodando
 $atrasado(5, 'sem cópia', 'aprovado', false);                  // já foi, não conta
 $atrasado(5, 'aguardando', 'aguardando');                      // não aprovado, não conta
-verifica("conta só aprovado, com cópia e duas tentativas ou mais, e traz o erro do mais recente",
-    $ea($nuc_ea) === array('n' => 2, 'erro' => 'cota nova'), json_encode($ea($nuc_ea)));
-verifica("com uma pessoa só, o núcleo não filtra", $ea(null, $ces_ea) === array('n' => 2, 'erro' => 'cota nova'));
+verifica("conta o aprovado com cópia que falhou duas vezes ou espera há mais de 2 dias, com o último erro anotado",
+    $ea($nuc_ea) === array('n' => 3, 'erro' => 'cota nova'), json_encode($ea($nuc_ea)));
+verifica("com uma pessoa só, o núcleo não filtra", $ea(null, $ces_ea) === array('n' => 3, 'erro' => 'cota nova'));
+$nuc_es = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucpi_s','Nucleo parado',0)");
+$ces_es = $pessoa_pi('pies', $nuc_es);
+foreach (array($ha_3_dias, $ha_1_dia) as $quando) {
+    $p_es = insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_dt_decisao)
+                    VALUES ($ces_es, 10, '2026-11-20', 'aprovado', '$quando')");
+    insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($p_es, 'image/png', 4, 'abcd')");
+}
+verifica("passada que nunca rodou: o aprovado há 3 dias conta, sem erro anotado; o de ontem ainda não",
+    $ea($nuc_es) === array('n' => 1, 'erro' => null), json_encode($ea($nuc_es)));
 verifica("núcleo sem atraso dá zero", $ea($nuc_pb) === array('n' => 0, 'erro' => null));
 $ea_todos = $ea(null);
 verifica("sem núcleo e sem pessoa, conta todos os núcleos (a Rede antes de escolher)", is_array($ea_todos) && $ea_todos['n'] >= 2,

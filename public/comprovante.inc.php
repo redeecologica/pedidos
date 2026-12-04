@@ -112,18 +112,25 @@ function copia_para_ver($pin_id)
 }
 
 
+// Em quantos dias um comprovante aprovado já devia estar no Drive, mesmo sem nenhuma falha anotada.
+if (!defined('DIAS_PARA_O_ENVIO')) define('DIAS_PARA_O_ENVIO', 2);
+
+
 // OS COMPROVANTES QUE NÃO CHEGAM AO DRIVE: avisos aprovados que ainda têm a cópia e já falharam em duas
-// passadas da noite ou mais. É o aviso no topo do bloco de aprovação — a cópia espera no banco, e quem
-// aprova fica sabendo antes que alguém sinta falta do arquivo. O escopo é o do bloco
+// passadas da noite ou mais, ou que esperam há mais de DIAS_PARA_O_ENVIO dias. O segundo caso é a
+// passada que nem roda — o cron saiu do painel, o banco caiu às 02:30, o e-mail do MAILTO volta —, e
+// então nenhuma falha chega a ser anotada. É o aviso no topo do bloco de aprovação: a cópia espera no
+// banco, e quem aprova fica sabendo antes que alguém sinta falta do arquivo. O escopo é o do bloco
 // (avisos_aguardando()): o núcleo de hoje de quem pagou, ou uma pessoa só; sem os dois, todos os núcleos,
-// para a Rede antes de escolher um. O erro é o do aviso aprovado mais recente.
+// para a Rede antes de escolher um. O erro é o último anotado, do aviso aprovado mais recente que tem um.
 //
 // CONTRATO: array('n' => int, 'erro' => string|null); null quando a entrada não é id ou a consulta não
 // roda.
 function envios_atrasados($nuc_id, $usr_id = null)
 {
 	$sql = "SELECT p.pin_drive_erro FROM pagamentos_informados p JOIN usuarios u ON u.usr_id = p.pin_usr ";
-	$sql.= "WHERE p.pin_situacao = 'aprovado' AND p.pin_drive_tentativas >= 2 ";
+	$sql.= "WHERE p.pin_situacao = 'aprovado' ";
+	$sql.= "AND (p.pin_drive_tentativas >= 2 OR p.pin_dt_decisao < NOW() - INTERVAL " . (int)DIAS_PARA_O_ENVIO . " DAY) ";
 	$sql.= "AND EXISTS(SELECT 1 FROM comprovantes_temporarios c WHERE c.cpt_pin = p.pin_id) ";
 	if ($usr_id !== null)
 	{
@@ -146,7 +153,7 @@ function envios_atrasados($nuc_id, $usr_id = null)
 	$erro = null;
 	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
 	{
-		if ($n === 0 && $r['pin_drive_erro'] !== null && $r['pin_drive_erro'] !== '') $erro = (string)$r['pin_drive_erro'];
+		if ($erro === null && $r['pin_drive_erro'] !== null && $r['pin_drive_erro'] !== '') $erro = (string)$r['pin_drive_erro'];
 		$n++;
 	}
 
