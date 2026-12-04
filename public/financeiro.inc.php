@@ -2148,19 +2148,31 @@ function pode_informar_pagamento($chave = null, $nucleos = null)
 }
 
 
-// O SELO DE NOVO DA TELA DE INFORMAR: ela está em teste nos núcleos com o Saldo aberto, e quem informa é
-// convidado a contar o que achou. Os nomes saem da mesma lista que abre a tela (SALDO_NUCLEOS), para a
-// frase seguir certa quando outro núcleo abrir. $lista é injetável como em nucleos_com_saldo_aberto().
+// O SELO DE NOVO DA TELA DE INFORMAR: ela está em teste, e quem informa é convidado a contar o que achou. A frase
+// diz ONDE, e lista só os núcleos em que alguém informa de fato: os da lista do Saldo (SALDO_NUCLEOS) com alguém
+// ativo no papel de finanças do núcleo (sem essa pessoa o aviso não tem quem aprove) e, com a chave em beta,
+// também com um Beta Tester ativo. São as regras de pode_informar_pagamento(), vistas do núcleo; assim a frase
+// segue certa quando outro núcleo abrir. $chave e $lista são injetáveis como lá.
 //
-// CONTRATO: array dos nomes curtos, em ordem alfabética; array() com a lista vazia; null quando a consulta
+// CONTRATO: array dos nomes curtos, em ordem alfabética; array() quando ninguém informa; null quando a consulta
 // não roda.
-function nomes_dos_nucleos_com_saldo_aberto($lista = null)
+function nomes_dos_nucleos_que_informam($chave = null, $lista = null)
 {
+	if ($chave === null) $chave = defined('INFORMAR_PAGAMENTO') ? INFORMAR_PAGAMENTO : '';
+	if ($chave !== 'beta' && $chave !== 'todos') return array();
 	$ids = nucleos_com_saldo_aberto($lista);
 	if (!$ids) return array();
 
-	$res = executa_sql("SELECT nuc_nome_curto FROM nucleos WHERE nuc_id IN (" . implode(',', $ids) . ") "   // inteiros
-	                 . "ORDER BY nuc_nome_curto");
+	$alguem_com = function ($papel) {
+		return "EXISTS (SELECT 1 FROM usuarios x JOIN usuariopapeis up ON up.usrp_usr = x.usr_id "
+		     . "JOIN papeis p ON p.pap_id = up.usrp_pap AND p.pap_nome = " . prep_para_bd($papel) . " "
+		     . "WHERE x.usr_nuc = n.nuc_id AND x.usr_archive = 0)";
+	};
+	$sql = "SELECT n.nuc_nome_curto FROM nucleos n WHERE n.nuc_id IN (" . implode(',', $ids) . ") "   // inteiros
+	     . "AND " . $alguem_com(PAP_RESP_FINANCAS_NUCLEO) . " "
+	     . ($chave === 'beta' ? "AND " . $alguem_com(PAP_BETA_TESTER) . " " : "")
+	     . "ORDER BY n.nuc_nome_curto";
+	$res = executa_sql($sql);
 	if (!$res) return null;
 
 	$nomes = array();

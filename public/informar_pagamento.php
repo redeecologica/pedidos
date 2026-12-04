@@ -108,7 +108,7 @@
 	<legend>Informar pagamento <span class="label label-primary">novo</span></legend>
 <?php // O selo de novo fica no título; a frase do teste, que convida a usar, só aparece com o formulário.
       if ($pode) { ?>
-	<p class="text-info"><?php echo(h(frase_do_teste_do_informar(nomes_dos_nucleos_com_saldo_aberto()))); ?></p>
+	<p class="text-info"><?php echo(h(frase_do_teste_do_informar(nomes_dos_nucleos_que_informam()))); ?></p>
 <?php } ?>
 	<p>Fez uma transferência para pagar a sua cesta? Informe aqui. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
 

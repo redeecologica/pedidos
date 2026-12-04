@@ -6700,14 +6700,21 @@ $_SESSION = $sessao_pi;
 
 // ---- O selo "novo" do informar (04/12/2026): onde a tela está em teste, e o convite a contar o que achou ----
 echo "\nO selo novo do informar\n";
-$tem_nn = function_exists('nomes_dos_nucleos_com_saldo_aberto');
-verifica("os nomes dos núcleos da lista, em ordem alfabética", $tem_nn
-    && nomes_dos_nucleos_com_saldo_aberto($nuc_pb . ',' . $nuc_pa) === array('nucpi_a', 'nucpi_b'));
-verifica("lista vazia: nenhum nome; id que não existe não vira nome", $tem_nn
-    && nomes_dos_nucleos_com_saldo_aberto('') === array()
-    && nomes_dos_nucleos_com_saldo_aberto($nuc_pa . ',999999999') === array('nucpi_a'));
+// A frase lista só os núcleos onde alguém informa de fato (05/12/2026): da lista do Saldo, com alguém ativo no papel de
+// finanças do núcleo (o B não tem) e, com a chave em beta, também com um Beta Tester ativo.
+$tem_nn = function_exists('nomes_dos_nucleos_que_informam');
+$nn = function ($chave, $lista) use ($tem_nn) { return $tem_nn ? nomes_dos_nucleos_que_informam($chave, $lista) : 'sem a função'; };
+$ab_nn = $nuc_pb . ',' . $nuc_pa;
+verifica("chave em todos: os núcleos da lista que têm alguém de finanças, em ordem alfabética", $nn('todos', $ab_nn) === array('nucpi_a'), var_export($nn('todos', $ab_nn), true));
+verifica("chave em beta sem nenhum Beta Tester ativo no núcleo: nenhum", $nn('beta', $ab_nn) === array(), var_export($nn('beta', $ab_nn), true));
+$pap_beta_nn = (int)valor_escalar("SELECT pap_id FROM papeis WHERE pap_nome = " . prep_para_bd(PAP_BETA_TESTER));
+executa_sql("INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) VALUES (" . (int)$fin_pa . ", $pap_beta_nn, " . (int)$fin_pa . ")");
+verifica("chave em beta com um Beta Tester ativo no núcleo: o núcleo entra", $nn('beta', $ab_nn) === array('nucpi_a'), var_export($nn('beta', $ab_nn), true));
+executa_sql("DELETE FROM usuariopapeis WHERE usrp_usr = " . (int)$fin_pa . " AND usrp_pap = $pap_beta_nn");
+verifica("chave desligada, lista vazia ou id que não existe: nenhum", $nn('', $ab_nn) === array() && $nn('sim', $ab_nn) === array()
+    && $nn('todos', '') === array() && $nn('todos', '999999999') === array());
 executa_sql("CREATE TEMPORARY TABLE nucleos (x int) ENGINE=InnoDB");
-$nn_quebrado = $tem_nn ? nomes_dos_nucleos_com_saldo_aberto((string)$nuc_pa) : 'sem a função';
+$nn_quebrado = $nn('todos', (string)$nuc_pa);
 executa_sql("DROP TEMPORARY TABLE nucleos");
 verifica("consulta que não roda: null", $nn_quebrado === null, var_export($nn_quebrado, true));
 $tem_ft  = function_exists('frase_do_teste_do_informar');
