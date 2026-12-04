@@ -75,3 +75,38 @@ function comprovante_do_envio($tipo_declarado, $base64)
 
 	return array('ok' => true, 'erro' => '', 'tipo' => $tipo, 'bytes' => $bytes);
 }
+
+
+// A CÓPIA DO COMPROVANTE, para comprovante_ver.php. Quem informou vê a sua; quem aprova vê a de quem
+// alcança: pode_lancar_pagamento() e pode_ver_conta_de() da pessoa do aviso, lida no banco. O arquivo só
+// é lido depois da permissão — a primeira consulta traz o dono e se há cópia, sem o conteúdo.
+//
+// O tipo é conferido de novo pelo conteúdo, e é ele que vira o Content-Type: a página nunca serve um
+// tipo que não seja um dos três.
+//
+// CONTRATO: array('tipo', 'conteudo') quando pode e há cópia; false quando não pode, quando não há cópia
+// ou quando o id não serve; null quando uma consulta não roda.
+function copia_para_ver($pin_id)
+{
+	$pin = id_informado($pin_id);
+	if (!$pin) return false;
+
+	$res = executa_sql("SELECT p.pin_usr FROM pagamentos_informados p JOIN comprovantes_temporarios c ON c.cpt_pin = p.pin_id "
+	                 . "WHERE p.pin_id = " . prep_para_bd($pin));
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return false;
+
+	$dono   = (int)$r['pin_usr'];
+	$sessao = id_informado(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null);
+	if ($sessao === null) return false;
+	if ($sessao !== $dono && !(pode_lancar_pagamento() && pode_ver_conta_de($dono))) return false;
+
+	$res = executa_sql("SELECT cpt_tipo, cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($pin));
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return false;                                    // a cópia saiu entre as duas consultas
+	if (tipo_pelo_conteudo($r['cpt_conteudo']) !== $r['cpt_tipo']) return false;
+
+	return array('tipo' => (string)$r['cpt_tipo'], 'conteudo' => (string)$r['cpt_conteudo']);
+}

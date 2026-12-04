@@ -6782,6 +6782,40 @@ verifica("aprovar de novo um aviso que já foi ao Drive leva o link para o pagam
     json_encode($r_i1));
 $_SESSION = $sessao_pi;
 
+echo "\ncomprovante: quem vê a cópia\n";
+$cv = function ($pin) { return function_exists('copia_para_ver') ? copia_para_ver($pin) : 'x'; };
+$a_v = $aviso_pi($ces_pa, 21.00, '2026-11-20');
+insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($a_v, 'image/png', " . strlen($png) . ", " . prep_para_bd($png) . ")");
+$a_sem = $aviso_pi($ces_pa, 22.00, '2026-11-21');
+$a_torto = $aviso_pi($ces_pa, 23.00, '2026-11-22');              // tipo gravado que não bate com o conteúdo
+insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($a_torto, 'image/png', 9, '<svg></svg>')");
+$como_pi($ces_pa, $nuc_pa);
+verifica("quem informou vê a cópia, com o tipo conferido", is_array($cv($a_v)) && $cv($a_v)['tipo'] === 'image/png' && $cv($a_v)['conteudo'] === $png);
+verifica("cópia cujo conteúdo não é do tipo gravado não sai", $cv($a_torto) === false);
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+verifica("quem cuida das finanças do núcleo vê", is_array($cv($a_v)));
+$como_pi($fin_pa, $nuc_pa, array(PAP_ADM, PAP_BETA_TESTER));
+verifica("a Rede vê", is_array($cv($a_v)));
+$como_pi($ces_pa2, $nuc_pa);
+verifica("outro cestante do mesmo núcleo não vê", $cv($a_v) === false);
+$como_pi($fin_pa, $nuc_pb, array(PAP_RESP_FINANCAS_NUCLEO));
+verifica("finanças de outro núcleo não vê", $cv($a_v) === false);
+$como_pi(null, $nuc_pa);
+verifica("sem pessoa na sessão não vê", $cv($a_v) === false);
+$como_pi($ces_pa, $nuc_pa);
+verifica("sem cópia, ou id que não é id, é false", $cv($a_sem) === false && $cv('1 abc') === false && $cv(999999999) === false
+    && $cv(array($a_v)) === false);
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+executa_sql("CREATE TEMPORARY TABLE usuarios (x int) ENGINE=InnoDB");
+$cv_q = $cv($a_v);
+executa_sql("DROP TEMPORARY TABLE usuarios");
+verifica("para quem não é o dono, consulta de permissão que não roda nega", $cv_q === false || $cv_q === null);
+executa_sql("CREATE TEMPORARY TABLE comprovantes_temporarios (x int) ENGINE=InnoDB");
+$cv_c = $cv($a_v);
+executa_sql("DROP TEMPORARY TABLE comprovantes_temporarios");
+verifica("consulta da cópia que não roda é null", $cv_c === null);
+$_SESSION = $sessao_pi;
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
