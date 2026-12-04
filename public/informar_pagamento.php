@@ -18,8 +18,9 @@
 
   $usr_sessao = (int)$_SESSION['usr.id'];
 
-  // O corpo do envio, no máximo. Na etapa 1 não há arquivo: valor, dia e observação cabem com folga.
-  if (!defined('LIMITE_CORPO_INFORMAR')) define('LIMITE_CORPO_INFORMAR', 16384);
+  // O corpo do envio, no máximo: o comprovante de até 2 MB vira 2,8 MB em base64, e o resto cabe na sobra.
+  // O servidor aceita bem mais; o teto é este.
+  if (!defined('LIMITE_CORPO_INFORMAR')) define('LIMITE_CORPO_INFORMAR', 3145728);
 
   // A resposta do envio sai ANTES de top(): uma linha de HTML antes do JSON e o navegador não
   // conseguiria ler a resposta.
@@ -59,7 +60,15 @@
       // quem informa e quem cancela é a pessoa da sessão: as funções não leem pessoa do envio
       if ($campo('o_que') === 'informar')
       {
-          $r = informa_pagamento($campo('valor'), $campo('dia'), $campo('obs'));
+          // O comprovante chega como {tipo, conteudo}, e só é lido quando vem. Se a etapa 2 o exige,
+          // quem decide é informa_pagamento(); com ela desligada, o que chegar é ignorado.
+          $anexo = $campo('comprovante');
+          $lido  = null;
+          if ($anexo !== null)
+              $lido = is_array($anexo)
+                  ? comprovante_do_envio(isset($anexo['tipo']) ? $anexo['tipo'] : null, isset($anexo['conteudo']) ? $anexo['conteudo'] : null)
+                  : comprovante_do_envio(null, null);
+          $r = informa_pagamento($campo('valor'), $campo('dia'), $campo('obs'), null, null, $lido);
           if ($r['ok']) adiciona_mensagem_status(MSG_TIPO_SUCESSO, $r['mensagem']);
           responde_informar(200, array('ok' => (bool)$r['ok'], 'mensagem' => $r['mensagem']));
       }
@@ -81,6 +90,7 @@
   // abre e diz que não carregou.
   $pode   = pode_informar_pagamento();
   $avisos = avisos_do_cestante($usr_sessao);
+  $anexa  = $pode && comprovantes_ligados();   // a etapa 2: o campo de arquivo
   if (!$pode && is_array($avisos) && count($avisos) === 0)
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
@@ -119,6 +129,15 @@
 	      <input type="text" class="form-control data" id="ip-dia" name="dia" value="<?php echo(h(date('d/m/Y'))); ?>" maxlength="10">
 	    </div>
 	  </div>
+<?php   if ($anexa) { ?>
+	  <div class="form-group">
+	    <label for="ip-arquivo" class="col-sm-2 control-label">Comprovante</label>
+	    <div class="col-sm-6">
+	      <input type="file" id="ip-arquivo" accept="image/*,application/pdf" style="padding-top:7px;">
+	      <span class="help-block" style="margin-bottom:0;">foto ou PDF</span>
+	    </div>
+	  </div>
+<?php   } ?>
 	  <div class="form-group">
 	    <label for="ip-obs" class="col-sm-2 control-label">Observação</label>
 	    <div class="col-sm-6">
@@ -127,7 +146,7 @@
 	  </div>
 	  <div class="form-group">
 	    <div class="col-sm-offset-2 col-sm-8">
-	      <button type="submit" class="btn btn-success" id="ip-enviar"><i class="glyphicon glyphicon-send"></i> Informar</button>
+	      <button type="submit" class="btn btn-success" id="ip-enviar" data-enviando="Enviando…"><i class="glyphicon glyphicon-send"></i> Informar</button>
 	      <p id="ip-retorno" class="text-danger" aria-live="polite" style="margin-top:8px;"></p>
 	    </div>
 	  </div>
@@ -154,6 +173,13 @@
 <?php     } ?>
 	      </td>
 	      <td class="text-right">
+<?php     // A cópia, enquanto existe — do aviso até o envio da noite —, abre em aba nova; depois do envio
+          // fica o link do Drive, que abre só para quem tem a pasta: para quem pagou, "comprovante guardado".
+          if ($aviso['tem_copia']) { ?>
+	        <a href="comprovante_ver.php?pin=<?php echo((int)$aviso['pin_id']); ?>" target="_blank" rel="noopener">ver comprovante</a>
+<?php     } else if ($aviso['drive'] !== null) { ?>
+	        <small class="text-muted">comprovante guardado</small>
+<?php     } ?>
 <?php     if ($aviso['situacao'] === 'aguardando') { ?>
 	        <button type="button" class="btn btn-default btn-xs ip-cancelar" data-pin="<?php echo((int)$aviso['pin_id']); ?>">cancelar</button>
 <?php     } ?>
@@ -168,37 +194,115 @@
   (function () {
     var SESSAO = "Não deu para confirmar: a sessão pode ter expirado. Recarregue a página e confira em Seus avisos de pagamento.";
 
-    // Um envio por vez: o botão fica travado enquanto grava, e um Enter ou um clique a mais não
-    // faz um segundo aviso. Deu certo, a página recarrega e a mensagem vem do servidor; a trava
-    // fica até lá. O valor vazio também vai: quem confere o valor é o servidor.
-    function envia(dados, botao, retorno) {
-      if (botao.data("gravando")) return;
+    var NAO_ABRE = "Não foi possível abrir esta imagem. Mande um print da tela ou o PDF do comprovante.";
+    var LIMITE   = 2 * 1024 * 1024;   // LIMITE_COMPROVANTE_BYTES, do comprovante.inc.php
+
+    // Um envio por vez: o botão fica travado desde o clique — enquanto o arquivo é lido e enquanto
+    // grava —, e um Enter ou um clique a mais não faz um segundo aviso. Deu certo, a página recarrega
+    // e a mensagem vem do servidor; a trava fica até lá.
+    function trava(botao) {
+      if (botao.data("gravando")) return false;
       botao.data("gravando", true).prop("disabled", true);
-      retorno.text("");
+      if (botao.attr("data-enviando")) botao.data("rotulo", botao.html()).text(botao.attr("data-enviando"));
+      return true;
+    }
+    function solta(botao) {
+      botao.data("gravando", false).prop("disabled", false);
+      if (botao.data("rotulo")) botao.html(botao.data("rotulo"));
+    }
+
+    // Quem chama já travou o botão. O valor vazio também vai: quem confere o valor é o servidor.
+    function envia(dados, botao, retorno) {
       $.ajax({ url: "informar_pagamento.php", type: "POST", dataType: "json",
                contentType: "application/json; charset=utf-8", data: JSON.stringify(dados) })
         .done(function (r) {
           if (r && r.ok) { location.reload(); return; }
           retorno.text(r && r.mensagem ? r.mensagem : SESSAO);
-          botao.data("gravando", false).prop("disabled", false);
+          solta(botao);
         })
         .fail(function (xhr) {
           // 403 e 400 trazem a mensagem em JSON; o login de uma sessão vencida, não
           var r = null;
           try { r = JSON.parse(xhr.responseText); } catch (e) {}
           retorno.text(r && r.mensagem ? r.mensagem : SESSAO);
-          botao.data("gravando", false).prop("disabled", false);
+          solta(botao);
         });
+    }
+
+    // O arquivo em base64, sem o "data:…;base64," da frente.
+    function em_base64(blob, pronto) {
+      var leitor = new FileReader();
+      leitor.onload = function () {
+        var s = String(leitor.result), i = s.indexOf(",");
+        pronto(i >= 0 ? s.slice(i + 1) : null);
+      };
+      leitor.onerror = function () { pronto(null); };
+      leitor.readAsDataURL(blob);
+    }
+
+    // O COMPROVANTE COMO VAI AO SERVIDOR. O PDF segue como veio, até 2 MB. A imagem é aberta e regravada
+    // em JPEG, com o lado maior de até 1600 px e qualidade 0,8: a foto do celular, de vários MB, vira
+    // algumas centenas de KB, e o navegador já a desenha na posição certa (a orientação da câmera).
+    // O fundo branco é para o PNG transparente, que em JPEG ficaria preto. Imagem que o navegador não
+    // abre (HEIC fora do iPhone, arquivo que não é imagem) pede o print ou o PDF.
+    // pronto(erro, {tipo, conteudo}).
+    function le_comprovante(arquivo, pronto) {
+      if (arquivo.type === "application/pdf" || /\.pdf$/i.test(arquivo.name)) {
+        if (arquivo.size > LIMITE) { pronto("O PDF passa de 2 MB. Mande um print da tela ou um PDF menor."); return; }
+        em_base64(arquivo, function (b64) {
+          if (b64 === null) pronto("Não foi possível ler este PDF. Mande um print da tela.");
+          else pronto(null, { tipo: "application/pdf", conteudo: b64 });
+        });
+        return;
+      }
+      var url = URL.createObjectURL(arquivo), img = new Image();
+      img.onerror = function () { URL.revokeObjectURL(url); pronto(NAO_ABRE); };
+      img.onload = function () {
+        var l = img.naturalWidth, a = img.naturalHeight;
+        if (!l || !a) { URL.revokeObjectURL(url); pronto(NAO_ABRE); return; }
+        var escala = Math.min(1, 1600 / Math.max(l, a));
+        var tela = document.createElement("canvas");
+        tela.width = Math.max(1, Math.round(l * escala));
+        tela.height = Math.max(1, Math.round(a * escala));
+        var ctx = tela.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, tela.width, tela.height);
+        ctx.drawImage(img, 0, 0, tela.width, tela.height);
+        URL.revokeObjectURL(url);
+        tela.toBlob(function (jpeg) {
+          if (!jpeg) { pronto(NAO_ABRE); return; }
+          if (jpeg.size > LIMITE) { pronto("A foto passa de 2 MB. Mande um print da tela ou o PDF do comprovante."); return; }
+          em_base64(jpeg, function (b64) {
+            if (b64 === null) pronto(NAO_ABRE);
+            else pronto(null, { tipo: "image/jpeg", conteudo: b64 });
+          });
+        }, "image/jpeg", 0.8);
+      };
+      img.src = url;
     }
 
     $("#ip-form").on("submit", function (ev) {
       ev.preventDefault();
-      envia({ o_que: "informar", valor: $("#ip-valor").val(), dia: $("#ip-dia").val(), obs: $("#ip-obs").val() },
-            $("#ip-enviar"), $("#ip-retorno"));
+      var botao = $("#ip-enviar"), retorno = $("#ip-retorno");
+      if (!trava(botao)) return;
+      retorno.text("");
+      var dados = { o_que: "informar", valor: $("#ip-valor").val(), dia: $("#ip-dia").val(), obs: $("#ip-obs").val() };
+      // Sem arquivo também vai: com a etapa 2 ligada, quem diz que falta o comprovante é o servidor,
+      // depois de conferir o valor e o dia, na ordem da tela.
+      var campo = document.getElementById("ip-arquivo");
+      var arquivo = (campo && campo.files && campo.files.length) ? campo.files[0] : null;
+      if (!arquivo) { envia(dados, botao, retorno); return; }
+      le_comprovante(arquivo, function (erro, anexo) {
+        if (erro) { retorno.text(erro); solta(botao); return; }
+        dados.comprovante = anexo;
+        envia(dados, botao, retorno);
+      });
     });
 
     $(".ip-cancelar").on("click", function () {
       var b = $(this);
+      if (!trava(b)) return;
+      $("#ip-lista-retorno").text("");
       envia({ o_que: "cancelar", pin_id: String(b.attr("data-pin")) }, b, $("#ip-lista-retorno"));
     });
 
