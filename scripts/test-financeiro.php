@@ -6433,7 +6433,9 @@ $_SESSION = $sessao_pi;
 
 echo "\npagamento informado: informar, cancelar e a lista\n";
 $tem_inf = function_exists('informa_pagamento') && function_exists('cancela_aviso') && function_exists('avisos_do_cestante');
-$inf = function ($v, $d, $o = '') use ($tem_inf, $lista_pi) { return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', $lista_pi) : array('ok' => null, 'mensagem' => ''); };
+// A etapa 2 desligada de propósito (null, false): o settings.php local pode ter o script do Drive, e estes
+// testes são os do aviso sem arquivo. O comprovante tem a seção dele, mais abaixo.
+$inf = function ($v, $d, $o = '') use ($tem_inf, $lista_pi) { return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', $lista_pi, null, false) : array('ok' => null, 'mensagem' => ''); };
 $hoje_br = date('d/m/Y');
 $como_pi($ces_pa, $nuc_pa);
 $tra_antes_pi = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
@@ -6739,6 +6741,46 @@ verifica("2 MB exatos passam; acima de 2 MB é recusado",
     $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152 - 5)))['ok'] === true
     && $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152)))['erro'] === "O arquivo passa de 2 MB.");
 verifica("o que não é texto não derruba", $ce(array('x'), array('y'))['ok'] === false && $ce(null, null)['ok'] === false);
+
+echo "\ncomprovante: informar e aprovar\n";
+$como_pi($ces_pa2, $nuc_pa);                                     // 0 aguardando: cabe aviso novo
+$c_ok = $tem_cp ? comprovante_do_envio('image/png', base64_encode($png)) : null;
+$i1 = informa_pagamento('12,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true);
+$p_i1 = !empty($i1['ok']) ? (int)$i1['pin_id'] : 0;
+verifica("ligado: o aviso nasce com a cópia, na mesma transação", $p_i1 > 0
+    && valor_escalar("SELECT CONCAT(cpt_tipo,'|',cpt_bytes) FROM comprovantes_temporarios WHERE cpt_pin = $p_i1") === 'image/png|' . strlen($png)
+    && valor_escalar("SELECT cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = $p_i1") === $png, json_encode($i1));
+$i2 = informa_pagamento('13,00', date('d/m/Y'), '', 'todos', $lista_pi, null, true);
+verifica("ligado: sem comprovante não informa", $i2['ok'] === false && strpos($i2['mensagem'], 'Anexe o comprovante') === 0, json_encode($i2));
+$i5 = informa_pagamento('16,00', date('d/m/Y'), '', 'todos', $lista_pi,
+    $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152))), true);
+verifica("ligado: comprovante recusado devolve a mensagem dele", $i5['ok'] === false && $i5['mensagem'] === "O arquivo passa de 2 MB.", json_encode($i5));
+$i3 = informa_pagamento('14,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, false);
+verifica("desligado: informa sem guardar arquivo", !empty($i3['ok'])
+    && (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = " . (int)$i3['pin_id']) === 0);
+executa_sql("CREATE TEMPORARY TABLE comprovantes_temporarios (x int) ENGINE=InnoDB");
+$antes_q = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pa2);
+$i4 = informa_pagamento('15,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true);
+$depois_q = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pa2);
+executa_sql("DROP TEMPORARY TABLE comprovantes_temporarios");
+verifica("se a cópia não grava, o aviso também não fica", $i4['ok'] === false && $depois_q === $antes_q, json_encode($i4));
+$l_c = avisos_do_cestante($ces_pa2);
+$item_i1 = $item_i3 = null;                                    // o primeiro da lista é o i3, sem cópia
+foreach ((array)$l_c as $x) { if ($x['pin_id'] === $p_i1) $item_i1 = $x; if ($x['pin_id'] === (int)$i3['pin_id']) $item_i3 = $x; }
+verifica("a lista de quem pagou sabe da cópia", $item_i1 !== null && $item_i1['tem_copia'] === true && $item_i1['drive'] === null
+    && $item_i3 !== null && $item_i3['tem_copia'] === false, json_encode($l_c));
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+executa_sql("UPDATE pagamentos_informados SET pin_drive = 'https://drive.google.com/file/d/teste/view' WHERE pin_id = $p_i1");
+$aa_c = avisos_aguardando($nuc_pa);
+$bloco_i1 = null;
+foreach ((array)$aa_c as $x) if ($x['pin_id'] === $p_i1) $bloco_i1 = $x;
+verifica("o bloco de quem aprova sabe da cópia e do link", $bloco_i1 !== null && $bloco_i1['tem_copia'] === true
+    && $bloco_i1['drive'] === 'https://drive.google.com/file/d/teste/view', json_encode($bloco_i1));
+$r_i1 = $aprova($p_i1, $linha_pi(12.00, date('Y-m-d'), $cx_pa));
+verifica("aprovar de novo um aviso que já foi ao Drive leva o link para o pagamento", $r_i1['estado'] === 'aprovado'
+    && valor_escalar("SELECT tra_comprovante FROM transacoes WHERE tra_id = " . (int)$r_i1['tra_id']) === 'https://drive.google.com/file/d/teste/view',
+    json_encode($r_i1));
+$_SESSION = $sessao_pi;
 
 mysqli_rollback($conn_link);
 

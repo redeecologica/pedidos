@@ -2250,8 +2250,14 @@ if (!defined('AVISOS_DECIDIDOS_NA_LISTA')) define('AVISOS_DECIDIDOS_NA_LISTA', 1
 // O VALOR TEM DE CABER NA COLUNA (decimal 10,2): com o sql_mode vazio deste servidor, o banco
 // gravaria 99.999.999,99 no lugar de um valor maior, calado.
 //
+// O COMPROVANTE (etapa 2). Com a etapa ligada — $exige null pergunta a comprovantes_ligados(), do
+// comprovante.inc.php —, ele é obrigatório. $comprovante é o que comprovante_do_envio() leu do envio, e o
+// recusado devolve a mensagem dele. Com a etapa desligada, um comprovante que chegue é ignorado.
+// O aviso e a cópia gravam juntos ou nenhum dos dois: na transação nossa, o rollback desfaz; dentro da
+// transação de outro, que não é nossa para desfazer, o aviso sai por DELETE.
+//
 // CONTRATO: array('ok' => bool, 'mensagem' => string, 'pin_id' => int|null).
-function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos = null)
+function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos = null, $comprovante = null, $exige = null)
 {
 	$saida = function ($ok, $mensagem, $pin_id = null) {
 		return array('ok' => $ok, 'mensagem' => $mensagem, 'pin_id' => $pin_id);
@@ -2270,6 +2276,13 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 		return $saida(false, "Confira o dia: use dd/mm/aaaa, de "
 			. date('d/m/Y', strtotime(substr(DATA_CORTE_FINANCEIRO, 0, 10))) . " até hoje.");
 
+	if ($exige === null) $exige = comprovantes_ligados();
+	$anexo = (is_array($comprovante) && !empty($comprovante['ok']) && isset($comprovante['tipo'], $comprovante['bytes'])
+	          && is_string($comprovante['tipo']) && is_string($comprovante['bytes'])) ? $comprovante : null;
+	if ($exige && $anexo === null)
+		return $saida(false, (is_array($comprovante) && !empty($comprovante['erro']) && is_string($comprovante['erro']))
+			? $comprovante['erro'] : "Anexe o comprovante: uma foto ou o PDF da transferência.");
+
 	$res = executa_sql("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . prep_para_bd($usr)
 		. " AND pin_situacao = 'aguardando'");
 	$row = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
@@ -2282,9 +2295,31 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 	$sql = "INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_obs) VALUES (";
 	$sql.= prep_para_bd($usr) . ", " . prep_para_bd(number_format($valor, 2, '.', '')) . ", " . prep_para_bd($dia) . ", ";
 	$sql.= ($obs === '' ? "NULL" : prep_para_bd($obs)) . ")";
-	if (executa_sql($sql) !== true) return $saida(false, $nao_guardou);
 
-	return $saida(true, "Pagamento informado. Quem cuida das finanças do seu núcleo vai conferir.", (int)id_inserido());
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$ok  = executa_sql($sql) === true;
+	$pin = $ok ? (int)id_inserido() : null;
+	if ($ok && $exige)
+	{
+		$sql = "INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES (";
+		$sql.= prep_para_bd($pin) . ", " . prep_para_bd($anexo['tipo']) . ", " . prep_para_bd(strlen($anexo['bytes'])) . ", ";
+		$sql.= "_binary" . prep_para_bd($anexo['bytes']) . ")";
+		$ok = executa_sql($sql) === true;
+		if (!$ok && !$nossa) executa_sql("DELETE FROM pagamentos_informados WHERE pin_id = " . prep_para_bd($pin));
+	}
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+	if (!$ok) return $saida(false, $nao_guardou);
+
+	return $saida(true, "Pagamento informado. Quem cuida das finanças do seu núcleo vai conferir.", $pin);
 }
 
 
@@ -2329,9 +2364,12 @@ function cancela_aviso($pin_id)
 // De um aviso aprovado vêm também o valor e o dia do pagamento que ele virou (a perna do cestante é
 // +valor), para a linha dizer quando quem aprovou corrigiu o que foi informado.
 //
+// Do comprovante vêm só a existência da cópia (tem_copia, por EXISTS, sem ler o arquivo) e o link do
+// Drive, depois do envio (drive).
+//
 // CONTRATO: lista de array('pin_id', 'valor', 'dt', 'obs', 'situacao', 'motivo', 'dt_registro',
-// 'dt_decisao', 'tra_valor', 'tra_dt'); null quando o id não serve ou uma consulta não roda —
-// lista vazia diria que a pessoa não tem aviso nenhum.
+// 'dt_decisao', 'tra_valor', 'tra_dt', 'tem_copia' => bool, 'drive' => string|null); null quando o id
+// não serve ou uma consulta não roda — lista vazia diria que a pessoa não tem aviso nenhum.
 function avisos_do_cestante($usr_id)
 {
 	$usr = id_informado($usr_id);
@@ -2340,7 +2378,8 @@ function avisos_do_cestante($usr_id)
 	$campos = "p.pin_id, p.pin_valor, p.pin_dt, p.pin_obs, p.pin_situacao, p.pin_motivo, p.pin_dt_registro, "
 	        . "p.pin_dt_decisao, (SELECT l.lan_valor FROM lancamentos l JOIN contas c ON c.con_id = l.lan_con "
 	        . "AND c.con_tipo = 'cestante' WHERE l.lan_tra = p.pin_tra LIMIT 1) AS tra_valor, "
-	        . "(SELECT DATE(t.tra_dt) FROM transacoes t WHERE t.tra_id = p.pin_tra) AS tra_dt";
+	        . "(SELECT DATE(t.tra_dt) FROM transacoes t WHERE t.tra_id = p.pin_tra) AS tra_dt, "
+	        . "EXISTS(SELECT 1 FROM comprovantes_temporarios ct WHERE ct.cpt_pin = p.pin_id) AS tem_copia, p.pin_drive";
 	$de = "FROM pagamentos_informados p WHERE p.pin_usr = " . prep_para_bd($usr);
 
 	$lista = array();
@@ -2364,6 +2403,8 @@ function avisos_do_cestante($usr_id)
 				'dt_decisao'  => $r['pin_dt_decisao'],
 				'tra_valor'   => $r['tra_valor'] === null ? null : (float)$r['tra_valor'],
 				'tra_dt'      => $r['tra_dt'],
+				'tem_copia'   => (int)$r['tem_copia'] === 1,
+				'drive'       => ($r['pin_drive'] === null || $r['pin_drive'] === '') ? null : (string)$r['pin_drive'],
 			);
 	}
 
@@ -2444,21 +2485,22 @@ function linha_do_aviso_do_cestante($aviso)
 // lança pagamento e alcança a pessoa DO AVISO, lida aqui no banco. A leitura é sem trava; quem
 // impede a decisão em dobro é o SELECT … FOR UPDATE que vem depois, dentro da transação.
 //
-// CONTRATO: array('estado' => 'ok'|'invalido'|'negado'|'falhou', 'pin', 'usr', 'obs'); os três
-// últimos só com 'ok'.
+// CONTRATO: array('estado' => 'ok'|'invalido'|'negado'|'falhou', 'pin', 'usr', 'obs', 'drive'); os
+// quatro últimos só com 'ok' — 'drive' é o link do comprovante já enviado ao Drive, ou null.
 function aviso_a_decidir($pin_id)
 {
 	$pin = id_informado($pin_id);
 	if (!$pin) return array('estado' => 'invalido');
 
-	$res = executa_sql("SELECT pin_usr, pin_obs FROM pagamentos_informados WHERE pin_id = " . prep_para_bd($pin));
+	$res = executa_sql("SELECT pin_usr, pin_obs, pin_drive FROM pagamentos_informados WHERE pin_id = " . prep_para_bd($pin));
 	if (!$res) return array('estado' => 'falhou');
 	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
 	if (!$r) return array('estado' => 'invalido');
 
 	if (!pode_lancar_pagamento() || !pode_ver_conta_de((int)$r['pin_usr'])) return array('estado' => 'negado');
 
-	return array('estado' => 'ok', 'pin' => $pin, 'usr' => (int)$r['pin_usr'], 'obs' => $r['pin_obs']);
+	return array('estado' => 'ok', 'pin' => $pin, 'usr' => (int)$r['pin_usr'], 'obs' => $r['pin_obs'],
+	             'drive' => ($r['pin_drive'] === null || $r['pin_drive'] === '') ? null : (string)$r['pin_drive']);
 }
 
 
@@ -2531,9 +2573,14 @@ function aprova_aviso($pin_id, $linha, $confirmar_repetido = false)
 		if (is_string($dia)) { $estado = 'repetido'; $dia_rep = $dia; }
 	}
 
+	// O aviso que volta de um Desfazer DEPOIS do envio ao Drive não tem mais cópia, só o link: o
+	// pagamento novo nasce com ele, sem esperar a passada da noite (seção 5 do spec).
+	$comprovante = (string)$campo('comprovante');
+	if (trim($comprovante) === '' && $a['drive'] !== null) $comprovante = $a['drive'];
+
 	if ($estado === null)
 	{
-		$tra = registra_pagamento($usr, $dt, (float)$valor, $destino, (string)$campo('comprovante'), $a['obs'],
+		$tra = registra_pagamento($usr, $dt, (float)$valor, $destino, $comprovante, $a['obs'],
 		                          (string)$campo('descricao'));
 		if (!$tra) $estado = 'falhou';
 	}
@@ -2713,10 +2760,12 @@ function avisos_aguardando_por_nucleo()
 // tem de mostrar os avisos dela.
 //
 // CONTRATO: lista de array('pin_id', 'usr_id', 'usr_nome_curto', 'valor', 'dt', 'obs',
-// 'dt_registro'); null quando a entrada não é id ou a consulta não roda.
+// 'dt_registro', 'tem_copia' => bool, 'drive' => string|null) — tem_copia e drive como em
+// avisos_do_cestante(); null quando a entrada não é id ou a consulta não roda.
 function avisos_aguardando($nuc_id, $usr_id = null)
 {
-	$sql = "SELECT p.pin_id, p.pin_usr, u.usr_nome_curto, p.pin_valor, p.pin_dt, p.pin_obs, p.pin_dt_registro ";
+	$sql = "SELECT p.pin_id, p.pin_usr, u.usr_nome_curto, p.pin_valor, p.pin_dt, p.pin_obs, p.pin_dt_registro, p.pin_drive, ";
+	$sql.= "EXISTS(SELECT 1 FROM comprovantes_temporarios ct WHERE ct.cpt_pin = p.pin_id) AS tem_copia ";
 	$sql.= "FROM pagamentos_informados p JOIN usuarios u ON u.usr_id = p.pin_usr ";
 	$sql.= "WHERE p.pin_situacao = 'aguardando' ";
 	if ($usr_id !== null)
@@ -2746,6 +2795,8 @@ function avisos_aguardando($nuc_id, $usr_id = null)
 			'dt'             => (string)$r['pin_dt'],
 			'obs'            => $r['pin_obs'],
 			'dt_registro'    => $r['pin_dt_registro'],
+			'tem_copia'      => (int)$r['tem_copia'] === 1,
+			'drive'          => ($r['pin_drive'] === null || $r['pin_drive'] === '') ? null : (string)$r['pin_drive'],
 		);
 
 	return $lista;

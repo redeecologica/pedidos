@@ -3,6 +3,8 @@
   // require_once e __DIR__ pelo mesmo motivo do conta_cestante.php:7: o menu.inc.php também
   // carrega o módulo.
   require_once(__DIR__ . "/financeiro.inc.php");
+  // O comprovante (etapa 2): informa_pagamento() pergunta a ele se a etapa está ligada.
+  require_once(__DIR__ . "/comprovante.inc.php");
 
   // INFORMAR PAGAMENTO: quem pagou diz quanto e em que dia, e quem cuida das finanças do núcleo
   // confere e aprova em Pagamentos Cestantes. O aviso não mexe no saldo; a aprovação, sim.
