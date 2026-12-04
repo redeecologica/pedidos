@@ -46,6 +46,14 @@ define('INFORMAR_PAGAMENTO', '');
 // vírgula (ex.: '5' ou '5,12'). Vazio, ou a linha ausente: só quem tem Beta Tester.
 define('SALDO_NUCLEOS', '');
 
+// Comprovante do pagamento informado (etapa 2): o endereço do app da Web do script do Google
+// (scripts/google/comprovantes.gs) e o segredo combinado com ele, o mesmo das Propriedades do script
+// (32 caracteres aleatórios ou mais). As duas preenchidas: quem informa anexa o comprovante, que passa a
+// ser obrigatório, e o cron_comprovantes.php leva ao Drive os dos avisos aprovados. Vazias, ou as linhas
+// ausentes: sem anexo, como na etapa 1. Os valores nunca vão para o repositório.
+define('DRIVE_SCRIPT_URL', '');
+define('DRIVE_SCRIPT_SEGREDO', '');
+
 
 
 

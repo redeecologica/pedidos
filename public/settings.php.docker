@@ -36,3 +36,8 @@ define('INFORMAR_PAGAMENTO', 'beta');
 
 // Saldo sem Beta Tester: ids dos núcleos, separados por vírgula ('5' = Santa na cópia de produção).
 define('SALDO_NUCLEOS', '5');
+
+// Comprovante (etapa 2): vazias = sem anexo. Para testar o envio ao Drive, ponha no settings.php local a URL e o
+// segredo de um script de TESTE, numa pasta de teste, nunca os da conta de finanças.
+define('DRIVE_SCRIPT_URL', '');
+define('DRIVE_SCRIPT_SEGREDO', '');

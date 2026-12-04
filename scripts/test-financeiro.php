@@ -47,6 +47,9 @@ require "/var/www/html/common.inc.php";
 define('DATA_CORTE_FINANCEIRO', '2014-01-01 00:00:00');
 
 require "/var/www/html/financeiro.inc.php";
+// O comprovante do pagamento informado (etapa 2) mora em arquivo próprio. Guardado por file_exists para a
+// suíte rodar, e falhar teste a teste, antes de o arquivo existir.
+if (file_exists("/var/www/html/comprovante.inc.php")) require_once "/var/www/html/comprovante.inc.php";
 // O papel Responsável Finanças do Núcleo vem de common.inc.php. Guardado ANTES da reserva abaixo,
 // para o teste do nome exato não passar por causa dela; a reserva só deixa a suíte rodar, e
 // falhar teste a teste, num código que ainda não define o papel.
@@ -6703,6 +6706,39 @@ if ($nuc_ab !== null)
     verifica("vale o nucleo da sessao: fora da lista, nao alcanca nem a propria", pode_ver_conta_de($ces_ab) === false);
 }
 $_SESSION = $sessao_pi;
+
+echo "\ncomprovante: o anexo\n";
+$tem_cp = function_exists('comprovante_do_envio') && function_exists('comprovantes_ligados');
+$jpg = "\xFF\xD8\xFF\xE0" . str_repeat('x', 60);
+$png = "\x89PNG\r\n\x1A\n" . str_repeat('x', 60);          // 68 bytes: o base64 termina em '='
+$pdf = "%PDF-1.4\n" . str_repeat('x', 60);
+$ce = function ($tipo, $b64) use ($tem_cp) {
+    return $tem_cp ? comprovante_do_envio($tipo, $b64) : array('ok' => null, 'erro' => null, 'tipo' => null, 'bytes' => null); };
+verifica("ligado só com as duas constantes", $tem_cp && comprovantes_ligados('https://x', 'abc') === true
+    && comprovantes_ligados('', 'abc') === false && comprovantes_ligados('https://x', ' ') === false
+    && comprovantes_ligados(array('x'), 'abc') === false);
+verifica("o tipo sai do conteúdo, e o que não é um dos três é null", function_exists('tipo_pelo_conteudo')
+    && tipo_pelo_conteudo($jpg) === 'image/jpeg' && tipo_pelo_conteudo($png) === 'image/png'
+    && tipo_pelo_conteudo($pdf) === 'application/pdf' && tipo_pelo_conteudo("\xFF\xD8") === null
+    && tipo_pelo_conteudo('GIF89a' . str_repeat('x', 20)) === null && tipo_pelo_conteudo(array()) === null);
+verifica("JPEG, PNG e PDF passam com o tipo declarado certo",
+    $ce('image/jpeg', base64_encode($jpg))['ok'] === true && $ce('image/png', base64_encode($png))['ok'] === true
+    && $ce('application/pdf', base64_encode($pdf))['ok'] === true && $ce('application/pdf', base64_encode($pdf))['bytes'] === $pdf
+    && $ce('image/png', base64_encode($png))['tipo'] === 'image/png');
+verifica("tipo declarado diferente do conteúdo é recusado",
+    $ce('application/pdf', base64_encode($png))['ok'] === false && $ce('image/gif', base64_encode($png))['ok'] === false);
+verifica("SVG e HTML são recusados, mesmo declarados como imagem",
+    $ce('image/png', base64_encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'))['ok'] === false
+    && $ce('image/jpeg', base64_encode('<html><script>x</script></html>'))['erro'] === "Mande uma foto ou o PDF do comprovante.");
+verifica("base64 inválido ou vazio é recusado", $ce('image/png', 'não é base64!!')['ok'] === false
+    && $ce('image/png', '')['ok'] === false && strpos((string)$ce('image/png', '')['erro'], 'Anexe o comprovante') === 0);
+verifica("base64 fora da forma do navegador (quebra de linha, sem o '=') é recusado",
+    $ce('image/png', chunk_split(base64_encode($png), 20, "\n"))['ok'] === false
+    && $ce('image/png', rtrim(base64_encode($png), '='))['ok'] === false);
+verifica("2 MB exatos passam; acima de 2 MB é recusado",
+    $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152 - 5)))['ok'] === true
+    && $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152)))['erro'] === "O arquivo passa de 2 MB.");
+verifica("o que não é texto não derruba", $ce(array('x'), array('y'))['ok'] === false && $ce(null, null)['ok'] === false);
 
 mysqli_rollback($conn_link);
 
