@@ -6730,6 +6730,17 @@ verifica("sem nomes (lista vazia, consulta que não roda, nome em branco): só o
     && frase_do_teste_do_informar(null) === 'Em teste: ' . $convite
     && frase_do_teste_do_informar(array('', '  ')) === 'Em teste: ' . $convite);
 
+// ---- O destino do pagamento na linha do extrato do cestante (05/12/2026): para onde foi o dinheiro ----
+echo "\nO destino do pagamento no extrato\n";
+$tem_dpe = function_exists('destino_do_pagamento_no_extrato');
+$dpe = function ($l) use ($tem_dpe) { return $tem_dpe ? destino_do_pagamento_no_extrato($l) : 'sem a função'; };
+verifica("pagamento a produtor: o rótulo do produtor", $dpe(array('tipo' => 'pagamento', 'contraparte' => 'Produtor Fulano')) === 'Produtor Fulano');
+verifica("pagamento ao caixa do núcleo: o rótulo do núcleo", $dpe(array('tipo' => 'pagamento', 'contraparte' => ' Núcleo Santa ')) === 'Núcleo Santa');
+verifica("entrega, ajuste e linha sem tipo: nada", $dpe(array('tipo' => '', 'contraparte' => '')) === ''
+    && $dpe(array('tipo' => 'ajuste', 'contraparte' => 'Contrapartida')) === '' && $dpe(array('tipo' => 'debito_entrega', 'contraparte' => 'Núcleo Santa')) === '');
+verifica("pagamento sem outro lado legível, ou linha que não é array: nada", $dpe(array('tipo' => 'pagamento', 'contraparte' => '')) === ''
+    && $dpe(array('tipo' => 'pagamento')) === '' && $dpe(null) === '');
+
 // ---- Saldo aberto por núcleo (04/12/2026): o próprio extrato sem Beta Tester, núcleo a núcleo ----
 echo "\nSaldo aberto por nucleo, sem Beta Tester\n";
 verifica("a lista dos nucleos: ids separados por virgula, o resto ignorado", function_exists('nucleos_com_saldo_aberto')

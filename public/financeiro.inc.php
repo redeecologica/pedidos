@@ -727,6 +727,18 @@ function rotulo_de_contraparte($row)
 }
 
 
+// O DESTINO DE UM PAGAMENTO na linha do extrato do cestante: para onde foi o dinheiro — "Produtor Fulano",
+// "Núcleo Santa" —, ao lado da descrição. É o mesmo rótulo do campo Destino do lápis
+// (rotulo_de_contraparte()). Só em pagamento: entrega e ajuste não têm "para onde".
+//
+// CONTRATO: string, texto puro (quem imprime escapa); '' quando a linha não é pagamento ou o outro lado não se lê.
+function destino_do_pagamento_no_extrato($linha)
+{
+	if (!is_array($linha) || !isset($linha['tipo']) || $linha['tipo'] !== 'pagamento') return '';
+	return isset($linha['contraparte']) ? trim((string)$linha['contraparte']) : '';
+}
+
+
 // O TEXTO DE UMA ENTREGA no extrato do cestante: o tipo da chamada e a data, como o
 // núcleo fala dela — "entrega Frescos de 05/09". Num lugar só porque o débito derivado e
 // o congelado têm de dizer a mesma coisa. Tipo em branco não deixa espaço solto.

@@ -323,6 +323,10 @@
 		  <td>
 			<?php echo(h($linha['historico'])); ?>
 			<?php
+			  // Para onde foi o pagamento — o produtor, o caixa do núcleo, a conta da Rede —, ao lado da descrição.
+			  $destino_pg = destino_do_pagamento_no_extrato($linha);
+			  if ($destino_pg !== '') { ?><span class="text-muted">&middot; <?php echo(h($destino_pg)); ?></span><?php } ?>
+			<?php
 			  // O aviso é sobre o valor PODER MUDAR, não sobre estar lançado no razão.
 			  // Enquanto o prazo contábil não vence, a entrega ainda pode ser corrigida
 			  // e o valor acompanha; depois disso ele está fechado, mesmo que ninguém
