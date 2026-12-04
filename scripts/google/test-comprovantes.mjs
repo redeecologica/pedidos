@@ -11,15 +11,20 @@ const SEGREDO = 'S'.repeat(40);
 
 function iterador(lista) { let i = 0; return { hasNext: () => i < lista.length, next: () => lista[i++] }; }
 
+// Como no Drive, a busca por nome também acha o que está na lixeira.
+let arquivos_criados = 0;
 function pasta(nome, caminho) {
   const p = {
-    nome, caminho, pastas: [], arquivos: [],
+    nome, caminho, pastas: [], arquivos: [], lixeira: false,
+    getName: () => nome,
+    isTrashed: () => p.lixeira,
     getFoldersByName: n => iterador(p.pastas.filter(x => x.nome === n)),
     createFolder: n => { const f = pasta(n, caminho + '/' + n); p.pastas.push(f); return f; },
     getFilesByName: n => iterador(p.arquivos.filter(x => x.nome === n)),
     createFile: blob => {
-      const url = 'https://drive.google.com/file/d/' + encodeURIComponent(caminho + '/' + blob.nome) + '/view';
-      const a = { nome: blob.nome, tipo: blob.tipo, bytes: blob.bytes, getUrl: () => url };
+      const url = 'https://drive.google.com/file/d/' + (++arquivos_criados) + encodeURIComponent(caminho + '/' + blob.nome) + '/view';
+      const a = { nome: blob.nome, tipo: blob.tipo, bytes: blob.bytes, lixeira: false, getUrl: () => url };
+      a.isTrashed = () => a.lixeira;
       p.arquivos.push(a);
       return a;
     },
@@ -28,7 +33,10 @@ function pasta(nome, caminho) {
 }
 
 // O que tem na pasta dos comprovantes, para o detalhe da falha.
-function arvore(p) { return [...p.pastas.map(f => ({ [f.nome]: arvore(f) })), ...p.arquivos.map(a => a.nome)]; }
+function arvore(p) {
+  const marca = x => x.nome + (x.lixeira ? ' (lixeira)' : '');
+  return [...p.pastas.map(f => ({ [marca(f)]: arvore(f) })), ...p.arquivos.map(marca)];
+}
 
 function ambiente() {
   const raiz = pasta('raiz', '');
@@ -121,6 +129,46 @@ console.log('comprovantes.gs: a sonda da versão');
   const r = post({ segredo: SEGREDO, tipo: 'image/png', mes: '2026-12', nucleo: '', nome: 'x', conteudo: '' });
   verifica('núcleo vazio é recusado antes do conteúdo, e nada é criado',
     r.ok === false && r.erro === 'nucleo' && raiz.pastas.length === 0 && raiz.arquivos.length === 0, r);
+}
+
+// O que vai para a lixeira some quando ela se esvazia: gravar lá seria perder o arquivo com o link já
+// guardado no sistema e a cópia já apagada.
+console.log('comprovantes.gs: a lixeira');
+{
+  const { raiz, post } = ambiente();
+  post(bom());
+  if (raiz.pastas[0]) raiz.pastas[0].lixeira = true;
+  const r = post(bom({ nome: '2026-12-04 - Santa - Beltrano - R$ 50,00 - aviso 2.png' }));
+  const vivas = raiz.pastas.filter(p => !p.lixeira);
+  verifica('pasta do núcleo na lixeira: o script cria outra e grava nela',
+    r.ok === true && raiz.pastas.length === 2 && vivas.length === 1 && vivas[0].nome === 'Santa'
+    && vivas[0].pastas[0]?.arquivos.length === 1 && raiz.pastas[0].pastas[0]?.arquivos.length === 1, arvore(raiz));
+  if (vivas[0]?.pastas[0]) vivas[0].pastas[0].lixeira = true;
+  const r2 = post(bom({ nome: '2026-12-05 - Santa - Sicrano - R$ 60,00 - aviso 3.png' }));
+  verifica('pasta do mês na lixeira: o script cria outra no mesmo núcleo e grava nela',
+    r2.ok === true && vivas[0]?.pastas.length === 2 && vivas[0]?.pastas[1]?.lixeira === false
+    && vivas[0]?.pastas[1]?.arquivos.length === 1, arvore(raiz));
+}
+{
+  const { raiz, post } = ambiente();
+  const r1 = post(bom());
+  const dez = raiz.pastas[0]?.pastas[0];
+  if (dez?.arquivos[0]) dez.arquivos[0].lixeira = true;
+  const r2 = post(bom());
+  verifica('arquivo de mesmo nome na lixeira: grava de novo, e o link é o do novo',
+    r2.ok === true && dez?.arquivos.length === 2 && r2.url !== r1.url && dez?.arquivos[1]?.getUrl() === r2.url, { r1, r2, pasta: arvore(raiz) });
+}
+
+// A SONDA: com o segredo, responde a versão do script e o nome da pasta dos comprovantes, sem gravar nada.
+// Prova o endereço, o segredo, a autorização e o PASTA_ID de uma vez, e diz qual versão está no ar.
+console.log('comprovantes.gs: a sonda');
+{
+  const { raiz, post } = ambiente();
+  const r = post({ segredo: SEGREDO, sonda: true });
+  verifica('com o segredo: a versão e o nome da pasta, e nada gravado',
+    r.ok === true && r.versao === 2 && r.pasta === 'raiz' && raiz.pastas.length === 0 && raiz.arquivos.length === 0, r);
+  const r2 = post({ segredo: 'x'.repeat(40), sonda: true });
+  verifica('sem o segredo: recusada', r2.ok === false && r2.erro === 'segredo', r2);
 }
 
 console.log(`\n${total - falhas}/${total} passaram`);

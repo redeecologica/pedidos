@@ -13,6 +13,11 @@
 // termina no número do aviso, então isso cobre a resposta que se perdeu na volta e a nova tentativa da
 // noite seguinte.
 //
+// O que está na lixeira não conta: a busca por nome do Drive pode achar pasta e arquivo da lixeira, e o
+// que fosse gravado ali sumiria quando ela se esvaziasse, com o link já guardado no sistema.
+//
+// A SONDA, {segredo, sonda: true}, devolve {ok: true, versao, pasta} sem gravar nada.
+//
 // O que ele nunca faz: procurar fora da pasta dos comprovantes, ler o conteúdo de um arquivo, apagar.
 //
 // INSTALAÇÃO (na conta de finanças da Rede)
@@ -35,6 +40,9 @@
 
 var TIPOS = ['image/jpeg', 'image/png', 'application/pdf'];
 
+// Sobe a cada mudança neste código: a sonda devolve, para conferir de fora qual versão está no ar.
+var VERSAO = 2;
+
 function doPost(e) {
   try {
     var j = JSON.parse((e && e.postData) ? e.postData.contents : '');
@@ -43,11 +51,16 @@ function doPost(e) {
     if (!j || typeof j !== 'object' || !segredo || segredo.length < 32 || j.segredo !== segredo) {
       return saida({ok: false, erro: 'segredo'});
     }
+    // A SONDA: {segredo, sonda: true} responde a versão e o nome da pasta dos comprovantes, sem gravar
+    // nada. Prova o endereço, o segredo, a autorização e o PASTA_ID de uma vez.
+    if (j.sonda === true) {
+      return saida({ok: true, versao: VERSAO, pasta: DriveApp.getFolderById(props.getProperty('PASTA_ID')).getName()});
+    }
     if (TIPOS.indexOf(j.tipo) < 0) return saida({ok: false, erro: 'tipo'});
     var mes = String(j.mes || '');
     if (!/^\d{4}-\d{2}$/.test(mes)) return saida({ok: false, erro: 'mes'});
-    // Antes do conteúdo: a sonda da implantação manda o núcleo e o conteúdo vazios, e esta versão responde
-    // "nucleo" — a anterior, sem a pasta do núcleo, responderia "conteudo". Nenhuma das duas grava nada.
+    // Antes do conteúdo: núcleo vazio responde "nucleo" sem decodificar nada (a versão 1, sem a pasta do
+    // núcleo, responderia "conteudo").
     var nucleo = String(j.nucleo || '');
     if (!nucleo || nucleo.length > 100 || /[\/\\\u0000-\u001f\u007f]/.test(nucleo)) return saida({ok: false, erro: 'nucleo'});
     var nome = String(j.nome || '');
@@ -63,7 +76,10 @@ function doPost(e) {
       var raiz = DriveApp.getFolderById(props.getProperty('PASTA_ID'));
       var pasta = subpasta(subpasta(raiz, nucleo), mes);
       var iguais = pasta.getFilesByName(nome);
-      if (iguais.hasNext()) return saida({ok: true, url: iguais.next().getUrl()});
+      while (iguais.hasNext()) {
+        var igual = iguais.next();
+        if (!igual.isTrashed()) return saida({ok: true, url: igual.getUrl()});
+      }
       var arquivo = pasta.createFile(Utilities.newBlob(bytes, j.tipo, nome));
       return saida({ok: true, url: arquivo.getUrl()});
     } finally {
@@ -78,7 +94,11 @@ function doPost(e) {
 // na do núcleo.
 function subpasta(pai, nome) {
   var achadas = pai.getFoldersByName(nome);
-  return achadas.hasNext() ? achadas.next() : pai.createFolder(nome);
+  while (achadas.hasNext()) {
+    var achada = achadas.next();
+    if (!achada.isTrashed()) return achada;
+  }
+  return pai.createFolder(nome);
 }
 
 function saida(o) {
