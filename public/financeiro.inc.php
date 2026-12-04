@@ -6377,7 +6377,8 @@ function classe_da_falta_no_mes($falta)
 }
 
 // CONTRATO: array (vazio quando não há produtor com movimento), ou null quando a consulta
-// não roda.
+// não roda. Cada linha: forn_id, nome, arquivado, a_receber, pago, saldo e tipo — o tipo do
+// cadastro do produtor ('' quando ele não tem; null quando a consulta dos tipos não rodou).
 function posicao_dos_produtores($de, $ate)
 {
 	// ---- o que ele tem a receber pelo que entregou ----
@@ -6422,6 +6423,21 @@ function posicao_dos_produtores($de, $ate)
 
 	foreach ($linhas as $id => $x)
 		$linhas[$id]['saldo'] = round($x['a_receber'] - $x['pago'], 2);
+
+	// ---- o tipo do produtor, o do cadastro ----
+	// O mesmo dos blocos "Produtores · tipo" dos seletores de pagamento. Consulta à parte, e não dentro da do
+	// a receber, que tem a ordem da junção fixada por desempenho. Sem tipo no cadastro (-1): ''. Se esta consulta
+	// não roda, o tipo fica null e a posição segue: os valores são o que a tela existe para mostrar.
+	foreach ($linhas as $id => $x) $linhas[$id]['tipo'] = null;
+	if ($linhas)
+	{
+		$res = executa_sql("SELECT f.forn_id, pt.prodt_nome FROM fornecedores f "
+		                 . "LEFT JOIN produtotipos pt ON pt.prodt_id = f.forn_prodt "
+		                 . "WHERE f.forn_id IN (" . implode(',', array_map('intval', array_keys($linhas))) . ")");
+		if ($res)
+			while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+				if (isset($linhas[(int)$r['forn_id']])) $linhas[(int)$r['forn_id']]['tipo'] = trim((string)$r['prodt_nome']);
+	}
 
 	// maior saldo primeiro: é a fila de quem esperar receber
 	uasort($linhas, function ($a, $b) {

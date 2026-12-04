@@ -3785,6 +3785,34 @@ verifica("e a posicao do produtor ja conta esse pagamento, sem precisar saber qu
     $linha_pp !== null && round($linha_pp['pago'], 2) == 250.00,
     var_export($linha_pp, true));
 
+// O TIPO DO PRODUTOR em A Pagar Produtores (05/12/2026): o do cadastro (forn_prodt), o mesmo dos blocos "Produtores ·
+// tipo" dos seletores de pagamento. Sem tipo no cadastro (-1): ''. A consulta dos tipos que não roda deixa o tipo null
+// e não derruba a posição: os valores são o que a tela existe para mostrar.
+$tipo_pp = function ($pos, $forn) {
+    foreach ((array)$pos as $x) if ((int)$x['forn_id'] === (int)$forn) return array_key_exists('tipo', $x) ? $x['tipo'] : 'sem a chave tipo';
+    return 'sem a linha';
+};
+$prodt_pp_antes = (int)valor_escalar("SELECT forn_prodt FROM fornecedores WHERE forn_id = " . (int)$forn_livre[2]);
+$nome_prodt_12  = trim((string)valor_escalar("SELECT prodt_nome FROM produtotipos WHERE prodt_id = 12"));
+executa_sql("UPDATE fornecedores SET forn_prodt = 12 WHERE forn_id = " . (int)$forn_livre[2]);
+$t_pp = $tipo_pp(posicao_dos_produtores('2026-04-01', '2026-05-01'), $forn_livre[2]);
+verifica("a posicao traz o tipo do produtor, o do cadastro", $nome_prodt_12 !== '' && $t_pp === $nome_prodt_12, var_export($t_pp, true));
+executa_sql("UPDATE fornecedores SET forn_prodt = -1 WHERE forn_id = " . (int)$forn_livre[2]);
+$t_pp = $tipo_pp(posicao_dos_produtores('2026-04-01', '2026-05-01'), $forn_livre[2]);
+verifica("produtor sem tipo no cadastro: tipo vazio", $t_pp === '', var_export($t_pp, true));
+executa_sql("UPDATE fornecedores SET forn_prodt = " . $prodt_pp_antes . " WHERE forn_id = " . (int)$forn_livre[2]);
+executa_sql("CREATE TEMPORARY TABLE produtotipos (x int) ENGINE=InnoDB");
+$pos_sem_tipos = posicao_dos_produtores('2026-04-01', '2026-05-01');
+executa_sql("DROP TEMPORARY TABLE produtotipos");
+$linha_sem_tipos = null;
+foreach ((array)$pos_sem_tipos as $x) if ((int)$x['forn_id'] === (int)$forn_livre[2]) $linha_sem_tipos = $x;
+verifica("a consulta dos tipos que nao roda deixa o tipo null, e a posicao segue com os valores",
+    is_array($pos_sem_tipos) && $linha_sem_tipos !== null && array_key_exists('tipo', $linha_sem_tipos)
+    && $linha_sem_tipos['tipo'] === null && round($linha_sem_tipos['pago'], 2) == 250.00,
+    var_export($linha_sem_tipos, true));
+$t_pp = $tipo_pp(posicao_dos_produtores('2026-04-01', '2026-05-01'), $forn_livre[2]);
+verifica("com a tabela de volta, o tipo volta", $t_pp === trim((string)valor_escalar("SELECT prodt_nome FROM produtotipos WHERE prodt_id = " . $prodt_pp_antes)), var_export($t_pp, true));
+
 // A COR DA FALTA DO MES em A Pagar Produtores: amarelo quando ainda falta pagar o que o mes pediu,
 // verde quando se pagou mais do que as entregas do mes (pagamento de entrega de outro mes,
 // adiantamento ou produtor errado), e o fundo de sempre no zero. Centavo de arredondamento e zero.

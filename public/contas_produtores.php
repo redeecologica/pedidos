@@ -120,6 +120,7 @@
           'a_receber' => 0.0,
           'pago'      => 0.0,
           'saldo'     => 0.0,
+          'tipo'      => isset($d['tipo']) ? $d['tipo'] : null,
           // marca a linha: sem isso ela se lê como "entregou nada e recebeu nada neste
           // mês", que é verdade mas não é o motivo de ela estar aqui
           'so_pendencia' => true,
@@ -241,6 +242,12 @@
         ?>
         <a href="conta_produtor.php?forn_id=<?php echo(h($f['forn_id'])); ?>" title="ver entregas e pagamentos deste produtor"><?php echo(h($f['nome'])); ?></a>
         <?php if ($f['arquivado']) { ?>&nbsp;<span class="label label-default">arquivado</span><?php } ?>
+        <?php
+          // O TIPO, o do cadastro do produtor: o mesmo dos blocos "Produtores · tipo" dos seletores de
+          // pagamento. Embaixo do nome, sem mexer na ordem da fila. Consulta dos tipos que não rodou: some.
+          if (isset($f['tipo']) && is_string($f['tipo'])) { ?>
+        <br><small class="text-muted"><?php echo(h($f['tipo'] !== '' ? $f['tipo'] : 'sem tipo')); ?></small>
+        <?php } ?>
         <?php if (!empty($f['so_pendencia'])) { ?>
         <br><small class="text-muted">sem movimento no mês &mdash; está aqui pelo acumulado</small>
         <?php } ?>
