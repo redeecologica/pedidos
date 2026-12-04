@@ -6816,6 +6816,34 @@ executa_sql("DROP TEMPORARY TABLE comprovantes_temporarios");
 verifica("consulta da cópia que não roda é null", $cv_c === null);
 $_SESSION = $sessao_pi;
 
+echo "\ncomprovante: o envio que falhou\n";
+$ea = function ($nuc, $usr = null) { return function_exists('envios_atrasados') ? envios_atrasados($nuc, $usr) : 'x'; };
+$nuc_ea = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nucpi_e','Nucleo envio',0)");
+$ces_ea = $pessoa_pi('piea', $nuc_ea);
+$atrasado = function ($tent, $erro, $sit = 'aprovado', $copia = true, $quando = '2026-11-20 10:00:00') use ($ces_ea) {
+    $p = insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_dt_decisao, pin_drive_tentativas, pin_drive_erro)
+                 VALUES ($ces_ea, 10, '2026-11-20', '$sit', '$quando', $tent, " . prep_para_bd($erro) . ")");
+    if ($copia) insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($p, 'image/png', 4, 'abcd')");
+    return $p;
+};
+$atrasado(1, 'uma vez');                                       // ainda não conta
+$atrasado(2, 'cota antiga', 'aprovado', true, '2026-11-20 10:00:00');
+$atrasado(3, 'cota nova', 'aprovado', true, '2026-11-21 10:00:00');
+$atrasado(5, 'sem cópia', 'aprovado', false);                  // já foi, não conta
+$atrasado(5, 'aguardando', 'aguardando');                      // não aprovado, não conta
+verifica("conta só aprovado, com cópia e duas tentativas ou mais, e traz o erro do mais recente",
+    $ea($nuc_ea) === array('n' => 2, 'erro' => 'cota nova'), json_encode($ea($nuc_ea)));
+verifica("com uma pessoa só, o núcleo não filtra", $ea(null, $ces_ea) === array('n' => 2, 'erro' => 'cota nova'));
+verifica("núcleo sem atraso dá zero", $ea($nuc_pb) === array('n' => 0, 'erro' => null));
+$ea_todos = $ea(null);
+verifica("sem núcleo e sem pessoa, conta todos os núcleos (a Rede antes de escolher)", is_array($ea_todos) && $ea_todos['n'] >= 2,
+    json_encode($ea_todos));
+verifica("id que não é id é null", $ea('1 abc') === null && $ea(null, '1 abc') === null);
+executa_sql("CREATE TEMPORARY TABLE pagamentos_informados (x int) ENGINE=InnoDB");
+$ea_q = $ea($nuc_ea);
+executa_sql("DROP TEMPORARY TABLE pagamentos_informados");
+verifica("consulta que não roda é null", $ea_q === null);
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

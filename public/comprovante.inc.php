@@ -110,3 +110,45 @@ function copia_para_ver($pin_id)
 
 	return array('tipo' => (string)$r['cpt_tipo'], 'conteudo' => (string)$r['cpt_conteudo']);
 }
+
+
+// OS COMPROVANTES QUE NÃO CHEGAM AO DRIVE: avisos aprovados que ainda têm a cópia e já falharam em duas
+// passadas da noite ou mais. É o aviso no topo do bloco de aprovação — a cópia espera no banco, e quem
+// aprova fica sabendo antes que alguém sinta falta do arquivo. O escopo é o do bloco
+// (avisos_aguardando()): o núcleo de hoje de quem pagou, ou uma pessoa só; sem os dois, todos os núcleos,
+// para a Rede antes de escolher um. O erro é o do aviso aprovado mais recente.
+//
+// CONTRATO: array('n' => int, 'erro' => string|null); null quando a entrada não é id ou a consulta não
+// roda.
+function envios_atrasados($nuc_id, $usr_id = null)
+{
+	$sql = "SELECT p.pin_drive_erro FROM pagamentos_informados p JOIN usuarios u ON u.usr_id = p.pin_usr ";
+	$sql.= "WHERE p.pin_situacao = 'aprovado' AND p.pin_drive_tentativas >= 2 ";
+	$sql.= "AND EXISTS(SELECT 1 FROM comprovantes_temporarios c WHERE c.cpt_pin = p.pin_id) ";
+	if ($usr_id !== null)
+	{
+		$usr = id_informado($usr_id);
+		if (!$usr) return null;
+		$sql .= "AND p.pin_usr = " . prep_para_bd($usr) . " ";
+	}
+	else if ($nuc_id !== null)
+	{
+		$nuc = id_informado($nuc_id);
+		if (!$nuc) return null;
+		$sql .= "AND u.usr_nuc = " . prep_para_bd($nuc) . " ";
+	}
+	$sql.= "ORDER BY p.pin_dt_decisao DESC, p.pin_id DESC";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$n = 0;
+	$erro = null;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		if ($n === 0 && $r['pin_drive_erro'] !== null && $r['pin_drive_erro'] !== '') $erro = (string)$r['pin_drive_erro'];
+		$n++;
+	}
+
+	return array('n' => $n, 'erro' => $erro);
+}

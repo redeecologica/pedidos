@@ -4,6 +4,8 @@
   // também carrega o módulo, e um `require` simples morreria por redeclaração no dia em
   // que uma página alcançasse o menu antes daqui.
   require_once(__DIR__ . "/financeiro.inc.php");
+  // O comprovante dos pagamentos informados (etapa 2): o aviso dos envios ao Drive que falharam.
+  require_once(__DIR__ . "/comprovante.inc.php");
 
   // Primeiro a sessão: logado, não arquivado. Sem parâmetro, porque a regra deste
   // módulo não cabe aqui dentro — ver logo abaixo.
@@ -665,6 +667,22 @@
   if ($tem_lista && $escolhe_nucleo && !$um_so)
       $linha_dos_nucleos("Pagamentos informados esperando aprovação em outros núcleos:", $nuc_id);
 
+  // OS COMPROVANTES QUE NÃO CHEGARAM AO DRIVE, com o escopo do bloco abaixo — o núcleo da tela, ou a
+  // pessoa —, e todos os núcleos para a Rede antes de escolher um. Aparece mesmo sem aviso esperando
+  // aprovação: são avisos já aprovados, cuja cópia ainda espera no banco.
+  $mostra_envios_atrasados = function ($a) {
+      if ($a === null)
+      {
+          echo '<p class="text-danger hidden-print">Não foi possível conferir os envios ao Drive.</p>';
+          return;
+      }
+      if ($a['n'] <= 0) return;
+      echo '<div class="alert alert-warning hidden-print">' . (int)$a['n']
+         . ' comprovante(s) aprovado(s) ainda não foram para o Drive.'
+         . ($a['erro'] !== null ? ' Último erro: ' . h($a['erro']) : '') . '</div>';
+  };
+  if ($tem_lista) $mostra_envios_atrasados($um_so ? envios_atrasados(null, $usr_id) : envios_atrasados($nuc_id));
+
   // PAGAMENTOS INFORMADOS PELOS CESTANTES, esperando aprovação: no topo, antes da lista de saldos, e
   // com o escopo dela — o núcleo da tela, ou a pessoa, quando a tela é de uma pessoa só. Núcleo sem
   // aviso vê a tela como antes. Sem destino carregado não há como aprovar, e o bloco não aparece.
@@ -727,12 +745,25 @@
         </div>
 
         <div class="small text-muted pa-info">informou em <?php echo(h(date('d/m', strtotime((string)$av['dt_registro'])))); ?><?php
-          if ($av['obs'] !== null && $av['obs'] !== '') { ?> · "<?php echo(h($av['obs'])); ?>"<?php } ?></div>
+          if ($av['obs'] !== null && $av['obs'] !== '') { ?> · "<?php echo(h($av['obs'])); ?>"<?php }
+          // O arquivo que a pessoa anexou: a cópia, enquanto espera no banco, ou o link do Drive, quando
+          // o aviso voltou de um Desfazer depois do envio.
+          if ($av['tem_copia']) { ?> · <a href="comprovante_ver.php?pin=<?php echo($p_av); ?>" target="_blank" rel="noopener">ver comprovante</a><?php }
+          else if ($av['drive'] !== null && strpos($av['drive'], 'https://') === 0) { ?> · <a href="<?php echo(h($av['drive'])); ?>" target="_blank" rel="noopener">ver no Drive</a><?php } ?></div>
 
         <div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>" hidden>
           <div class="col-sm-6">
+<?php     // Com arquivo, o campo some: o link do Drive entra sozinho no pagamento — na passada da
+          // noite, ou já na aprovação, quando o arquivo está no Drive.
+          if ($av['tem_copia'] || $av['drive'] !== null) { ?>
+            <span class="small">Comprovante</span>
+            <p class="small text-muted" style="margin:4px 0 0;"><?php echo $av['tem_copia']
+                ? 'o arquivo que ' . h($n_av) . ' anexou, que vai para o Drive na passada da noite'
+                : 'o arquivo que ' . h($n_av) . ' anexou, já no Drive'; ?></p>
+<?php     } else { ?>
             <label for="pa-comp-<?php echo($p_av); ?>" class="small">Comprovante</label>
             <input type="text" id="pa-comp-<?php echo($p_av); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+<?php     } ?>
           </div>
           <div class="col-sm-6">
             <label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato</label>
@@ -775,8 +806,13 @@
   <br>
   <div class="alert alert-info">Escolha um núcleo para ver os saldos e registrar pagamentos.</div>
 <?php
-    // A Rede, antes de escolher o núcleo, vê onde há pagamento informado esperando aprovação.
-    if ($escolhe_nucleo) $linha_dos_nucleos("Pagamentos informados esperando aprovação:", ""); ?>
+    // A Rede, antes de escolher o núcleo, vê onde há pagamento informado esperando aprovação, e os
+    // comprovantes de todos os núcleos que não chegaram ao Drive.
+    if ($escolhe_nucleo)
+    {
+        $linha_dos_nucleos("Pagamentos informados esperando aprovação:", "");
+        $mostra_envios_atrasados(envios_atrasados(null));
+    } ?>
 
 <?php } else { ?>
 
