@@ -103,9 +103,15 @@ function lista_de_avisos($avisos)
 // A FAIXA DO SALDO: os avisos que pedem atenção (avisos_que_pedem_atencao()), um por linha, logo abaixo do saldo, que
 // eles explicam. Vazia, não aparece. O estado vem na frase de linha_do_aviso_do_cestante(), e a cor marca o que pede
 // leitura: amarelo no recusado, azul no confirmado diferente do informado. O aguardando diz que ainda não entra no
-// saldo e tem o cancelar.
+// saldo e tem o cancelar. Lista que não carregou (null) não some calada: no Saldo, quem tem aviso esperando não tem
+// outro lugar onde olhar, e uma faixa vazia diria "nenhum aviso" a uma pergunta que não rodou.
 function faixa_de_avisos($avisos)
 {
+	if ($avisos === null)
+	{
+		echo("\t<p class=\"text-danger hidden-print\">Não foi possível carregar os seus avisos de pagamento. Tente de novo daqui a alguns minutos.</p>\n");
+		return;
+	}
 	if (!is_array($avisos) || !count($avisos)) return;
 	$cor = array('recusado' => 'text-warning', 'aprovado' => 'text-info');
 ?>

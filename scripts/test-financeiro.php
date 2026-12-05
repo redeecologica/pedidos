@@ -50,6 +50,7 @@ require "/var/www/html/financeiro.inc.php";
 // O comprovante do pagamento informado (etapa 2) mora em arquivo próprio. Guardado por file_exists para a
 // suíte rodar, e falhar teste a teste, antes de o arquivo existir.
 if (file_exists("/var/www/html/comprovante.inc.php")) require_once "/var/www/html/comprovante.inc.php";
+if (file_exists("/var/www/html/informar.inc.php"))    require_once "/var/www/html/informar.inc.php";
 // O papel Responsável Finanças do Núcleo vem de common.inc.php. Guardado ANTES da reserva abaixo,
 // para o teste do nome exato não passar por causa dela; a reserva só deixa a suíte rodar, e
 // falhar teste a teste, num código que ainda não define o papel.
@@ -6591,6 +6592,14 @@ verifica("faixa: cancelado não entra; vazio, null e o que não é lista dão ar
     $tem_aav && count((array)$sel(array($aav('cancelado', '2026-12-04 09:00:00')))) === 0 && $sel(array()) === array() && $sel(null) === array() && $sel('x') === array());
 $ordem_aav = $sel(array($aav('recusado', '2026-12-02 09:00:00', array('pin_id' => 7)), $aav('aguardando', null, array('pin_id' => 9))));
 verifica("faixa: a ordem da lista se mantém", is_array($ordem_aav) && count($ordem_aav) === 2 && $ordem_aav[0]['pin_id'] === 7 && $ordem_aav[1]['pin_id'] === 9);
+// A lista dos avisos que não carregou não vira faixa vazia calada (revisão final, 05/12/2026): no Saldo, quem tem aviso
+// esperando não tem mais outro lugar onde olhar, e "nenhum aviso" seria a resposta errada a uma pergunta que não rodou.
+$tem_fx = function_exists('faixa_de_avisos');
+$faixa = function ($a) use ($tem_fx) { if (!$tem_fx) return 'sem a função'; ob_start(); faixa_de_avisos($a); return ob_get_clean(); };
+$fx_null = $faixa(null);
+verifica("faixa: lista que não carregou diz que não carregou, e não some",
+    strpos($fx_null, 'Não foi possível carregar os seus avisos de pagamento') !== false && strpos($fx_null, 'hidden-print') !== false, $fx_null);
+verifica("faixa: lista vazia não mostra nada", $faixa(array()) === '');
 verifica("o confirmado diferente usa a mesma regra da linha do aviso",
     function_exists('aviso_confirmado_diferente') && aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 40.0, 'tra_dt' => '2026-11-28')))
     && !aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 50.004, 'tra_dt' => '2026-11-28'))));

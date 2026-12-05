@@ -292,8 +292,13 @@
 	  // informa também: o aviso que ficou esperando precisa do cancelar.
 	  if (!$eh_outra_pessoa)
 	  {
-	    $atencao = avisos_que_pedem_atencao(avisos_do_cestante($usr_id));
-	    if ($atencao) { faixa_de_avisos($atencao); $script_informar = true; }
+	    $meus_avisos = avisos_do_cestante($usr_id);
+	    if ($meus_avisos === null) faixa_de_avisos(null);   // não carregou: a faixa diz, em vez de sumir
+	    else
+	    {
+	      $atencao = avisos_que_pedem_atencao($meus_avisos);
+	      if ($atencao) { faixa_de_avisos($atencao); $script_informar = true; }
+	    }
 	  }
 	?>
 
