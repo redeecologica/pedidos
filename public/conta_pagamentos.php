@@ -621,8 +621,8 @@
     // abre, ver o script logo depois do formulário.
     $rotulo_dia = $um_so ? "Saldo do dia" : "Saldos do dia";
     $ajuda_dia  = "A lista mostra quanto cada pessoa devia ao fim deste dia, com as entregas e os pagamentos até ali. "
-                . "O valor de cada linha já vem com o que a pessoa devia, e a data, com este dia. "
-                . "Mude na linha se ela pagou outro valor ou em outro dia.\n\n"
+                . "Em \"Registrar pagamento\", o valor já vem com o que a pessoa devia, e a data, com este dia. "
+                . "Mude no formulário se ela pagou outro valor ou em outro dia.\n\n"
                 . ($um_so ? "Para os pagamentos de hoje, não precisa mudar nada. "
                           : "A lista abre no último dia escolhido nas abas de Finanças do núcleo, ou hoje se nenhum foi escolhido: "
                           . "confira o dia antes de registrar. ")
@@ -1057,11 +1057,11 @@
   </div>
 
   <?php
-    // O que é o saldo e de onde vem o valor de "Pagou" foi para o balão do topo, onde se lê
-    // antes de começar; aqui, depois da lista inteira, ninguém via.
+    // O que é o saldo e de onde vem o valor sugerido foi para o balão do topo, onde se lê antes de começar; aqui,
+    // depois da lista inteira, ninguém via.
   ?>
   <p class="small text-muted">
-    Enter registra a linha e passa para a próxima.
+    No formulário, Enter registra e o cursor vai para a próxima pessoa: Enter abre o formulário dela, ou digite o valor direto.
     Quem registrou pode desfazer nos primeiros <?php echo(h(MINUTOS_PARA_DESFAZER)); ?> minutos;
     depois disso, corrige-se com um ajuste.
     <?php
@@ -1128,6 +1128,20 @@
     }
     $(document).on("click", ".pg-abrir", function () { abreFormulario($(this).closest(".pg-linha"), true); });
     $(document).on("click", ".pg-cancelar", function () { fechaFormulario($(this).closest(".pg-linha"), true); });
+    // DIGITAR NO BOTÃO ABRE O FORMULÁRIO COM O QUE SE DIGITOU: o ritmo de antes — digitar o valor e dar Enter, pessoa
+    // após pessoa — continua levando cada valor para a pessoa certa. Depois de registrar, o cursor está no "Registrar
+    // pagamento" da próxima; sem isto, o número digitado ali se perdia, o Enter abria o formulário com o valor
+    // sugerido, e o valor da pessoa seguinte entrava nele e era registrado na pessoa errada. A tecla é cancelada e o
+    // número posto à mão: assim ela não cai duas vezes no campo.
+    $(document).on("keydown", ".pg-abrir", function (ev) {
+      var oe = ev.originalEvent || {}, k = oe.key;
+      if (oe.ctrlKey || oe.metaKey || oe.altKey || typeof k !== "string" || !/^[0-9,.]$/.test(k)) return;
+      ev.preventDefault();
+      var f = $(this).closest(".pg-linha"), v = f.find(".pg-valor");
+      abreFormulario(f, false);
+      v.data("digitando", true).val(k).focus();
+      try { v[0].setSelectionRange(k.length, k.length); } catch (e) { /* campo sem seleção: fica como está */ }
+    });
     // Na página de uma pessoa só (o "registrar pagamento deste cestante" do extrato dela), o formulário já abre.
     (function () {
       var so = $("form.pg-linha").not(".pg-feito");
@@ -1176,6 +1190,7 @@
     // Vale para a data também.
     $(document).on("focus", ".pg-valor, .pg-quando", function () {
       var campo = this;
+      if ($(campo).data("digitando")) { $(campo).removeData("digitando"); return; }   // aberto digitando: segue digitando
       setTimeout(function () { campo.select(); }, 0);
     });
 
