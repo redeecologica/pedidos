@@ -1,6 +1,6 @@
 <?php
   require  "common.inc.php";
-  require_once(__DIR__ . "/financeiro.inc.php");   // pode_ver_financas_da_rede() e link_do_fechamento()
+  require_once(__DIR__ . "/financeiro.inc.php");   // pode_ver_financas_da_rede()
   verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO] || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR] || $_SESSION[PAP_ACOMPANHA_RELATORIOS]  || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS]);  
   top();
 ?>
@@ -120,10 +120,9 @@
 	if($cha_ano!=-1)	$sql.= " AND year(cha_dt_entrega) = " . prep_para_bd($cha_ano) .  " ";		
     $sql.= "ORDER BY cha_dt_entrega_original DESC, prodt_nome, cha_dt_max DESC LIMIT " . intval($cha_maximo);
     $res = executa_sql($sql);
-    // O Fechamento contábil é tela de Responsável Finanças e Administrador: o link da coluna
-    // Funcionalidades só aparece para quem a abre. Oferecer link que a tela vai recusar é pior
-    // do que não oferecer.
-    $ve_fechamento = pode_ver_financas_da_rede();
+    // O link de finanças da coluna Funcionalidades é de quem cuida das finanças da Rede
+    // (Responsável Finanças e Administrador), e só aparece para essas pessoas.
+    $ve_financas = pode_ver_financas_da_rede();
     if($res)
     {
 
@@ -169,13 +168,15 @@
                 <td>
                   <a href="entrega_nucleos_consolidado.php?cha_id=<?php echo(h($row['cha_id']));?>">módulo entrega</a>
                   <?php
-                    // O prazo de registro mora no Fechamento contábil desde que a tela antiga de
-                    // prazo saiu (05/12/2026). O link leva ao mês da entrega desta chamada, onde ela
-                    // aparece; antes da data de corte não há o que fechar, e o link não aparece.
-                    $fech = $ve_fechamento ? link_do_fechamento($row['cha_dt_entrega_original']) : '';
-                    if ($fech !== '') {
+                    // A COLUNA SERVE PARA CHEGAR, PELA CHAMADA, ÀS TELAS QUE PEDEM O ID DELA —
+                    // inclusive nas chamadas antigas, que já não aparecem entre as da caixa de
+                    // seleção daquelas telas (a Confirmação acrescenta à caixa a chamada que chega
+                    // pelo endereço). Até 05/12/2026 o link de finanças era "prazo finanças", da
+                    // tela antiga de prazo; ela saiu, e a tela de finanças que pede a chamada é a
+                    // Confirmação Recebido dos Produtores.
+                    if ($ve_financas) {
                   ?><br>
-                  <a href="<?php echo(h($fech)); ?>">fechamento contábil</a>
+                  <a href="recebimento.php?action=0&amp;recebimento=final&amp;cha_id=<?php echo(h($row['cha_id']));?>">módulo finanças</a>
                   <?php } ?>
                 </td>             
 
