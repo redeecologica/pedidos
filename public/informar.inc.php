@@ -12,8 +12,9 @@
 // isso, no Saldo, o limite pegaria também a data do ajuste.
 //
 // PARA ONDE FOI O DINHEIRO (05/12/2026): obrigatório e sem nada marcado — a pessoa escolhe, sempre (pedido da
-// coordenação). $destinos é o de destinos_do_informe(): o caixa do núcleo dela, as contas da Rede, a despesa da Rede
-// (a conta de passagem, que aqui se chama "Paguei uma despesa da Rede" e abre "O que você pagou?") e os produtores.
+// coordenação). $destinos é o de destinos_do_informe(): o caixa do núcleo dela (num bloco "Seu núcleo": o título da
+// lista de quem aprova, "Núcleo deste painel", não diz nada a quem paga), as contas da Rede, a despesa da Rede (a conta
+// de passagem, que aqui se chama "Paguei uma despesa da Rede" e abre "O que você pagou?") e os produtores.
 // Lista que não carregou (null) diz que não carregou, e o botão fica travado: o servidor recusaria sem destino.
 function formulario_de_informar($anexa, $destinos = null)
 {
@@ -44,7 +45,7 @@ function formulario_de_informar($anexa, $destinos = null)
 	      <select id="ip-destino" name="destino" class="form-control" required>
 	        <option value="">-- escolha --</option>
 <?php     foreach ($destinos as $grupo) { ?>
-	        <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
+	        <optgroup label="<?php echo(h($grupo['chave'] === 'nucleo_em_foco' ? 'Seu núcleo' : $grupo['titulo'])); ?>">
 <?php       foreach ($grupo['contas'] as $con_id => $rotulo) {
               $despesa = ($grupo['chave'] === 'passagem'); ?>
 	          <option value="<?php echo((int)$con_id); ?>"<?php echo($despesa ? ' data-despesa="1"' : ''); ?>><?php echo(h($despesa ? 'Paguei uma despesa da Rede' : $rotulo)); ?></option>
