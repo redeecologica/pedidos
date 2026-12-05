@@ -436,7 +436,13 @@
       $corr  = ids_corrigidos($ids_pagina);
       $volta_cr = "contas_rede.php?con=" . urlencode($con) . "&ano=" . urlencode($ano) . "&mes=" . urlencode($mes);
     ?>
-    <?php foreach ($ext['linhas'] as $l) {
+    <?php
+      // MAIS RECENTE PRIMEIRO na exibição (05/12/2026), como no Caixa do núcleo e no extrato do cestante.
+      // O saldo de cada linha já veio somado em ordem cronológica por extrato_da_conta_da_rede(); inverter
+      // aqui não o recalcula. A lista é invertida inteira, e não reordenada pelo dia: as linhas do mesmo dia
+      // também saem da última para a primeira, senão o saldo pularia entre elas.
+    ?>
+    <?php foreach (array_reverse($ext['linhas']) as $l) {
         $tipo = isset($rotulo_tipo[$l['tipo']]) ? $rotulo_tipo[$l['tipo']] : $l['tipo'];
         // Veio de / foi para. A outra ponta só diz algo quando é gente, núcleo, produtor ou a outra
         // conta; na despesa, a área. O sentido (de / para) fica escrito na célula, para quem vê a tela
