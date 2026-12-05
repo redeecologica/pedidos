@@ -4997,6 +4997,28 @@ function despesa_paga_pelo_fundo($d)
 	return is_array($d) && isset($d['rateado']) && abs((float)$d['rateado']) < 0.005;
 }
 
+// AS DESPESAS DO MÊS PAGAS PELO FUNDO DE RESERVA, para a tabela própria do Equilíbrio do núcleo: as
+// mesmas linhas de despesas_da_rede(), na mesma ordem (área e descrição, como "De onde vem o rateio"),
+// só as que nenhum núcleo paga. O mês vai do dia 1 ao dia 1 seguinte, como em resultado_do_nucleo().
+//
+// CONTRATO: array (vazio quando o mês não tem nenhuma), ou null quando o mês ou o ano não valem, ou a
+// consulta não roda — lista que não carregou não pode parecer "o fundo não pagou nada".
+function despesas_pagas_pelo_fundo($ano, $mes)
+{
+	foreach (array($ano, $mes) as $x)
+		if (!is_int($x) && !(is_string($x) && ctype_digit($x))) return null;
+	$ano = (int)$ano; $mes = (int)$mes;
+	if ($ano < 1000 || $ano > 9999 || $mes < 1 || $mes > 12) return null;
+
+	$de  = sprintf('%04d-%02d-01 00:00:00', $ano, $mes);
+	$ate = ($mes == 12) ? sprintf('%04d-01-01 00:00:00', $ano + 1)
+	                    : sprintf('%04d-%02d-01 00:00:00', $ano, $mes + 1);
+
+	$lista = despesas_da_rede($de, $ate);
+	if ($lista === null) return null;
+	return array_values(array_filter($lista, 'despesa_paga_pelo_fundo'));
+}
+
 // A LISTA DO MÊS NA TELA DE DESPESAS DA REDE, MAIS RECENTE PRIMEIRO, como o extrato do Caixa do
 // núcleo (pedido da equipe em 02/12/2026). Recebe a lista de despesas_da_rede(), que vem por área
 // e descrição, e a reordena pelo DIA, do mais recente para o mais antigo. As do mesmo dia ficam na
@@ -6125,7 +6147,7 @@ function resultado_da_rede($ano)
 			'associacao' => 0.0, 'taxa' => 0.0, 'taxa_nucleos' => 0.0, 'margem_nao_associado' => 0.0,
 			'margem_produto' => 0.0, 'outras' => 0.0, 'receitas_rede' => 0.0, 'receita' => 0.0,
 			'despesas_nucleos' => 0.0, 'despesas_rede' => 0.0, 'custo' => 0.0,
-			'rateado' => 0.0, 'sobra' => 0.0, 'resultado' => 0.0,
+			'rateado' => 0.0, 'sobra' => 0.0, 'pago_pelo_fundo' => 0.0, 'resultado' => 0.0,
 			// mês que o razão não alcança: sem dado de custo, e por isso sem veredito
 			'antes_do_corte' => ($ano < (int)substr($corte, 0, 4))
 			                    || ($mes_corte > 0 && $m < $mes_corte),
@@ -6169,7 +6191,7 @@ function resultado_da_rede($ano)
 
 	// ---- o acréscimo dos núcleos: receita deles, na linha própria e DENTRO do total ----
 	// O resultado da Rede é a operação inteira, e já conta as despesas e as outras receitas
-	// dos núcleos. Fora do total, a conferência (soma dos núcleos + fundo de reserva − sobra + receitas da Rede)
+	// dos núcleos. Fora do total, a conferência (soma dos núcleos + fundo de reserva − sobra + receitas da Rede; a sobra inclui o que o fundo de reserva pagou)
 	// deixaria de fechar no primeiro núcleo com acréscimo. Só os núcleos com histórico entram
 	// na consulta; sem nenhum, ela nem roda.
 	$historico = historico_de_taxas_dos_nucleos();
@@ -6233,6 +6255,20 @@ function resultado_da_rede($ano)
 		$mes[$m]['despesas_rede'] = $v($r['v']);
 		$mes[$m]['rateado']       = $v($r['rateado']);
 		if (!empty($r['prov'])) $prov_rede[$m] = true;
+	}
+
+	// ---- o que o fundo de reserva pagou (Sem Rateio, 05/12/2026) ----
+	// As despesas da Rede que nenhum núcleo paga, pelo mesmo critério da lista do mês e do Equilíbrio
+	// (despesa_paga_pelo_fundo). Ficam DENTRO da sobra — ela continua despesas da Rede menos rateado —,
+	// e a tela separa as duas: o que o fundo pagou, e os centavos da divisão.
+	$lista_fundo = despesas_da_rede($de, $ate);
+	if ($lista_fundo === null) return null;
+	foreach ($lista_fundo as $lf)
+	{
+		if (!despesa_paga_pelo_fundo($lf)) continue;
+		$m = (int)substr((string)$lf['dt'], 5, 2);
+		if (!isset($mes[$m])) continue;
+		$mes[$m]['pago_pelo_fundo'] = round($mes[$m]['pago_pelo_fundo'] + $lf['valor'], 2);
 	}
 
 	// ---- receitas da própria Rede (rendimento), numa linha só delas ----

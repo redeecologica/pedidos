@@ -3681,6 +3681,36 @@ verifica("fundo: corrigir de IGUAL para Sem Rateio zera", is_numeric($tra_fh)
     && edita_despesa_da_rede($tra_fh, $dt_hoje_comp, 'admin', 120.00, $con_origem, 'fundo: correção de teste', sugere_rateio(120.00, 'fundo')) === true
     && rateio_da_despesa($tra_fh) === array());
 
+// O QUE O FUNDO PAGOU. No mês, para o Equilíbrio: a despesa sem rateio entra; a dividida à mão só para um núcleo
+// não (nenhum núcleo com parte, e não "este núcleo sem parte"). No ano, para o Caixa: fundo + centavos = a sobra.
+$tra_outro = lanca_despesa_da_rede('2026-07-11', 'admin', 50.00, $con_origem, 'fundo: só um núcleo', array($um_nuc => 50.00));
+$tem_dpf = function_exists('despesas_pagas_pelo_fundo');
+$fj = $tem_dpf ? despesas_pagas_pelo_fundo(2026, 7) : 'sem a função';
+$ids_fj = is_array($fj) ? array_map(function ($pf_l) { return $pf_l['tra_id']; }, $fj) : array();
+verifica("fundo do mês: lista a despesa sem rateio", is_array($fj) && in_array((int)$tra_fundo, $ids_fj, true));
+verifica("fundo do mês: a dividida à mão só para um núcleo não entra", is_numeric($tra_outro) && is_array($fj) && !in_array((int)$tra_outro, $ids_fj, true));
+verifica("fundo do mês: mês sem despesa do fundo é lista vazia", $tem_dpf && despesas_pagas_pelo_fundo(2027, 1) === array());
+verifica("fundo do mês: mês que não existe é null", $tem_dpf && despesas_pagas_pelo_fundo(2026, 13) === null && despesas_pagas_pelo_fundo(2026, 0) === null);
+
+executa_sql("CREATE TEMPORARY TABLE rateios (
+    rat_tra int(10) unsigned NOT NULL, rat_nuc mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");
+$fj_sem_bd = $tem_dpf ? despesas_pagas_pelo_fundo(2026, 7) : 'sem a função';
+executa_sql("DROP TEMPORARY TABLE rateios");
+verifica("fundo do mês: consulta recusada é null, e não lista vazia", $fj_sem_bd === null, var_export($fj_sem_bd, true));
+
+$pf_F = 0.0; $pf_C = 0.0;
+foreach ((array)despesas_da_rede('2026-07-01 00:00:00', '2026-08-01 00:00:00') as $pf_l)
+    if (despesa_paga_pelo_fundo($pf_l)) $pf_F = round($pf_F + $pf_l['valor'], 2); else $pf_C = round($pf_C + $pf_l['sobra'], 2);
+$pf_rr  = resultado_da_rede(2026);
+$pf_jul = is_array($pf_rr) ? $pf_rr['meses'][7] : null;
+verifica("ano: o que o fundo pagou em julho é a soma das despesas sem rateio",
+    $pf_jul !== null && isset($pf_jul['pago_pelo_fundo']) && abs($pf_jul['pago_pelo_fundo'] - $pf_F) < 0.005 && $pf_F >= 1800.00, json_encode($pf_jul));
+verifica("ano: o fundo mais os centavos dá a sobra de sempre", $pf_jul !== null && abs($pf_jul['sobra'] - round($pf_F + $pf_C, 2)) < 0.005);
+$soma_meses = 0.0;
+if (is_array($pf_rr)) foreach ($pf_rr['meses'] as $pf_x) $soma_meses = round($soma_meses + (isset($pf_x['pago_pelo_fundo']) ? $pf_x['pago_pelo_fundo'] : 0), 2);
+verifica("ano: o total do ano soma o fundo dos meses",
+    is_array($pf_rr) && isset($pf_rr['ano_total']['pago_pelo_fundo']) && abs($pf_rr['ano_total']['pago_pelo_fundo'] - $soma_meses) < 0.005);
+
 // A ORDEM: por AREA, na sequencia que a caixa de selecao oferece, e depois por
 // descricao. Por data as mesmas linhas apareciam embaralhadas todo mes, e a lista e
 // conferida contra a planilha da Rede, que agrupa por area.
