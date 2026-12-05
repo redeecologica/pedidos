@@ -3643,13 +3643,43 @@ $mao[$um_nuc] = round($mao[$um_nuc] + 7.00, 2);
 verifica("rateio ajustado a mao nao finge ter regra",
     regra_do_rateio(300.00, $mao) === '', var_export(regra_do_rateio(300.00, $mao), true));
 
-verifica("rateio vazio ou ausente tambem devolve vazio",
-    regra_do_rateio(300.00, array()) === ''
- && regra_do_rateio(300.00, null) === '');
+// A divisão vazia é a regra do fundo (Sem Rateio, 05/12/2026); null é leitura que falhou, e continua sem regra.
+verifica("rateio vazio é a regra do fundo de reserva", regra_do_rateio(300.00, array()) === 'fundo');
+verifica("rateio que não foi lido (null) continua sem regra", regra_do_rateio(300.00, null) === '');
 
 // Atribuicao so para UM nucleo nao veio de sugestao nenhuma: as duas espalham por todos.
 verifica("rateio parcial nao e confundido com sugestao",
     regra_do_rateio(300.00, array($um_nuc => 300.00)) === '');
+
+// SEM RATEIO (USA FUNDO DA REDE), 05/12/2026: a regra 'fundo' é a divisão vazia — nenhum núcleo paga, a despesa sai
+// do fundo de reserva. Ela se descobre de volta pela divisão vazia; null (leitura que falhou) não é divisão vazia.
+$tem_pf = function_exists('despesa_paga_pelo_fundo');
+verifica("fundo: a sugestão é a divisão vazia", sugere_rateio(300.00, 'fundo') === array());
+verifica("fundo: valor que não é positivo continua recusado", sugere_rateio(0, 'fundo') === null && sugere_rateio(-5, 'fundo') === null);
+verifica("fundo: o critério é nenhum núcleo com parte", $tem_pf && despesa_paga_pelo_fundo(array('rateado' => 0.0))
+    && !despesa_paga_pelo_fundo(array('rateado' => 0.01)) && !despesa_paga_pelo_fundo(array()) && !despesa_paga_pelo_fundo(null));
+
+// No banco, em julho de 2026 (mês sem outra despesa da Rede na suíte). O resultado dos núcleos não pode mexer.
+$pos_nuc = function ($pf_n) { $pf_x = resultado_do_nucleo($pf_n, 2026, 7); return is_array($pf_x) ? array($pf_x['custo']['total_rateio'], $pf_x['resultado']) : null; };
+$antes_nuc = array(); foreach (array_keys((array)quotas_de_rateio()) as $pf_n) $antes_nuc[$pf_n] = $pos_nuc($pf_n);
+$tra_fundo = lanca_despesa_da_rede('2026-07-10', 'admin', 1800.00, $con_origem, 'fundo: freezer de teste', sugere_rateio(1800.00, 'fundo'));
+verifica("fundo: a despesa entra sem nenhuma linha de rateio", is_numeric($tra_fundo) && rateio_da_despesa($tra_fundo) === array());
+verifica("fundo: a regra se descobre de volta", is_numeric($tra_fundo) && regra_do_rateio(1800.00, rateio_da_despesa($tra_fundo)) === 'fundo');
+$mexeu = array();
+foreach ($antes_nuc as $pf_n => $pf_a) { $pf_d = $pos_nuc($pf_n); if ($pf_a === null || $pf_d === null || abs($pf_d[0] - $pf_a[0]) >= 0.005 || abs($pf_d[1] - $pf_a[1]) >= 0.005) $mexeu[] = $pf_n; }
+verifica("fundo: nenhum núcleo muda de rateio nem de resultado", is_numeric($tra_fundo) && count($antes_nuc) > 0 && !$mexeu, json_encode($mexeu));
+
+// A correção, dentro da janela (hoje): manter, trocar para IGUAL, voltar para Sem Rateio.
+$tra_fh = lanca_despesa_da_rede($dt_hoje_comp, 'admin', 90.00, $con_origem, 'fundo: correção de teste', sugere_rateio(90.00, 'fundo'));
+verifica("fundo: corrigir mantendo a divisão, com valor novo, continua sem rateio", is_numeric($tra_fh)
+    && edita_despesa_da_rede($tra_fh, $dt_hoje_comp, 'admin', 120.00, $con_origem, 'fundo: correção de teste', rateio_escalado($tra_fh, 120.00)) === true
+    && rateio_da_despesa($tra_fh) === array());
+verifica("fundo: corrigir para IGUAL refaz o rateio", is_numeric($tra_fh)
+    && edita_despesa_da_rede($tra_fh, $dt_hoje_comp, 'admin', 120.00, $con_origem, 'fundo: correção de teste', sugere_rateio(120.00, 'igual')) === true
+    && regra_do_rateio(120.00, rateio_da_despesa($tra_fh)) === 'igual');
+verifica("fundo: corrigir de IGUAL para Sem Rateio zera", is_numeric($tra_fh)
+    && edita_despesa_da_rede($tra_fh, $dt_hoje_comp, 'admin', 120.00, $con_origem, 'fundo: correção de teste', sugere_rateio(120.00, 'fundo')) === true
+    && rateio_da_despesa($tra_fh) === array());
 
 // A ORDEM: por AREA, na sequencia que a caixa de selecao oferece, e depois por
 // descricao. Por data as mesmas linhas apareciam embaralhadas todo mes, e a lista e

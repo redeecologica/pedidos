@@ -4176,18 +4176,22 @@ function quotas_de_rateio()
 //   igual  divide pelo NÚMERO de núcleos; a quota não entra. Hospedagem custa o mesmo
 //          tendo o núcleo uma ou quatro entregas por mês.
 //   quota  proporcional às entregas: semanal paga 4x o que o mensal paga.
+//   fundo  nenhum núcleo paga (Sem Rateio, 05/12/2026): a despesa fica inteira com a Rede e sai do fundo
+//          de reserva, os 2 dos 5% da taxa que os núcleos separam. A divisão é vazia, sem consultar quotas.
 //
 // A SOBRA DE CENTAVOS FICA COM A REDE, por decisão registrada — e é por isso que aqui
 // se TRUNCA em vez de arredondar. Arredondando, a soma atribuída poderia ultrapassar o
 // que a Rede gastou, e algum núcleo seria cobrado por centavo que a divisão não
 // produziu. Truncando, a soma nunca passa do total e a diferença sobra para quem pagou.
 //
-// CONTRATO: array nuc_id => valor · array() quando não há núcleo que rateie ·
+// CONTRATO: array nuc_id => valor · array() quando não há núcleo que rateie, ou na regra 'fundo' ·
 // null quando a regra não existe, o valor não é positivo, ou a consulta não roda.
 function sugere_rateio($valor, $regra)
 {
 	$valor = round((float)$valor, 2);
 	if ($valor <= 0) return null;
+
+	if ($regra === 'fundo') return array();   // nenhum núcleo paga: não depende das quotas
 
 	$quotas = quotas_de_rateio();
 	if ($quotas === null) return null;
@@ -4982,6 +4986,17 @@ function despesas_da_rede($de, $ate)
 	return $linhas;
 }
 
+// A DESPESA PAGA PELO FUNDO DE RESERVA (Sem Rateio, 05/12/2026): nenhum núcleo com parte — o rateado
+// da despesa inteira é zero, e não "este núcleo não paga". É o critério único das três telas: a lista
+// do mês em Despesas da Rede (sem o vermelho), a tabela do Equilíbrio e o que o fundo pagou no ano, no
+// Caixa da Rede. Uma despesa dividida à mão só para outro núcleo não é do fundo.
+//
+// CONTRATO: bool; recebe uma linha de despesas_da_rede().
+function despesa_paga_pelo_fundo($d)
+{
+	return is_array($d) && isset($d['rateado']) && abs((float)$d['rateado']) < 0.005;
+}
+
 // A LISTA DO MÊS NA TELA DE DESPESAS DA REDE, MAIS RECENTE PRIMEIRO, como o extrato do Caixa do
 // núcleo (pedido da equipe em 02/12/2026). Recebe a lista de despesas_da_rede(), que vem por área
 // e descrição, e a reordena pelo DIA, do mais recente para o mais antigo. As do mesmo dia ficam na
@@ -5073,16 +5088,21 @@ function rateio_escalado($tra_id, $valor_novo)
 // regra daria para este valor e ver qual bate com o que está gravado.
 //
 // DEVOLVE '' QUANDO NÃO DÁ PARA SABER, e isso não é falha: acontece quando alguém
-// ajustou o rateio à mão, quando as quotas mudaram desde o lançamento, ou quando a
-// despesa não foi rateada. Nesses casos a regra de fato se perdeu, e chutar uma faria a
-// tela afirmar uma escolha que ninguém fez — o mesmo defeito da área que vinha
-// pré-selecionada só por ser a primeira da lista.
+// ajustou o rateio à mão ou quando as quotas mudaram desde o lançamento. Nesses casos a
+// regra de fato se perdeu, e chutar uma faria a tela afirmar uma escolha que ninguém fez
+// — o mesmo defeito da área que vinha pré-selecionada só por ser a primeira da lista.
+//
+// A DIVISÃO VAZIA É A REGRA DO FUNDO (Sem Rateio, 05/12/2026): nenhum núcleo com parte só
+// vem dela, porque o lançamento grava a despesa e o rateio juntos — não sobra despesa
+// "esquecida" sem rateio. Já null é a leitura que FALHOU, e continua '': chutar 'fundo'
+// ali faria o repetir lançar contra o fundo de reserva uma despesa que era rateada.
 //
 // Quando as duas regras dão o mesmo resultado — todos os núcleos com a mesma quota — a
 // primeira ganha. As duas estariam certas, e a diferença não existe.
 function regra_do_rateio($valor, $rateio)
 {
-	if (!is_array($rateio) || !count($rateio)) return '';
+	if (!is_array($rateio)) return '';
+	if (!count($rateio)) return 'fundo';
 
 	foreach (array('igual', 'quota') as $regra)
 	{
