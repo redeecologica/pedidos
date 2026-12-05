@@ -14,42 +14,9 @@
       exit();
   }
 
-  // O AJUSTE DAS CONTAS DA REDE mora aqui porque conta da Rede não tem tela de extrato:
-  // conta.php é o editor de rótulo e só Administrador o abre. Esta é a tela onde Finanças
-  // lê estes saldos e os confere contra o extrato do banco.
-  if (request_get("action", "") == ACAO_SALVAR && request_get("aj_form", "") === "1")
-  {
-      $con_aj = request_get("aj_con", "");
-      $con_aj = ((is_string($con_aj) || is_int($con_aj)) && ctype_digit((string)$con_aj)) ? (int)$con_aj : 0;
-
-      // A TRAVA CONFERE DE NOVO AQUI: a tela esconde o formulário, e o POST não.
-      if (!$con_aj || !pode_lancar_ajuste($con_aj))
-      {
-          adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
-          redireciona(PAGINAPRINCIPAL);
-          exit();
-      }
-
-      // A data é lida como a do pagamento: data_digitada() devolve 'Y-m-d' ou null, recusa
-      // data impossível (31/02 não vira 03/03) e não traz a hora do relógio. O ajuste
-      // fica às 00:00, como o pagamento, e no dia de uma entrega entra na ordem de registro.
-      $dt_aj = data_digitada(request_get("aj_dt", ""));
-      $valor_aj = request_get("aj_valor", "");
-      $valor_aj = (is_string($valor_aj) || is_int($valor_aj) || is_float($valor_aj))
-                ? (float)str_replace(',', '.', str_replace('.', '', trim((string)$valor_aj))) : 0;
-      $delta_aj = delta_do_ajuste('rede', (string)request_get("aj_sentido", ""), $valor_aj);
-
-      $tra_aj = ($dt_aj && $delta_aj !== null)
-              ? lanca_ajuste($con_aj, $dt_aj, $delta_aj,
-                             (string)request_get("aj_motivo", ""))
-              : null;
-
-      adiciona_mensagem_status($tra_aj ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-          $tra_aj ? "Ajuste lançado."
-                  : "Não foi possível lançar o ajuste. Confira a data, o valor e o motivo.");
-      redireciona("caixa_rede.php");
-      exit();
-  }
+  // O AJUSTE DAS CONTAS DA REDE SAIU DAQUI (05/12/2026): é o "ajuste de contabilidade" de
+  // Contas da Rede, ao lado do extrato de cada conta, que é onde se confere o banco. Esta tela
+  // só lê: quanto há, e o que está pendurado.
 
   // O ANO DO MÊS LEMBRADO entre as abas de finanças quando o endereço não traz ano; a regra (com a do
   // eco do formulário) mora em ano_da_tela().
@@ -69,6 +36,13 @@
 
 <legend>Caixa da Rede</legend>
 
+<style>
+  /* as sublinhas "por núcleo": recuadas e um tom abaixo da linha que as abre */
+  .sub-linha td { font-size: 90%; }
+  .sub-linha td:first-child { padding-left: 24px; }
+  .alterna-sub { padding: 0 4px; vertical-align: baseline; }
+</style>
+
 <?php if ($pos === null) { ?>
 
   <div class="alert alert-danger">
@@ -85,68 +59,48 @@
 
     <table class="table table-bordered table-condensed">
       <tbody>
-      <?php foreach ($pos['caixa']['contas'] as $c) { $pode_aj = pode_lancar_ajuste($c['con_id']); ?>
+      <?php foreach ($pos['caixa']['contas'] as $c) { ?>
         <tr>
-          <td><?php echo(h($c['nome'])); ?>
-            <?php
-              // O ajuste da conta da Rede fica na linha dela, e o formulário abre logo
-              // abaixo — sem coluna nova, que empurraria o valor para longe do nome.
-              if ($pode_aj) { ?>
-            <a href="#" class="btn btn-default btn-xs hidden-print"
-               onclick="document.getElementById('aj<?php echo(h($c['con_id'])); ?>').style.display='table-row';return false;"
-               title="lançar ajuste nesta conta"><i class="glyphicon glyphicon-wrench"></i></a>
-            <?php } ?>
-          </td>
+          <td><?php echo(h($c['nome'])); ?></td>
           <td class="text-right<?php echo($c['em_caixa'] < -0.005 ? ' text-danger' : ''); ?>">
             <?php echo(h(formata_moeda($c['em_caixa']))); ?>
           </td>
         </tr>
-        <?php if ($pode_aj) { ?>
-        <tr id="aj<?php echo(h($c['con_id'])); ?>" style="display:none;" class="hidden-print">
-          <td colspan="2">
-            <form method="post" action="caixa_rede.php" class="form-inline">
-              <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
-              <input type="hidden" name="aj_form" value="1" />
-              <input type="hidden" name="aj_con" value="<?php echo(h($c['con_id'])); ?>" />
-              <div class="form-group">
-                <input type="text" class="form-control input-sm data" name="aj_dt" size="10"
-                       value="<?php echo(h(date('d/m/Y'))); ?>" title="data" />
-              </div>
-              <div class="form-group">
-                <select class="form-control input-sm" name="aj_sentido">
-                  <option value="entrou">entrou dinheiro</option>
-                  <option value="saiu">saiu dinheiro</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <input type="text" class="form-control input-sm" name="aj_valor" size="8" placeholder="valor" />
-              </div>
-              <div class="form-group">
-                <input type="text" class="form-control input-sm" name="aj_motivo" size="28" maxlength="200" placeholder="motivo" />
-              </div>
-              <button class="btn btn-primary btn-sm" type="submit">lançar</button>
-            </form>
-            <p class="small text-muted" style="margin:6px 0 0;">
-              O ajuste é para diferença sem origem conhecida — o que o extrato do banco mostra
-              e o sistema não explica. Despesa da Rede que aconteceu se lança em Despesas da
-              Rede, e pagamento a produtor, em A Pagar Produtores.
-            </p>
-          </td>
-        </tr>
-        <?php } ?>
       <?php } ?>
       <?php if (!count($pos['caixa']['contas'])) { ?>
         <tr><td colspan="2" class="text-muted">Nenhuma conta da Rede cadastrada.</td></tr>
       <?php } ?>
+        <?php
+          // O dinheiro nos núcleos É da Rede, só está na mão de outra pessoa. Deixá-lo
+          // fora daria um total menor do que o que a Rede de fato tem, e é justamente
+          // esse pedaço que ninguém conseguia ver somado.
+          //
+          // POR NÚCLEO, AQUI MESMO (05/12/2026): o total abre em sublinhas, uma por núcleo com
+          // dinheiro em caixa (negativo em vermelho: o núcleo gastou mais do que recebeu). Os
+          // zerados vão numa linha só, pelo nome — some da lista e pareceria esquecido.
+          $cx_com = array(); $cx_zero = array();
+          foreach ($pos['caixa']['por_nucleo'] as $n) { if (abs($n['valor']) < 0.005) $cx_zero[] = $n['nome']; else $cx_com[] = $n; }
+        ?>
         <tr>
-          <?php
-            // O dinheiro nos núcleos É da Rede, só está na mão de outra pessoa. Deixá-lo
-            // fora daria um total menor do que o que a Rede de fato tem, e é justamente
-            // esse pedaço que ninguém conseguia ver somado.
-          ?>
-          <td>com os núcleos <small class="text-muted">&mdash; da Rede, na mão deles</small></td>
-          <td class="text-right"><?php echo(h(formata_moeda($pos['caixa']['nucleos']))); ?></td>
+          <td>com os núcleos <small class="text-muted">&mdash; da Rede, na mão deles</small>
+            <?php if (count($pos['caixa']['por_nucleo'])) { ?>
+            <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-caixa-nucleos"
+                    aria-expanded="false" title="mostrar o que está com cada núcleo"><i class="glyphicon glyphicon-chevron-down"></i> por núcleo</button>
+            <?php } ?>
+          </td>
+          <td class="text-right" data-total-de="sub-caixa-nucleos" data-total="<?php echo(h(sprintf('%.2f', $pos['caixa']['nucleos']))); ?>"><?php echo(h(formata_moeda($pos['caixa']['nucleos']))); ?></td>
         </tr>
+        <?php foreach ($cx_com as $n) { ?>
+        <tr class="sub-caixa-nucleos sub-linha" style="display:none;">
+          <td><?php echo(h($n['nome'])); ?></td>
+          <td class="text-right<?php echo($n['valor'] < -0.005 ? ' text-danger' : ''); ?>" data-valor="<?php echo(h(sprintf('%.2f', $n['valor']))); ?>"><?php echo(h(formata_moeda($n['valor']))); ?></td>
+        </tr>
+        <?php } ?>
+        <?php if (count($cx_zero)) { ?>
+        <tr class="sub-caixa-nucleos sub-linha" style="display:none;">
+          <td colspan="2" class="text-muted">com 0,00: <?php echo(h(implode(', ', $cx_zero))); ?></td>
+        </tr>
+        <?php } ?>
         <tr class="active">
           <th>total em caixa</th>
           <?php
@@ -165,6 +119,8 @@
       pessoa tem na conta dela, mais o que está com os núcleos.
       <br>Conta com valor <strong>negativo</strong> pagou mais do que recebeu — adiantou
       dinheiro próprio, e a Rede deve isso a ela.
+      <br>Diferença com o banco que o sistema não explica se corrige com o <strong>ajuste de
+      contabilidade</strong>, em <a href="contas_rede.php">Contas da Rede</a>, ao lado do extrato da conta.
       <br>O que um núcleo ou um cestante pagou por conta da Rede (o apoio logístico, por
       exemplo) não entra aqui: passa pela conta de passagem e aparece ao lado, em "O que está
       pendurado", enquanto não estiver casado com a despesa da Rede.
@@ -178,15 +134,30 @@
     <?php $p = $pos['pendurado']; ?>
     <table class="table table-bordered table-condensed">
       <tbody>
+        <?php
+          // POR NÚCLEO, AQUI MESMO (05/12/2026), no lugar do link para o Quadro de Cestantes, que
+          // mostra entregas e não dívida: o subtotal de cada núcleo, pelo núcleo do cadastro de quem
+          // deve, e quantas pessoas. Quem está sem núcleo no cadastro aparece como "sem núcleo".
+        ?>
         <tr>
           <td>
-            <a href="cestantes_quadro.php">cestantes devem</a>
+            cestantes devem
             <?php if ($p['cestantes_quantos']) { ?>
             <small class="text-muted">&mdash; <?php echo(h($p['cestantes_quantos'])); ?> pessoa(s)</small>
             <?php } ?>
+            <?php if (count($p['devem_por_nucleo'])) { ?>
+            <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-devem-nucleos"
+                    aria-expanded="false" title="mostrar quanto devem os cestantes de cada núcleo"><i class="glyphicon glyphicon-chevron-down"></i> por núcleo</button>
+            <?php } ?>
           </td>
-          <td class="text-right"><?php echo(h(formata_moeda($p['cestantes_devem']))); ?></td>
+          <td class="text-right" data-total-de="sub-devem-nucleos" data-total="<?php echo(h(sprintf('%.2f', $p['cestantes_devem']))); ?>"><?php echo(h(formata_moeda($p['cestantes_devem']))); ?></td>
         </tr>
+        <?php foreach ($p['devem_por_nucleo'] as $n) { ?>
+        <tr class="sub-devem-nucleos sub-linha" style="display:none;">
+          <td><?php echo(h($n['nome'])); ?> <small class="text-muted">&mdash; <?php echo(h($n['quantos'])); ?> pessoa(s)</small></td>
+          <td class="text-right" data-valor="<?php echo(h(sprintf('%.2f', $n['valor']))); ?>"><?php echo(h(formata_moeda($n['valor']))); ?></td>
+        </tr>
+        <?php } ?>
         <?php if ($p['cestantes_credito'] > 0.005) { ?>
         <tr>
           <?php
@@ -223,63 +194,21 @@
           </td>
           <td class="text-right"><?php echo(h(formata_moeda($p['estoque']))); ?></td>
         </tr>
-        <?php if (abs($p['passagem_a_casar']) > 0.005) {
-                $id_pas = (int)$p['passagem_con_id'];
-                $pode_aj_pas = $id_pas && pode_lancar_ajuste($id_pas); ?>
+        <?php if (abs($p['passagem_a_casar']) > 0.005) { $id_pas = (int)$p['passagem_con_id']; ?>
         <tr>
           <?php
             // Só aparece quando não está casada. Fora do total em caixa de propósito: ela não
-            // é banco, e o total é o que se confere com os extratos. O ajuste dela mora aqui,
-            // porque ela saiu da tabela do caixa, onde ficam os das contas de banco.
+            // é banco, e o total é o que se confere com os extratos. A sobra que não vai casar se
+            // corrige com o ajuste de contabilidade, em Contas da Rede, aberta pelo link.
           ?>
           <td>
             <a href="contas_rede.php?con=<?php echo(h($id_pas)); ?>">a casar na conta de passagem</a>
             <small class="text-muted">&mdash; <?php echo($p['passagem_a_casar'] > 0
               ? 'pago por núcleo ou cestante, falta lançar a despesa da Rede'
               : 'despesa da Rede lançada, falta o registro de quem pagou'); ?></small>
-            <?php if ($pode_aj_pas) { ?>
-            <a href="#" class="btn btn-default btn-xs hidden-print"
-               onclick="document.getElementById('aj<?php echo(h($id_pas)); ?>').style.display='table-row';return false;"
-               title="corrigir com ajuste uma sobra que não vai casar"><i class="glyphicon glyphicon-wrench"></i></a>
-            <?php } ?>
           </td>
           <td class="text-right"><?php echo(h(formata_moeda($p['passagem_a_casar']))); ?></td>
         </tr>
-        <?php if ($pode_aj_pas) { ?>
-        <tr id="aj<?php echo(h($id_pas)); ?>" style="display:none;" class="hidden-print">
-          <td colspan="2">
-            <form method="post" action="caixa_rede.php" class="form-inline">
-              <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
-              <input type="hidden" name="aj_form" value="1" />
-              <input type="hidden" name="aj_con" value="<?php echo(h($id_pas)); ?>" />
-              <div class="form-group">
-                <input type="text" class="form-control input-sm data" name="aj_dt" size="10"
-                       value="<?php echo(h(date('d/m/Y'))); ?>" title="data" />
-              </div>
-              <div class="form-group">
-                <select class="form-control input-sm" name="aj_sentido">
-                  <option value="saiu">desce o a casar</option>
-                  <option value="entrou">sobe o a casar</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <input type="text" class="form-control input-sm" name="aj_valor" size="8" placeholder="valor" />
-              </div>
-              <div class="form-group">
-                <input type="text" class="form-control input-sm" name="aj_motivo" size="28" maxlength="200" placeholder="motivo" />
-              </div>
-              <button class="btn btn-primary btn-sm" type="submit">lançar</button>
-            </form>
-            <p class="small text-muted" style="margin:6px 0 0;">
-              Ajuste aqui só a sobra que não vai casar — valor digitado errado, pagamento registrado
-              em dobro —, com o mesmo valor do lado de quem pagou (no caixa do núcleo ou no extrato
-              do cestante). O que falta registrar não é ajuste: lance a despesa da Rede ou, do lado
-              de quem pagou, o custo da Rede pago pelo núcleo (no caixa do núcleo) ou o pagamento do
-              cestante (em Pagamentos Cestantes).
-            </p>
-          </td>
-        </tr>
-        <?php } ?>
         <?php } ?>
       </tbody>
     </table>
@@ -288,7 +217,7 @@
       Nada aqui é dinheiro: é o que a Rede tem a receber e o que tem a pagar. Os dois
       lados juntos mostram o giro — quando cestantes devem muito e produtores esperam
       muito ao mesmo tempo, a Rede está financiando os dois com o mesmo dinheiro.
-      <br>Cada linha leva à tela que a detalha.
+      <br>As linhas com link levam à tela que as detalha; "por núcleo" abre o total ali mesmo.
     </p>
 
   </div>
@@ -444,5 +373,17 @@
 <?php } ?>
 
 <?php } ?>
+
+<script>
+  // "por núcleo": abre e fecha as sublinhas da linha, e o botão diz o estado (aria-expanded e a seta).
+  $(function () {
+    $('.alterna-sub').on('click', function () {
+      var b = $(this), abre = b.attr('aria-expanded') !== 'true';
+      $('.' + b.data('sub')).toggle(abre);
+      b.attr('aria-expanded', abre ? 'true' : 'false');
+      b.find('.glyphicon').toggleClass('glyphicon-chevron-down', !abre).toggleClass('glyphicon-chevron-up', abre);
+    });
+  });
+</script>
 
 <?php footer(); ?>

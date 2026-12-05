@@ -6392,10 +6392,15 @@ function resultado_da_rede($ano)
 // não pode virar zero numa tela que resume dinheiro.
 function posicao_da_rede()
 {
+	// O NÚCLEO DE CADA CONTA vem junto, para as sublinhas "por núcleo" da tela (05/12/2026): o da conta,
+	// no caixa do núcleo; o do cadastro da pessoa, na conta do cestante (quem muda de núcleo leva a dívida).
 	$saldos = array();
-	$sql = "SELECT c.con_id, c.con_tipo, c.con_nome, c.con_chave, n.nuc_nome_curto, ";
+	$sql = "SELECT c.con_id, c.con_tipo, c.con_nome, c.con_chave, c.con_nuc, n.nuc_nome_curto, ";
+	$sql.= "u.usr_nuc, nu.nuc_nome_curto nuc_do_cestante, ";
 	$sql.= "IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) saldo ";
 	$sql.= "FROM contas c LEFT JOIN nucleos n ON n.nuc_id = c.con_nuc ";
+	$sql.= "LEFT JOIN usuarios u ON u.usr_id = c.con_usr ";
+	$sql.= "LEFT JOIN nucleos nu ON nu.nuc_id = u.usr_nuc ";
 	$sql.= "WHERE c.con_archive = 0";
 
 	$res = executa_sql($sql);
@@ -6404,6 +6409,8 @@ function posicao_da_rede()
 
 	$contas_caixa = array();
 	$em_nucleos = 0.0;
+	$caixa_por_nucleo = array();   // nuc_id => nome, valor (toda conta de núcleo, inclusive a zerada)
+	$devem_por_nucleo = array();   // nuc_id do cadastro (0 = sem núcleo) => nome, valor, quantos
 	$cestantes_devem = 0.0;   $cestantes_quantos = 0;
 	$cestantes_credito = 0.0; $credito_quantos = 0;
 	$estoque = 0.0;
@@ -6434,18 +6441,38 @@ function posicao_da_rede()
 				'em_caixa' => $tem,
 			);
 		}
-		else if ($c['con_tipo'] === 'nucleo')   $em_nucleos = round($em_nucleos + $tem, 2);
+		else if ($c['con_tipo'] === 'nucleo')
+		{
+			$em_nucleos = round($em_nucleos + $tem, 2);
+			$k = (int)$c['con_nuc'];
+			if (!isset($caixa_por_nucleo[$k]))
+				$caixa_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0,
+					'nome' => trim((string)$c['nuc_nome_curto']) !== '' ? trim((string)$c['nuc_nome_curto']) : (string)$c['con_nome']);
+			$caixa_por_nucleo[$k]['valor'] = round($caixa_por_nucleo[$k]['valor'] + $tem, 2);
+		}
 		else if ($c['con_tipo'] === 'estoque')  $estoque    = round($estoque + $tem, 2);
 		else if ($c['con_tipo'] === 'cestante')
 		{
 			// devedores e credores contados SEPARADAMENTE: a soma líquida esconderia
 			// que há gente devendo enquanto outra tem crédito, e são duas conversas
-			if ($tem > 0.005)       { $cestantes_devem   = round($cestantes_devem + $tem, 2);   $cestantes_quantos++; }
+			if ($tem > 0.005)
+			{
+				$cestantes_devem = round($cestantes_devem + $tem, 2);   $cestantes_quantos++;
+				$k = (int)$c['usr_nuc'];
+				if (!isset($devem_por_nucleo[$k]))
+					$devem_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0, 'quantos' => 0,
+						'nome' => trim((string)$c['nuc_do_cestante']) !== '' ? trim((string)$c['nuc_do_cestante']) : 'sem núcleo');
+				$devem_por_nucleo[$k]['valor'] = round($devem_por_nucleo[$k]['valor'] + $tem, 2);
+				$devem_por_nucleo[$k]['quantos']++;
+			}
 			else if ($tem < -0.005) { $cestantes_credito = round($cestantes_credito - $tem, 2); $credito_quantos++; }
 		}
 	}
 
 	usort($contas_caixa, function ($a, $b) { return strcasecmp($a['nome'], $b['nome']); });
+	$por_nome = function ($a, $b) { return strcasecmp($a['nome'], $b['nome']); };
+	$caixa_por_nucleo = array_values($caixa_por_nucleo); usort($caixa_por_nucleo, $por_nome);
+	$devem_por_nucleo = array_values($devem_por_nucleo); usort($devem_por_nucleo, $por_nome);
 
 	$em_contas = 0.0;
 	foreach ($contas_caixa as $c) $em_contas = round($em_contas + $c['em_caixa'], 2);
@@ -6470,10 +6497,14 @@ function posicao_da_rede()
 			'contas'   => $contas_caixa,
 			'em_contas'=> $em_contas,
 			'nucleos'  => $em_nucleos,
+			// a mesma soma, núcleo a núcleo, em ordem de nome — inclusive o núcleo com caixa zerado
+			'por_nucleo' => $caixa_por_nucleo,
 			'total'    => round($em_contas + $em_nucleos, 2),
 		),
 		'pendurado' => array(
 			'cestantes_devem'    => $cestantes_devem,    'cestantes_quantos' => $cestantes_quantos,
+			// o que os cestantes devem, pelo núcleo do cadastro (nuc_id 0 = sem núcleo), em ordem de nome
+			'devem_por_nucleo'   => $devem_por_nucleo,
 			'cestantes_credito'  => $cestantes_credito,  'credito_quantos'   => $credito_quantos,
 			'produtores_a_pagar' => $a_pagar,            'produtores_quantos'=> $prod_quantos,
 			'produtores_adiantado' => $adiantado,        'adiantado_quantos' => $adiantado_quantos,

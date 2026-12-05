@@ -99,6 +99,31 @@
                   . ", em " . date('d/m/Y', strtotime($dt)) . ".");
           }
       }
+      else if ($erro === "" && $o_que === "ajuste")
+      {
+          // O AJUSTE DE CONTABILIDADE (veio do Caixa da Rede em 05/12/2026): a diferença sem origem
+          // conhecida — o que o extrato do banco mostra e o sistema não explica — numa conta da Rede, ou
+          // a sobra da conta de passagem que não vai casar. Mora aqui, ao lado do extrato da conta, que é
+          // onde se confere o banco. A trava é a de sempre (pode_lancar_ajuste(): quem concilia o
+          // dinheiro da Rede), conferida no POST; o sentido vira sinal em delta_do_ajuste(), a mesma
+          // conta das outras telas; e lanca_ajuste() recusa sem motivo — ajuste sem motivo é buraco na
+          // história.
+          $na     = conta_de_caixa_da_rede_valida(campo_cr("conta"), $contas);
+          $motivo = campo_cr("motivo");
+          $delta  = delta_do_ajuste('rede', campo_cr("sentido"), $valor);
+          if ($na === null)                  $erro = "Escolha a conta.";
+          else if (!pode_lancar_ajuste($na)) $erro = "Sem permissão para ajustar esta conta.";
+          else if ($delta === null)          $erro = "Escolha se o dinheiro entrou ou saiu.";
+          else if ($motivo === "")           $erro = "Escreva o motivo do ajuste.";
+          else
+          {
+              $tra = lanca_ajuste($na, $dt, $delta, $motivo);
+              $volta_con = $na;
+              if ($tra) adiciona_mensagem_status(MSG_TIPO_SUCESSO,
+                  "Ajuste registrado: R$ " . formata_moeda($valor) . ($delta < 0 ? " entraram em " : " saíram de ")
+                  . $contas[$na] . ", em " . date('d/m/Y', strtotime($dt)) . ".");
+          }
+      }
       else if ($erro === "") $erro = "Não foi possível registrar.";
 
       if ($erro !== "")          adiciona_mensagem_status(MSG_TIPO_ERRO, "Não registrado. " . $erro);
@@ -201,8 +226,8 @@
   </form>
 
   <?php
-    // OS DOIS LANÇAMENTOS QUE SÓ EXISTEM AQUI. Ficam gravados: transferência errada se
-    // desfaz com outra de volta, e receita errada se corrige com ajuste, no Caixa da Rede.
+    // OS LANÇAMENTOS QUE SÓ EXISTEM AQUI. Ficam gravados: transferência errada se desfaz
+    // com outra de volta, e receita errada se corrige com o ajuste de contabilidade, abaixo.
     // Vêm ACIMA dos saldos e do extrato, cada um como faixa que se recolhe pelo título e abre como
     // ficou da última vez neste aparelho (abre_quadro_recolhivel(), uma preferência por quadro), como
     // o "Lançar no caixa" do Caixa do núcleo e o "Lançar despesa da Rede". O título começa pelo verbo
@@ -296,11 +321,71 @@
               <input type="text" id="rc_comp" name="comprovante" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
             </div>
             <button type="submit" class="btn btn-success btn-sm">Registrar receita</button>
-            <p class="small text-muted" style="margin-top:8px;">Entra no resultado da Rede, numa linha própria, e não é rateada. Fica gravada; errou, corrija com um ajuste no Caixa da Rede.</p>
+            <p class="small text-muted" style="margin-top:8px;">Entra no resultado da Rede, numa linha própria, e não é rateada. Fica gravada; errou, corrija com um ajuste de contabilidade, logo abaixo.</p>
           </form>
       <?php fecha_quadro_recolhivel('cr-receita-corpo'); ?>
     </div>
   </div>
+
+  <?php
+    // O AJUSTE DE CONTABILIDADE (05/12/2026), que antes ficava no Caixa da Rede, na linha de cada
+    // conta. Aqui ele fica ao lado do extrato, onde se confere o banco. Entrou ou saiu começa sem
+    // escolha: é o sinal que ninguém acerta de cabeça, e ajuste com o sentido trocado dobra o erro.
+    if ($con !== null && pode_lancar_ajuste($con)) { ?>
+  <div class="row cr-forms hidden-print">
+    <div class="col-sm-6">
+      <?php abre_quadro_recolhivel('cr-ajuste-corpo', 'contas_rede_ajuste', 'Registrar ajuste de contabilidade', '(diferença sem origem conhecida)'); ?>
+          <form method="post" action="contas_rede.php">
+            <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
+            <input type="hidden" name="o_que" value="ajuste" />
+            <input type="hidden" name="con" value="<?php echo(h($con)); ?>" />
+            <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+            <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="aj_conta">Conta</label>
+                <select id="aj_conta" name="conta" class="form-control input-sm">
+                  <?php foreach ($contas as $cid => $cnome) { ?>
+                  <option value="<?php echo(h($cid)); ?>"<?php echo($cid === $con ? ' selected' : ''); ?>><?php echo(h($cnome)); ?></option>
+                  <?php } ?>
+                </select>
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="aj_sentido">O dinheiro</label>
+                <select id="aj_sentido" name="sentido" class="form-control input-sm" required="required">
+                  <option value="" selected>escolha</option>
+                  <option value="entrou">entrou na conta</option>
+                  <option value="saiu">saiu da conta</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-xs-6 form-group">
+                <label for="aj_dt">Data</label>
+                <input type="text" id="aj_dt" name="dt" class="form-control input-sm data" value="<?php echo(h($dt_form)); ?>" required="required" />
+              </div>
+              <div class="col-xs-6 form-group">
+                <label for="aj_valor">Valor</label>
+                <input type="text" id="aj_valor" name="valor" class="form-control input-sm text-right" inputmode="decimal" placeholder="0,00" required="required" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="aj_motivo">Motivo</label>
+              <input type="text" id="aj_motivo" name="motivo" class="form-control input-sm" maxlength="200" required="required"
+                     placeholder="o que o extrato do banco mostra e o sistema não explica" />
+            </div>
+            <button type="submit" class="btn btn-success btn-sm">Registrar ajuste</button>
+            <p class="small text-muted" style="margin-top:8px;">
+              Para diferença sem origem conhecida. Despesa da Rede que aconteceu se lança em Despesas da
+              Rede, e pagamento a produtor, em A Pagar Produtores. Na conta de passagem, só para a sobra que
+              não vai casar (valor digitado errado, pagamento registrado em dobro): "entrou" sobe o a casar,
+              e "saiu" desce.
+            </p>
+          </form>
+      <?php fecha_quadro_recolhivel('cr-ajuste-corpo'); ?>
+    </div>
+  </div>
+  <?php } ?>
 
   <?php if ($ext === null) { ?>
 

@@ -35,6 +35,16 @@ function valor_escalar($sql)
     return $row ? $row[0] : null;
 }
 
+// Todas as linhas de uma consulta, como arrays associativos; consulta que não roda devolve
+// array() — quem compara contra o resultado vai falhar, e o detalhe do teste mostra o vazio.
+function todas_as_linhas($sql)
+{
+    $res = executa_sql($sql);
+    $o = array();
+    if ($res) while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC)) $o[] = $row;
+    return $o;
+}
+
 require "/var/www/html/common.inc.php";
 // O piso de DATA_CORTE_FINANCEIRO é definido AQUI, antes do require, porque o
 // financeiro.inc.php usa if(!defined).
@@ -4648,6 +4658,43 @@ verifica("o total do caixa soma as contas e o que esta com os nucleos",
     == round($pos['caixa']['em_contas'] + $pos['caixa']['nucleos'], 2),
     json_encode($pos['caixa']));
 
+// POR NUCLEO (05/12/2026): o Caixa da Rede abre "com os nucleos" e "cestantes devem" em sublinhas, uma
+// por nucleo. As sublinhas tem de fechar com o total da linha, e cada uma tem de bater com a conta feita
+// por outro caminho — direto no banco, agrupando as contas do caixa pelo nucleo da conta e as dos
+// cestantes que devem pelo nucleo do cadastro. Dois caminhos que concordam sao o que segura a quebra.
+$pn_caixa = isset($pos['caixa']['por_nucleo']) ? $pos['caixa']['por_nucleo'] : null;
+$pn_devem = isset($pos['pendurado']['devem_por_nucleo']) ? $pos['pendurado']['devem_por_nucleo'] : null;
+$soma_lista = function ($l, $k) { $s = 0.0; foreach ((array)$l as $x) $s = round($s + $x[$k], 2); return $s; };
+verifica("o caixa por nucleo fecha com 'com os nucleos'",
+    is_array($pn_caixa) && $soma_lista($pn_caixa, 'valor') == round($pos['caixa']['nucleos'], 2),
+    var_export($pn_caixa === null ? null : $soma_lista($pn_caixa, 'valor'), true) . ' x ' . $pos['caixa']['nucleos']);
+verifica("o que cestantes devem, por nucleo, fecha com o total e com o numero de pessoas",
+    is_array($pn_devem) && $soma_lista($pn_devem, 'valor') == round($pos['pendurado']['cestantes_devem'], 2)
+    && (int)$soma_lista($pn_devem, 'quantos') === (int)$pos['pendurado']['cestantes_quantos'],
+    json_encode($pn_devem));
+$direto_caixa = array();
+foreach (todas_as_linhas("SELECT c.con_nuc n, -SUM(IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0)) v
+                          FROM contas c WHERE c.con_tipo = 'nucleo' AND c.con_archive = 0 GROUP BY c.con_nuc") as $x)
+    $direto_caixa[(int)$x['n']] = round((float)$x['v'], 2);
+$da_funcao_caixa = array(); foreach ((array)$pn_caixa as $x) $da_funcao_caixa[(int)$x['nuc_id']] = round($x['valor'], 2);
+ksort($direto_caixa); ksort($da_funcao_caixa);
+verifica("cada nucleo do caixa bate com o saldo da conta dele, lido direto",
+    is_array($pn_caixa) && $da_funcao_caixa == $direto_caixa, json_encode(array($da_funcao_caixa, $direto_caixa)));
+$direto_devem = array();
+foreach (todas_as_linhas("SELECT IFNULL(u.usr_nuc, 0) n, SUM(-s.saldo) v, COUNT(*) q FROM
+                            (SELECT c.con_usr, IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) saldo
+                             FROM contas c WHERE c.con_tipo = 'cestante' AND c.con_archive = 0) s
+                          LEFT JOIN usuarios u ON u.usr_id = s.con_usr WHERE -s.saldo > 0.005 GROUP BY IFNULL(u.usr_nuc, 0)") as $x)
+    $direto_devem[(int)$x['n']] = array(round((float)$x['v'], 2), (int)$x['q']);
+$da_funcao_devem = array(); foreach ((array)$pn_devem as $x) $da_funcao_devem[(int)$x['nuc_id']] = array(round($x['valor'], 2), (int)$x['quantos']);
+ksort($direto_devem); ksort($da_funcao_devem);
+verifica("cada nucleo de 'cestantes devem' bate com a soma dos devedores dele, lida direto",
+    is_array($pn_devem) && $da_funcao_devem == $direto_devem, json_encode(array($da_funcao_devem, $direto_devem)));
+$nomes_em_ordem = function ($l) { $n = array_map(function ($x) { return $x['nome']; }, (array)$l); $o = $n; usort($o, 'strcasecmp'); return $n === $o; };
+verifica("as duas listas vem em ordem de nome, e todo nucleo tem nome",
+    is_array($pn_caixa) && is_array($pn_devem) && $nomes_em_ordem($pn_caixa) && $nomes_em_ordem($pn_devem)
+    && !in_array('', array_map(function ($x) { return trim((string)$x['nome']); }, array_merge($pn_caixa, $pn_devem)), true));
+
 // DEVEDOR E CREDOR CONTADOS SEPARADAMENTE: a soma liquida esconderia que ha gente devendo
 // enquanto outra tem credito, e sao duas conversas.
 verifica("cestante que deve e cestante com credito nao se anulam",
@@ -5241,7 +5288,9 @@ verifica("o que nao e data inteira nao vira data",
 // A guarda é no texto das telas porque a leitura mora nelas; a regra de data_digitada()
 // está nos testes logo acima. O número de chamadas conta os campos de cada tela.
 // conta_nucleo.php tem 3: lançar, ajuste e a correção da despesa (correção na avaliação, até 31/12/2026)
-$telas_data = array('conta_cestante.php' => 1, 'caixa_rede.php' => 1, 'conta_nucleo.php' => 3,
+// contas_rede.php tem 1, a data de todos os seus lançamentos: transferência, receita e, desde 05/12/2026,
+// o ajuste de contabilidade, que saiu do Caixa da Rede (caixa_rede.php não lê data nenhuma).
+$telas_data = array('conta_cestante.php' => 1, 'contas_rede.php' => 1, 'conta_nucleo.php' => 3,
                     'despesas_rede.php' => 2, 'contas_produtores.php' => 1, 'fechamento_chamada.php' => 1);
 $telas_fora = array();
 foreach ($telas_data as $tela => $n)
