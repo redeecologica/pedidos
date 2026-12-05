@@ -210,6 +210,16 @@ function lanca_abertura_da_conta($con_id, $delta)
 	$debitada  = ($delta < 0) ? $con_id : $contra;
 	$creditada = ($delta < 0) ? $contra : $con_id;
 
+	// A ABERTURA DE PRODUTOR tem a data do corte (01/09), e não 31/08 23:59 como a das outras contas (decisão de
+	// 05/12/2026): assim ela cai no primeiro mês de A Pagar Produtores, e a visão desse mês desconta o crédito (ou soma a
+	// dívida) que a entrega dele usou. A descrição diz a mesma data.
+	$res = executa_sql("SELECT con_tipo FROM contas WHERE con_id = " . prep_para_bd($con_id));
+	$tipo = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+	if (!$tipo) return null;
+	if ($tipo[0] === 'produtor')
+		return lanca_transacao(DATA_CORTE_FINANCEIRO, 'abertura', $debitada, $creditada, abs($delta),
+		                       'saldo de abertura em ' . date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO)));
+
 	return lanca_transacao(DT_ABERTURA_FINANCEIRO, 'abertura', $debitada, $creditada,
 	                       abs($delta), HISTORICO_ABERTURA);
 }

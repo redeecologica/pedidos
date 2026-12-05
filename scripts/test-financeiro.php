@@ -5535,6 +5535,11 @@ $corte_d   = substr(DATA_CORTE_FINANCEIRO, 0, 10);
 $con_vazio = (int)cria_conta('produtor', array('con_forn' => $forn_vazio));
 $ab_vazio  = lanca_abertura_da_conta($con_vazio, -140.00);   // a Rede tinha crédito de 140 com ele
 verifica("pre-condicao: a abertura do produtor foi lancada", $con_vazio > 0 && is_numeric($ab_vazio) && (int)$ab_vazio > 0, var_export($ab_vazio, true));
+$dt_ab_v = valor_escalar("SELECT tra_dt FROM transacoes WHERE tra_id = " . (int)$ab_vazio);
+$hi_ab_v = valor_escalar("SELECT tra_historico FROM transacoes WHERE tra_id = " . (int)$ab_vazio);
+verifica("a abertura de produtor tem a data do corte (01/09 na producao), e a descricao diz essa data",
+    $dt_ab_v === DATA_CORTE_FINANCEIRO && $hi_ab_v === 'saldo de abertura em ' . date('d/m/Y', strtotime(DATA_CORTE_FINANCEIRO)),
+    var_export(array($dt_ab_v, $hi_ab_v), true));
 $ext_ab = extrato_do_produtor($forn_vazio, $corte_d);
 verifica("o extrato a partir do corte comeca pela abertura, e o saldo corre a partir dela",
     is_array($ext_ab) && count($ext_ab['linhas']) === 1 && $ext_ab['linhas'][0]['tipo'] === 'abertura'
@@ -5544,8 +5549,8 @@ verifica("o extrato a partir do corte comeca pela abertura, e o saldo corre a pa
 $ext_ab_out = extrato_do_produtor($forn_vazio, date('Y-m-d', strtotime(DT_ABERTURA_FINANCEIRO) + 86400 * 30));
 verifica("o extrato que comeca depois da abertura nao a repete", is_array($ext_ab_out) && count($ext_ab_out['linhas']) === 0, json_encode($ext_ab_out));
 
-// Na produção a abertura é datada um minuto antes do corte (DT_ABERTURA_FINANCEIRO, 31/08 23:59, e o corte em 01/09).
-// A suíte roda com o corte em 2014, então esse caso se monta à mão: uma abertura no minuto antes do corte da suíte.
+// Uma abertura de produtor no minuto antes do corte (o jeito das outras contas, 31/08 23:59, e o de antes da decisão de
+// 05/12) ainda conta no acumulado. A suíte roda com o corte em 2014, então o caso se monta à mão, no minuto antes dele.
 $forn_ab2 = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
     VALUES (1, 'prodabertura', 'Produtor com abertura antes do corte', 0)");
 $con_ab2  = (int)cria_conta('produtor', array('con_forn' => $forn_ab2));
