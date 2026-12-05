@@ -2270,7 +2270,6 @@ if (!$con_pas) $con_pas = valor_escalar("SELECT con_id FROM contas WHERE con_cha
 $con_pas = (int)$con_pas;
 
 $g_pas = (array)contas_de_destino_por_grupo(21);
-$ultimo_pas = end($g_pas);
 $na_rede = false; $no_bloco = false;
 foreach ($g_pas as $grupo)
 {
@@ -2292,10 +2291,14 @@ verifica("a conta de passagem fica num bloco próprio, \"Pagamento de despesa da
 // A tela de pagamentos lembra o destino só nas chaves 'nucleo_em_foco' e 'rede', e o padrão é
 // a primeira conta do bloco "Contas da Rede": fora dele e com outra chave, a passagem nunca
 // vira o destino de quem só aperta Enter.
+// O grupo é achado pela CONTA (05/12/2026): olhar o último grupo deixou de dizer algo quando a passagem foi para
+// antes dos produtores.
+$grupo_do_pas = null;
+foreach ($g_pas as $grupo) if (isset($grupo['contas'][$con_pas])) $grupo_do_pas = $grupo;
 verifica("a conta de passagem não vira destino lembrado",
-    is_array($ultimo_pas) && isset($ultimo_pas['chave'])
-    && !in_array($ultimo_pas['chave'], array('nucleo_em_foco', 'rede'), true),
-    var_export(is_array($ultimo_pas) && isset($ultimo_pas['chave']) ? $ultimo_pas['chave'] : null, true));
+    is_array($grupo_do_pas) && isset($grupo_do_pas['chave'])
+    && !in_array($grupo_do_pas['chave'], array('nucleo_em_foco', 'rede'), true),
+    var_export(is_array($grupo_do_pas) && isset($grupo_do_pas['chave']) ? $grupo_do_pas['chave'] : null, true));
 
 // o fluxo inteiro: 30 de um cestante, 50 de um núcleo, despesa de 80 com rateio; zera
 $nuc_pas = null;
@@ -6895,14 +6898,17 @@ $n_pd = $avisos_pd();
 $d4 = $inf('13,00', $hoje_br, '', $dest_pas, '   ');
 verifica("despesa da Rede sem dizer o que pagou é recusada, e nada é gravado",
     empty($d4['ok']) && $d4['mensagem'] === 'Diga o que você pagou pela Rede.' && $avisos_pd() === $n_pd, json_encode($d4));
+$con_arq_pd = cria_conta('rede', array('con_nome' => 'Rede arquivada do informe'));
+if ($con_arq_pd) executa_sql("UPDATE contas SET con_archive = 1 WHERE con_id = " . (int)$con_arq_pd);
 $recusas = array();
-foreach (array('outro núcleo' => (string)$cx_pb, 'inventado' => '999999', 'vazio' => '', 'nulo' => null, 'texto' => 'abc') as $k => $dest)
+foreach (array('outro núcleo' => (string)$cx_pb, 'arquivada' => (string)$con_arq_pd, 'inventado' => '999999', 'vazio' => '',
+               'nulo' => null, 'texto' => 'abc') as $k => $dest)
 {
     $r = $inf('14,00', $hoje_br, '', $dest);
     if (!empty($r['ok']) || $r['mensagem'] !== 'Escolha para onde foi o dinheiro.') $recusas[$k] = $r;
 }
-verifica("destino de outro núcleo, inventado, vazio, nulo ou texto é recusado, e nada é gravado",
-    $tem_dest && !count($recusas) && $avisos_pd() === $n_pd, json_encode($recusas));
+verifica("destino de outro núcleo, de conta arquivada, inventado, vazio, nulo ou texto é recusado, e nada é gravado",
+    $tem_dest && $con_arq_pd && !count($recusas) && $avisos_pd() === $n_pd, json_encode($recusas));
 $do_pin = function ($lista, $pin) { foreach ((array)$lista as $a) if ((int)$a['pin_id'] === (int)$pin) return $a; return null; };
 $plana = contas_de_destino();
 $l1 = $do_pin(avisos_do_cestante($ces_pd), $pin_de($d1));
