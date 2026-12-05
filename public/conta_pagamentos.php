@@ -322,6 +322,22 @@
               responde_json(array('ok' => false, 'descricao' => true,   // a tela abre o detalhe e põe o cursor na descrição
                   'mensagem' => "Não registrado. Pagamento de despesa da Rede: escreva na descrição o que foi pago."));
 
+          // O COMPROVANTE ANEXADO (05/12/2026): com a etapa 2 ligada, a foto ou o PDF vem em base64 (anexo_tipo e anexo,
+          // num POST comum — nunca multipart) e segue o caminho do comprovante do cestante: um aviso já aprovado, de
+          // origem núcleo, com a cópia, que vai ao Drive de madrugada (registra_pagamento_com_comprovante()). Arquivo
+          // recusado diz por quê, antes de qualquer gravação; o link digitado é ignorado, porque o do Drive entra sozinho.
+          $anexo = null;
+          $anexo_b64 = $do_post("anexo");
+          if (comprovantes_ligados() && is_string($anexo_b64) && $anexo_b64 !== '')
+          {
+              $anexo_tipo = $do_post("anexo_tipo");
+              $anexo = comprovante_do_envio(is_string($anexo_tipo) ? $anexo_tipo : '', $anexo_b64);
+              if (!is_array($anexo) || empty($anexo['ok']))
+                  responde_json(array('ok' => false, 'mensagem' => "Não registrado. "
+                      . ((is_array($anexo) && !empty($anexo['erro']) && is_string($anexo['erro'])) ? $anexo['erro']
+                         : "Mande uma foto ou o PDF do comprovante.")));
+          }
+
           if ($do_post("confirmar_repetido") !== "1")
           {
               $pergunta = pergunta_antes_de_registrar($l['usr'], $nome, $l['dt'], $l['valor']);
@@ -331,13 +347,24 @@
 
           // O destino também não vem conferido do formulário — quem o confere contra
           // contas_de_destino() é registra_pagamento(), porque um POST carrega qualquer con_id.
-          $tra = registra_pagamento($l['usr'], $l['dt'], $l['valor'], $l['destino'],
-                                    $l['comprovante'], "", $l['descricao']);
+          $pin_anexo = null;
+          if ($anexo)
+          {
+              $r_anexo   = registra_pagamento_com_comprovante($l['usr'], $l['dt'], $l['valor'], $l['destino'], "",
+                                                              $l['descricao'], $anexo);
+              $tra       = $r_anexo ? $r_anexo['tra_id'] : null;
+              $pin_anexo = $r_anexo ? $r_anexo['pin_id'] : null;
+          }
+          else
+              $tra = registra_pagamento($l['usr'], $l['dt'], $l['valor'], $l['destino'],
+                                        $l['comprovante'], "", $l['descricao']);
           if (!$tra)
               responde_json(array('ok' => false,
                   'mensagem' => "Não registrado. Confira para onde foi o dinheiro."));
 
-          responde_json($resposta_do_pagamento($tra, $l['usr'], $l));
+          // com anexo, a tela mostra "vai para o Drive automaticamente de madrugada · ver comprovante"
+          responde_json($resposta_do_pagamento($tra, $l['usr'], $l)
+                        + ($pin_anexo ? array('comprovante_pin' => (int)$pin_anexo) : array()));
       }
 
       // ---- SEM JAVASCRIPT: o formulário chega inteiro, e a tela volta para a lista ----
