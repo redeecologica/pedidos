@@ -223,19 +223,12 @@
   </div>
 </div>
 
-<p class="small text-muted">
-  <?php
-    // A conta de resultado aparece à parte e nomeada, senão alguém a soma ao caixa. Ela é
-    // do tipo 'rede' como as outras, e a diferença entre "quanto temos" e "como estamos"
-    // não se lê sozinha num número solto.
-  ?>
-  A <strong>conta de resultado</strong> da Rede está em
-  <strong><?php echo(h(formata_moeda($pos['resultado']))); ?></strong>. Ela não é dinheiro
-  e por isso fica fora do caixa: acumula o que a Rede absorveu de custo e o que os
-  cestantes lhe devem. O desempenho mês a mês, com as despesas, é a próxima parte desta
-  tela.
-</p>
-
+<?php
+  // O SALDO DA CONTA DE RESULTADO SAIU DA TELA (05/12/2026): só confundia. Ela é a contrapartida
+  // técnica do razão — o que foi cobrado dos cestantes, menos as despesas da Rede, mais o estoque —,
+  // sem o custo dos produtos, que fica nas contas deles e no A Pagar; não é dinheiro nem resultado.
+  // O resultado de verdade, receita menos custo mês a mês, é o Desempenho, logo abaixo.
+?>
 <legend style="font-size:medium;">Desempenho de <?php echo(h($ano)); ?></legend>
 
 <form class="form-inline hidden-print" method="get" action="caixa_rede.php" style="margin-bottom:10px;">
