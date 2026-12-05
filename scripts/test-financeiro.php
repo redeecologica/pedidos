@@ -5673,6 +5673,12 @@ verifica("a entrega diz de que chamada veio, e o pagamento diz quem pagou",
  && $ext_ex['linhas'][1]['quem'] === 'Conta Rede A teste'
  && $ext_ex['linhas'][3]['quem'] === 'Núcleo nucabertura',
     is_array($ext_ex) ? json_encode(array($ext_ex['linhas'][1]['quem'], $ext_ex['linhas'][3]['quem'])) : 'null');
+// O NOME DA ENTREGA é "entrega <tipo>", sem o "de" (05/12/2026): a tela soma a data inteira ao lado,
+// "entrega Frescos 28/11/2026".
+$tipo_ex1 = valor_escalar("SELECT pt.prodt_nome FROM chamadas c JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt WHERE c.cha_id = " . (int)$cha_ex1);
+verifica("o nome da entrega e 'entrega' e o tipo da chamada, sem o 'de'",
+    is_array($ext_ex) && $tipo_ex1 !== null && $ext_ex['linhas'][0]['descricao'] === 'entrega ' . $tipo_ex1,
+    is_array($ext_ex) ? var_export($ext_ex['linhas'][0]['descricao'], true) : 'null');
 
 // O mesmo numero da tela de totais, pelo mesmo caminho: se um dia uma das duas mudar de
 // regra (o que conta como entregue, o que conta como pago), esta asserção acusa.

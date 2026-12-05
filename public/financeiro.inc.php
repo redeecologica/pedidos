@@ -6711,7 +6711,8 @@ function extrato_do_produtor($forn_id, $de = null)
 		$linhas[] = array(
 			'dt' => (string)$r['dt'], 'ordem' => 0, 'tra_id' => 0,
 			'tipo' => 'entrega', 'cha' => (int)$r['cha_id'],
-			'descricao' => ($tipo === '') ? 'entrega' : 'entrega de ' . $tipo,
+			// "entrega Frescos", sem o "de": a tela do produtor soma a data inteira ao lado (05/12/2026)
+			'descricao' => ($tipo === '') ? 'entrega' : 'entrega ' . $tipo,
 			'quem' => '', 'comprovante' => '', 'valor' => $v,
 		);
 	}

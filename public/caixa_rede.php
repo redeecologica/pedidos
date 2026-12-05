@@ -82,7 +82,7 @@
           foreach ($pos['caixa']['por_nucleo'] as $n) { if (abs($n['valor']) < 0.005) $cx_zero[] = $n['nome']; else $cx_com[] = $n; }
         ?>
         <tr>
-          <td>com os núcleos <small class="text-muted">&mdash; da Rede, na mão deles</small>
+          <td>com os núcleos <small class="text-muted">&mdash; da Rede, no caixa deles</small>
             <?php if (count($pos['caixa']['por_nucleo'])) { ?>
             <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-caixa-nucleos"
                     aria-expanded="false" title="mostrar o que está com cada núcleo"><i class="glyphicon glyphicon-chevron-down"></i> por núcleo</button>
@@ -141,7 +141,7 @@
         ?>
         <tr>
           <td>
-            cestantes devem
+            cestantes com débito
             <?php if ($p['cestantes_quantos']) { ?>
             <small class="text-muted">&mdash; <?php echo(h($p['cestantes_quantos'])); ?> pessoa(s)</small>
             <?php } ?>
@@ -215,8 +215,8 @@
 
     <p class="small text-muted">
       Nada aqui é dinheiro: é o que a Rede tem a receber e o que tem a pagar. Os dois
-      lados juntos mostram o giro — quando cestantes devem muito e produtores esperam
-      muito ao mesmo tempo, a Rede está financiando os dois com o mesmo dinheiro.
+      lados juntos mostram o giro — quando os cestantes têm muito débito e os produtores
+      esperam muito ao mesmo tempo, a Rede está financiando os dois com o mesmo dinheiro.
       <br>As linhas com link levam à tela que as detalha; "por núcleo" abre o total ali mesmo.
     </p>
 
