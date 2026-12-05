@@ -707,6 +707,9 @@
     <div class="panel-body">
 <?php foreach ($avisos_bloco as $av) {
         $p_av = (int)$av['pin_id'];
+        // NA DESPESA DA REDE O DETALHE VEM ABERTO (05/12/2026): a descrição, que já chega com o que o cestante disse
+        // ter pago, fica à vista de quem aprova, para ver e validar antes de aprovar. Nos outros, fechado como sempre.
+        $aberto_av = ($av['despesa'] !== null);
         $u_av = (int)$av['usr_id'];
         $n_av = (string)$av['usr_nome_curto']; ?>
       <form class="pa-linha" method="post" action="conta_pagamentos.php" id="aviso-<?php echo($p_av); ?>"
@@ -746,8 +749,8 @@
           <div class="col-sm-3 col-xs-12 text-right pa-acoes">
             <button type="submit" class="btn btn-success btn-sm pa-aprovar">Aprovar</button>
             <button type="button" class="btn btn-default btn-sm pa-recusar">Recusar</button>
-            <button type="button" class="btn btn-default btn-sm pa-mais" aria-expanded="false"
-                    aria-controls="pa-det-<?php echo($p_av); ?>" title="comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-chevron-down" aria-hidden="true"></i><span class="sr-only">comprovante e descrição</span></button>
+            <button type="button" class="btn btn-default btn-sm pa-mais" aria-expanded="<?php echo($aberto_av ? 'true' : 'false'); ?>"
+                    aria-controls="pa-det-<?php echo($p_av); ?>" title="comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-chevron-<?php echo($aberto_av ? 'up' : 'down'); ?>" aria-hidden="true"></i><span class="sr-only">comprovante e descrição</span></button>
           </div>
         </div>
 
@@ -760,7 +763,7 @@
           if ($av['tem_copia']) { ?> · <a href="comprovante_ver.php?pin=<?php echo($p_av); ?>" target="_blank" rel="noopener">ver comprovante</a><?php }
           else if ($av['drive'] !== null && strpos($av['drive'], 'https://') === 0) { ?> · <a href="<?php echo(h($av['drive'])); ?>" target="_blank" rel="noopener">ver no Drive</a><?php } ?></div>
 
-        <div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>" hidden>
+        <div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>"<?php echo($aberto_av ? '' : ' hidden'); ?>>
           <div class="col-sm-6">
 <?php     // Com arquivo, o campo some: o link do Drive entra sozinho no pagamento — na passada da
           // noite, ou já na aprovação, quando o arquivo está no Drive.
