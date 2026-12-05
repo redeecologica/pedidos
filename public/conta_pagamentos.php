@@ -793,7 +793,9 @@
             <label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato</label>
             <input type="text" id="pa-desc-<?php echo($p_av); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento"<?php
               // a despesa da Rede chega com o que foi pago na descrição, que vai para a conta de passagem (quem aprova pode mudar)
-              if ($av['despesa'] !== null) { ?> value="<?php echo(h('Despesa da Rede: ' . $av['despesa'])); ?>"<?php } ?> />
+              // (data-prefill guarda o texto como veio: o script o tira se o destino deixar de ser a despesa da Rede sem que
+              // ninguém o tenha editado, e o devolve ao voltar)
+              if ($av['despesa'] !== null) { $pre_av = 'Despesa da Rede: ' . $av['despesa']; ?> value="<?php echo(h($pre_av)); ?>" data-prefill="<?php echo(h($pre_av)); ?>"<?php } ?> />
           </div>
         </div>
 
@@ -1034,7 +1036,7 @@
 
     function aplicaDestino(v, todas) {
       if (!v || !/^\d+$/.test(v)) return;
-      // só a lista de baixo: o aviso não recebe destino lembrado, quem aprova escolhe
+      // só a lista de baixo: o aviso não recebe destino lembrado — vem com o que o cestante informou, e quem aprova troca
       $(".pg-linha").not(".pg-feito").each(function () {
         var s = $(this).find(".pg-destino");
         // linha em que a pessoa já escolheu outro destino não é sobrescrita
@@ -1053,8 +1055,14 @@
       var linha = $(sel).closest(".pg-linha, .pa-linha");
       var despesa = $(sel).find("option:selected").attr("data-despesa") === "1";
       var det = linha.find(".pg-detalhes, .pa-detalhes");
-      det.find("input[name='pg_descricao[]']").prop("required", despesa)
-         .attr("placeholder", despesa ? "o que foi pago (obrigatório)" : "pagamento");
+      var campo = det.find("input[name='pg_descricao[]']");
+      campo.prop("required", despesa).attr("placeholder", despesa ? "o que foi pago (obrigatório)" : "pagamento");
+      // A descrição que veio do cestante acompanha o destino enquanto ninguém a edita: sai ao trocar a despesa da Rede
+      // por outro destino (senão "Despesa da Rede: ..." iria parar no extrato de um pagamento ao caixa), e volta ao
+      // escolher a despesa da Rede de novo.
+      var pre = campo.attr("data-prefill");
+      if (pre && !despesa && campo.val() === pre) campo.val("");
+      if (pre && despesa && campo.val() === "") campo.val(pre);
       if (despesa && det.prop("hidden")) {
         det.prop("hidden", false);
         linha.find(".pg-mais, .pa-mais").attr("aria-expanded", "true")
@@ -1330,7 +1338,7 @@
 
     function aprova(f, confirmar) {
       if (f.data("gravando")) return;   // dois envios do mesmo aviso não aprovam duas vezes
-      // o destino é pedido explicitamente: o aviso abre sem ele, e quem pagou não o informa
+      // o destino é pedido explicitamente: o aviso de antes do destino informado, ou com conta que saiu da lista, abre sem ele
       var destino = f.find(".pg-destino");
       if (!destino.val()) {
         retornoAviso(f, "Escolha para onde foi o dinheiro antes de aprovar.", "text-danger");
@@ -1352,7 +1360,10 @@
           if (!r || !r.ok) { retornoAviso(f, (r && r.mensagem) || "Não aprovado.", "text-danger"); return; }
           aprovou = true;
           var s = f.find(".pg-destino");
-          if (lembravel(s)) { lembra(s.val()); aplicaDestino(s.val(), false); }
+          // SÓ VIRA LEMBRADO O DESTINO QUE QUEM APROVA ESCOLHEU (05/12/2026): o que o cestante informou, e ninguém mudou,
+          // não troca o padrão das linhas do Registrar — senão um Enter numa delas registraria na conta que o cestante
+          // marcou para o pagamento dele.
+          if (lembravel(s) && s.data("mexido")) { lembra(s.val()); aplicaDestino(s.val(), false); }
           marcaAprovado(f, r);
           if (f[0].contains(document.activeElement)) document.activeElement.blur();
         })
