@@ -221,7 +221,7 @@
 	<div class="hidden-print">
 <?php abre_quadro_recolhivel('ip-quadro', 'saldo_informar', 'Informar pagamento', '', request_get('informar', '') === '1', 'novo'); ?>
 	  <p class="text-info"><?php echo(h(frase_do_teste_do_informar(nomes_dos_nucleos_que_informam()))); ?></p>
-	  <p>Fez uma transferência para pagar a sua cesta? Informe aqui. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
+	  <p>Fez uma transferência para pagar a sua cesta, ou pagou uma despesa da Rede? Informe aqui. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
 	  <noscript>
 	    <div class="alert alert-warning">Informar pagamento precisa de JavaScript.</div>
 	  </noscript>
