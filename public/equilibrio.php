@@ -297,6 +297,44 @@
   </tbody>
 </table>
 <?php } ?>
+<?php
+  // PAGAS PELO FUNDO DE RESERVA (Sem Rateio, 05/12/2026): despesas da Rede que nenhum núcleo paga. Numa tabela
+  // própria, e não na de cima: lá o total e o % dizem "o que coube a você", e uma despesa com 0,00 no que coube só
+  // aumentaria o total e baixaria o % sem nada ter mudado para o núcleo. O 0,00 aparece de propósito — nenhum
+  // núcleo paga parte —, e não há %. Lista que não carregou diz que não carregou; mês sem nenhuma não mostra nada.
+  $pagas_fundo = despesas_pagas_pelo_fundo($ano, $mes);
+  if ($pagas_fundo === null) { ?>
+<p class="text-danger">Não foi possível carregar as despesas pagas pelo fundo de reserva.</p>
+<?php } else if (count($pagas_fundo)) { ?>
+<legend style="font-size:medium;">Pagas pelo fundo de reserva (sem rateio)</legend>
+<table class="table table-bordered table-condensed table-striped">
+  <thead><tr>
+    <th>Data</th><th>Área</th><th>Despesa da Rede</th>
+    <th class="text-right">Total da despesa</th>
+    <th class="text-right">Coube a este núcleo</th>
+  </tr></thead>
+  <tbody>
+    <?php
+      $soma_fundo = 0.0;
+      foreach ($pagas_fundo as $lf) {
+          $soma_fundo = round($soma_fundo + $lf['valor'], 2);
+    ?>
+    <tr>
+      <td><?php echo(h(date('d/m/Y', strtotime($lf['dt'])))); ?></td>
+      <td><?php echo(h($lf['categoria_rotulo'])); ?></td>
+      <td><?php echo(h($lf['historico'])); ?><?php if (!empty($lf['provisorio'])) { $tem_prov = true; ?><sup title="<?php echo(h($leg_prov)); ?>">*</sup><?php } ?></td>
+      <td class="text-right"><?php echo(h(formata_moeda($lf['valor']))); ?></td>
+      <td class="text-right"><?php echo(h(formata_moeda(0))); ?></td>
+    </tr>
+    <?php } ?>
+    <tr class="active">
+      <th colspan="3" class="text-right">total</th>
+      <th class="text-right"><?php echo(h(formata_moeda($soma_fundo))); ?></th>
+      <th class="text-right"><?php echo(h(formata_moeda(0))); ?></th>
+    </tr>
+  </tbody>
+</table>
+<?php } ?>
 <?php if (!empty($tem_prov)) { ?>
 <p class="small text-muted">* <?php echo(h($leg_prov)); ?></p>
 <?php } ?>
@@ -308,6 +346,7 @@
   O rateio é a parte dos custos fixos da Rede apontada para este núcleo<?php if ($quota !== null) { ?>,
   que entra na divisão por entrega com <strong><?php echo(h(rtrim(rtrim(number_format($quota, 1, ',', ''), '0'), ','))); ?> quota(s)</strong><?php } ?>.
   Ele <strong>não</strong> é dívida: nenhum saldo de caixa se mexe por causa dele.
+  As despesas pagas pelo fundo de reserva não entram no resultado: nenhum núcleo paga parte delas.
   Fechar o mês no negativo não é erro — é o sinal de que aquele núcleo precisa de mais
   associados ou de menos custo.
   A conta é por <strong>entrega</strong>, não por pagamento, então quem pagou atrasado não

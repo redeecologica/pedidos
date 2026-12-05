@@ -427,15 +427,18 @@
   o custo não, porque o razão ainda não estava em uso. Mostrá-los daria meses lucrativos
   por falta de dado.
   <?php } ?>
+  <br><strong>Pago pelo fundo de reserva</strong> no ano:
+  <strong><?php echo(h(formata_moeda($des['ano_total']['pago_pelo_fundo']))); ?></strong> —
+  despesas da Rede lançadas sem rateio, que nenhum núcleo paga.
   <br><strong>Sobrou com a Rede</strong> no ano:
-  <strong><?php echo(h(formata_moeda($des['ano_total']['sobra']))); ?></strong> —
-  a parte das despesas centrais que não foi carimbada em núcleo nenhum. Junto com as
+  <strong><?php echo(h(formata_moeda(round($des['ano_total']['sobra'] - $des['ano_total']['pago_pelo_fundo'], 2)))); ?></strong> —
+  a parte das despesas rateadas que não foi carimbada em núcleo nenhum. Junto com o que o fundo de reserva pagou, com as
   <strong>receitas da Rede</strong> (rendimento das contas da Rede, que ficam com ela e não vão para
   os núcleos) e com o <strong>fundo de reserva</strong> que os núcleos separam (2 dos 5% da taxa, que
   no equilíbrio de cada núcleo não pagam o mês), é a distância entre este resultado e a soma dos
-  resultados dos núcleos: este resultado é a soma dos núcleos, mais o fundo de reserva, menos a
-  sobra, mais as receitas da Rede. Centavos aqui são a sobra da divisão; um valor alto quer dizer que
-  alguma despesa ficou sem rateio.
+  resultados dos núcleos: este resultado é a soma dos núcleos, mais o fundo de reserva, menos o que ele pagou,
+  menos a sobra, mais as receitas da Rede. Centavos aqui são a sobra da divisão; um valor alto quer dizer que
+  algum rateio ficou incompleto.
 </p>
 
 <?php } ?>
