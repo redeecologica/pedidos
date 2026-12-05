@@ -516,6 +516,9 @@
       return $html;
   };
   $opcoes_destino = $monta_opcoes($destino_padrao);
+  // O COMPROVANTE ANEXADO NO REGISTRAR (05/12/2026), só com a etapa 2 ligada: o mesmo caminho do comprovante do
+  // cestante (cópia no banco, Drive de madrugada, link no pagamento).
+  $anexa_registro = comprovantes_ligados();
 ?>
 
 <style>
@@ -1000,6 +1003,13 @@
         <div class="col-sm-6">
           <label for="pg-comp-<?php echo(h($u)); ?>" class="small">Comprovante</label>
           <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+<?php     if ($anexa_registro) {   // sem nome: o script lê o arquivo e o manda em base64, nunca multipart ?>
+          <div class="small pg-anexo-linha" style="margin-top:4px;">
+            <span class="text-muted">ou anexe</span>
+            <input type="file" class="pg-anexo" accept="image/*,application/pdf" style="display:inline-block;max-width:100%;" aria-label="anexar o comprovante: foto ou PDF">
+            <span class="text-muted">foto ou PDF</span>
+          </div>
+<?php     } ?>
         </div>
         <div class="col-sm-6">
           <label for="pg-desc-<?php echo(h($u)); ?>" class="small">Descrição no extrato</label>
@@ -1044,6 +1054,7 @@
     ?>Não inclui o saldo de abertura, que ainda está na planilha.<?php } ?>
   </p>
 
+<?php if ($anexa_registro) script_le_comprovante();   // o leitor do arquivo, o mesmo do informe (comprovante.inc.php) ?>
 <script type="text/javascript">
   $(function () {
     var DATA_REF   = <?php echo(json_encode($dt_ref_curta)); ?>;
@@ -1203,7 +1214,7 @@
     // A linha que está gravando não aceita digitação nem um segundo clique.
     function trava(f, sim) {
       f.find("input[type=text]").prop("readonly", sim);
-      f.find("select, button").prop("disabled", sim);
+      f.find("select, button, input[type=file]").prop("disabled", sim);
     }
 
     // O que foi gravado, dito na própria linha: nome, valor, destino e data. Montado
@@ -1217,6 +1228,12 @@
       $("<strong>").text(f.find(".pg-nome a").first().text()).appendTo(caixa);
       caixa.append(document.createTextNode(": registrado R$ " + r.valor_txt + " para " + r.destino_txt
         + ", em " + r.dt_txt + ". Saldo em " + (r.saldo_dt || DATA_REF) + ": " + r.saldo_txt + ". "));
+      if (r.comprovante_pin) {   // o comprovante anexado: a cópia espera a passada de madrugada
+        caixa.append(document.createTextNode("Comprovante: vai para o Drive automaticamente de madrugada · "));
+        $("<a>").attr("href", "comprovante_ver.php?pin=" + encodeURIComponent(r.comprovante_pin)).attr("target", "_blank")
+          .attr("rel", "noopener").text("ver comprovante").appendTo(caixa);
+        caixa.append(". ");
+      }
       var desfazer = $("<button>").attr("type", "button").addClass("btn btn-link btn-sm pg-desfazer")
         .attr("data-tra", r.tra_id).attr("data-valor", r.valor).text("Desfazer");
       caixa.append(desfazer);
@@ -1244,6 +1261,13 @@
       f.find(".pg-valor").focus();
     });
 
+    // ESCOLHIDO UM ARQUIVO, o link fica de lado (o do Drive entra sozinho de madrugada); trocar o arquivo faz ler de novo.
+    $(document).on("change", ".pg-anexo", function () {
+      var f = $(this).closest(".pg-linha");
+      f.removeData("anexo");
+      f.find("input[name='pg_comprovante[]']").prop("disabled", this.files.length > 0);
+    });
+
     // REGISTRAR: um Enter no valor, ou o botão.
     $(document).on("submit", ".pg-linha", function (ev) {
       ev.preventDefault();
@@ -1269,7 +1293,27 @@
       retorno(f, "", "");
       var inicio = Date.now(), gravou = false;
 
-      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
+      // O COMPROVANTE ANEXADO (05/12/2026): o arquivo é lido aqui, pelo mesmo leitor do informe, e vai junto em base64.
+      // Lido uma vez, fica na linha: o "Registrar mesmo assim" da pergunta do repetido manda o mesmo, sem ler de novo.
+      var campo_arq = f.find(".pg-anexo")[0];
+      var arquivo = (campo_arq && campo_arq.files && campo_arq.files.length) ? campo_arq.files[0] : null;
+      var com_anexo = function (a) { manda("&anexo_tipo=" + encodeURIComponent(a.tipo) + "&anexo=" + encodeURIComponent(a.conteudo)); };
+      if (!arquivo) manda("");
+      else if (f.data("anexo")) com_anexo(f.data("anexo"));
+      else window.leComprovante(arquivo, function (erro, a) {
+        if (erro) {
+          retorno(f, erro, "text-danger");
+          f.data("gravando", false);
+          trava(f, false);
+          f.find(".pg-registrar").text("Registrar");
+          return;
+        }
+        f.data("anexo", a);
+        com_anexo(a);
+      });
+
+      function manda(extra) {
+      $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados + extra })
         .done(function (r) {
           if (r && r.repetido) { perguntaRepetido(f, r.mensagem); return; }
           if (!r || !r.ok) {
@@ -1300,6 +1344,7 @@
           if (!gravou) trava(f, false);   // a gravada só destrava no Desfazer
           f.find(".pg-registrar").text("Registrar");
         });
+      }
     }
 
     // DESFAZER: só nos primeiros minutos, e o servidor confere de novo.

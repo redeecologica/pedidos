@@ -222,13 +222,12 @@ function faixa_de_avisos($avisos)
 // O SCRIPT do formulário e do cancelar, uma vez por página.
 function script_do_informar()
 {
+	script_le_comprovante();   // o leitor do arquivo, comum com o Registrar do núcleo (comprovante.inc.php)
 ?>
 <script>
   (function () {
     var SESSAO = "Não deu para confirmar: a sessão pode ter expirado. Recarregue a página e confira os seus avisos no Saldo.";
 
-    var NAO_ABRE = "Não foi possível abrir esta imagem. Mande um print da tela ou o PDF do comprovante.";
-    var LIMITE   = 2 * 1024 * 1024;   // LIMITE_COMPROVANTE_BYTES, do comprovante.inc.php
 
     // Um envio por vez: o botão fica travado desde o clique — enquanto o arquivo é lido e enquanto
     // grava —, e um Enter ou um clique a mais não faz um segundo aviso. Deu certo, a página recarrega
@@ -262,66 +261,6 @@ function script_do_informar()
         });
     }
 
-    // O arquivo em base64, sem o "data:…;base64," da frente.
-    function em_base64(blob, pronto) {
-      var leitor = new FileReader();
-      leitor.onload = function () {
-        var s = String(leitor.result), i = s.indexOf(",");
-        pronto(i >= 0 ? s.slice(i + 1) : null);
-      };
-      leitor.onerror = function () { pronto(null); };
-      leitor.readAsDataURL(blob);
-    }
-
-    // O COMPROVANTE COMO VAI AO SERVIDOR. O PDF segue como veio, até 2 MB. A imagem é aberta e regravada
-    // em JPEG, com o lado maior de até 1600 px e qualidade 0,8: a foto do celular, de vários MB, vira
-    // algumas centenas de KB, e o navegador já a desenha na posição certa (a orientação da câmera).
-    // O fundo branco é para o PNG transparente, que em JPEG ficaria preto. Imagem que o navegador não
-    // abre (HEIC fora do iPhone, arquivo que não é imagem) pede o print ou o PDF.
-    // pronto(erro, {tipo, conteudo}).
-    function le_comprovante(arquivo, pronto) {
-      if (arquivo.type === "application/pdf" || /\.pdf$/i.test(arquivo.name)) {
-        if (arquivo.size > LIMITE) { pronto("O PDF passa de 2 MB. Mande um print da tela ou um PDF menor."); return; }
-        em_base64(arquivo, function (b64) {
-          if (b64 === null) pronto("Não foi possível ler este PDF. Mande um print da tela.");
-          else pronto(null, { tipo: "application/pdf", conteudo: b64 });
-        });
-        return;
-      }
-      // O canvas também pode falhar sem avisar — memória curta no celular, imagem que o navegador não deixa
-      // exportar —, e a exceção deixaria o botão preso em "Enviando…": qualquer falha vira o pedido do
-      // print ou do PDF.
-      var url = URL.createObjectURL(arquivo), img = new Image();
-      var falhou = function () { URL.revokeObjectURL(url); pronto(NAO_ABRE); };
-      img.onerror = falhou;
-      img.onload = function () {
-        try {
-          var l = img.naturalWidth, a = img.naturalHeight;
-          if (!l || !a) { falhou(); return; }
-          var escala = Math.min(1, 1600 / Math.max(l, a));
-          var tela = document.createElement("canvas");
-          tela.width = Math.max(1, Math.round(l * escala));
-          tela.height = Math.max(1, Math.round(a * escala));
-          var ctx = tela.getContext("2d");
-          if (!ctx) { falhou(); return; }
-          ctx.fillStyle = "#fff";
-          ctx.fillRect(0, 0, tela.width, tela.height);
-          ctx.drawImage(img, 0, 0, tela.width, tela.height);
-          URL.revokeObjectURL(url);
-          tela.toBlob(function (jpeg) {
-            try {
-              if (!jpeg) { pronto(NAO_ABRE); return; }
-              if (jpeg.size > LIMITE) { pronto("A foto passa de 2 MB. Mande um print da tela ou o PDF do comprovante."); return; }
-              em_base64(jpeg, function (b64) {
-                if (b64 === null) pronto(NAO_ABRE);
-                else pronto(null, { tipo: "image/jpeg", conteudo: b64 });
-              });
-            } catch (e) { pronto(NAO_ABRE); }
-          }, "image/jpeg", 0.8);
-        } catch (e) { falhou(); }
-      };
-      img.src = url;
-    }
 
     // "O que você pagou?" só aparece, e só é obrigatório, com a despesa da Rede escolhida. Roda também ao abrir: o
     // navegador pode devolver a escolha de antes.
@@ -356,7 +295,7 @@ function script_do_informar()
       var campo = document.getElementById("ip-arquivo");
       var arquivo = (campo && campo.files && campo.files.length) ? campo.files[0] : null;
       if (!arquivo) { envia(dados, botao, retorno); return; }
-      le_comprovante(arquivo, function (erro, anexo) {
+      window.leComprovante(arquivo, function (erro, anexo) {   // o leitor comum (comprovante.inc.php)
         if (erro) { retorno.text(erro); solta(botao); return; }
         dados.comprovante = anexo;
         envia(dados, botao, retorno);

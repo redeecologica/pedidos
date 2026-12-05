@@ -112,6 +112,86 @@ function copia_para_ver($pin_id)
 }
 
 
+// O LEITOR DO COMPROVANTE, no navegador (05/12/2026: saiu do informe do cestante para servir também ao Registrar
+// do núcleo, com o mesmo código). Uso: window.leComprovante(arquivo, pronto), com pronto(erro, {tipo, conteudo}) e o
+// conteúdo em base64, sem o "data:…;base64," da frente. O limite é LIMITE_COMPROVANTE_BYTES, o mesmo que
+// comprovante_do_envio() confere no servidor. Impresso uma vez por página.
+function script_le_comprovante()
+{
+	static $impresso = false;
+	if ($impresso) return;
+	$impresso = true;
+?>
+<script>
+  window.leComprovante = (function () {
+    var NAO_ABRE = "Não foi possível abrir esta imagem. Mande um print da tela ou o PDF do comprovante.";
+    var LIMITE   = <?php echo((int)LIMITE_COMPROVANTE_BYTES); ?>;
+
+    // O arquivo em base64, sem o "data:…;base64," da frente.
+    function em_base64(blob, pronto) {
+      var leitor = new FileReader();
+      leitor.onload = function () {
+        var s = String(leitor.result), i = s.indexOf(",");
+        pronto(i >= 0 ? s.slice(i + 1) : null);
+      };
+      leitor.onerror = function () { pronto(null); };
+      leitor.readAsDataURL(blob);
+    }
+
+    // O COMPROVANTE COMO VAI AO SERVIDOR. O PDF segue como veio, até 2 MB. A imagem é aberta e regravada
+    // em JPEG, com o lado maior de até 1600 px e qualidade 0,8: a foto do celular, de vários MB, vira
+    // algumas centenas de KB, e o navegador já a desenha na posição certa (a orientação da câmera).
+    // O fundo branco é para o PNG transparente, que em JPEG ficaria preto. Imagem que o navegador não
+    // abre (HEIC fora do iPhone, arquivo que não é imagem) pede o print ou o PDF.
+    // pronto(erro, {tipo, conteudo}).
+    return function (arquivo, pronto) {
+      if (arquivo.type === "application/pdf" || /\.pdf$/i.test(arquivo.name)) {
+        if (arquivo.size > LIMITE) { pronto("O PDF passa de 2 MB. Mande um print da tela ou um PDF menor."); return; }
+        em_base64(arquivo, function (b64) {
+          if (b64 === null) pronto("Não foi possível ler este PDF. Mande um print da tela.");
+          else pronto(null, { tipo: "application/pdf", conteudo: b64 });
+        });
+        return;
+      }
+      // O canvas também pode falhar sem avisar — memória curta no celular, imagem que o navegador não deixa
+      // exportar —, e a exceção deixaria o botão preso em "Enviando…": qualquer falha vira o pedido do
+      // print ou do PDF.
+      var url = URL.createObjectURL(arquivo), img = new Image();
+      var falhou = function () { URL.revokeObjectURL(url); pronto(NAO_ABRE); };
+      img.onerror = falhou;
+      img.onload = function () {
+        try {
+          var l = img.naturalWidth, a = img.naturalHeight;
+          if (!l || !a) { falhou(); return; }
+          var escala = Math.min(1, 1600 / Math.max(l, a));
+          var tela = document.createElement("canvas");
+          tela.width = Math.max(1, Math.round(l * escala));
+          tela.height = Math.max(1, Math.round(a * escala));
+          var ctx = tela.getContext("2d");
+          if (!ctx) { falhou(); return; }
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, tela.width, tela.height);
+          ctx.drawImage(img, 0, 0, tela.width, tela.height);
+          URL.revokeObjectURL(url);
+          tela.toBlob(function (jpeg) {
+            try {
+              if (!jpeg) { pronto(NAO_ABRE); return; }
+              if (jpeg.size > LIMITE) { pronto("A foto passa de 2 MB. Mande um print da tela ou o PDF do comprovante."); return; }
+              em_base64(jpeg, function (b64) {
+                if (b64 === null) pronto(NAO_ABRE);
+                else pronto(null, { tipo: "image/jpeg", conteudo: b64 });
+              });
+            } catch (e) { pronto(NAO_ABRE); }
+          }, "image/jpeg", 0.8);
+        } catch (e) { falhou(); }
+      };
+      img.src = url;
+    };
+  })();
+</script>
+<?php
+}
+
 // O REGISTRO DO NÚCLEO COM COMPROVANTE (05/12/2026): quem registra o pagamento de um cestante anexa a foto ou o PDF,
 // e o arquivo segue o caminho do comprovante que o cestante anexa ao informar — a cópia presa a um aviso aprovado, que
 // a passada da noite leva ao Drive e transforma em link no pagamento. Aqui o aviso já nasce aprovado, de origem
