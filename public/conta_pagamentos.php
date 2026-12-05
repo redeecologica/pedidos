@@ -1109,6 +1109,31 @@
     aplicaDestino(lembrado(), true);
     $(document).on("change", ".pg-destino", function () { $(this).data("mexido", true); });
 
+    // O FORMULÁRIO DA PESSOA (05/12/2026): "Registrar pagamento" o abre embaixo dela, com o cursor no valor; um aberto
+    // por vez — abrir outro fecha o atual, e o que já se digitou fica nele. "cancelar" fecha e devolve o cursor ao botão.
+    // O cursor vai para o valor DEPOIS do evento da tecla: o Enter que abriu o formulário pelo botão não pode chegar ao
+    // campo de valor e registrar na mesma batida.
+    function abreFormulario(f, foca) {
+      $(".pg-linha").not(f).each(function () { fechaFormulario($(this), false); });
+      f.find(".pg-formulario").prop("hidden", false);
+      f.find(".pg-abrir").attr("aria-expanded", "true").addClass("hidden");
+      if (foca) setTimeout(function () { f.find(".pg-valor").focus(); }, 0);
+    }
+    function fechaFormulario(f, foca) {
+      var form = f.find(".pg-formulario");
+      if (!form.length || form.prop("hidden")) return;
+      form.prop("hidden", true);
+      f.find(".pg-abrir").attr("aria-expanded", "false").removeClass("hidden");
+      if (foca) f.find(".pg-abrir").focus();
+    }
+    $(document).on("click", ".pg-abrir", function () { abreFormulario($(this).closest(".pg-linha"), true); });
+    $(document).on("click", ".pg-cancelar", function () { fechaFormulario($(this).closest(".pg-linha"), true); });
+    // Na página de uma pessoa só (o "registrar pagamento deste cestante" do extrato dela), o formulário já abre.
+    (function () {
+      var so = $("form.pg-linha").not(".pg-feito");
+      if (so.length === 1) abreFormulario(so, true);
+    })();
+
     // DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): escolhida "Pagamento de despesa da Rede", o detalhe da linha abre e a
     // descrição fica obrigatória, com o pedido no lugar do exemplo; trocando o destino, volta a ser opcional. Roda
     // também ao abrir a tela, para os avisos que já chegam com a despesa da Rede. O servidor recusa sem ela.
@@ -1116,10 +1141,16 @@
     // sem mostrar nada. Quem exige é o servidor, e a recusa dele ("descricao": true) reabre o detalhe com o cursor no
     // campo (abre_descricao).
     function abre_descricao(linha, foca) {
-      var det = linha.find(".pg-detalhes, .pa-detalhes");
+      // No Registrar, o formulário da pessoa abre só para a recusa do servidor, com o cursor na descrição: a troca de
+      // destino acontece com ele já aberto, e ao carregar a página nada deve abrir sozinho.
+      if (linha.hasClass("pg-linha")) {
+        if (foca) { abreFormulario(linha, false); linha.find("input[name='pg_descricao[]']").focus(); }
+        return;
+      }
+      var det = linha.find(".pa-detalhes");
       if (det.prop("hidden")) {
         det.prop("hidden", false);
-        linha.find(".pa-mais").attr("aria-expanded", "true")   // a do Registrar não tem seta: fica sempre aberta
+        linha.find(".pa-mais").attr("aria-expanded", "true")
              .find(".glyphicon").removeClass("glyphicon-chevron-down").addClass("glyphicon-chevron-up");
       }
       if (foca) det.find("input[name='pg_descricao[]']").focus();
@@ -1127,9 +1158,9 @@
     function pede_descricao(sel) {
       var linha = $(sel).closest(".pg-linha, .pa-linha");
       var despesa = $(sel).find("option:selected").attr("data-despesa") === "1";
-      var det = linha.find(".pg-detalhes, .pa-detalhes");
-      var campo = det.find("input[name='pg_descricao[]']");
+      var campo = linha.find("input[name='pg_descricao[]']");   // um por linha: no formulário do Registrar ou no detalhe do aviso
       campo.attr("placeholder", despesa ? "o que foi pago (obrigatório)" : (campo.attr("data-padrao") || "pagamento"));
+      linha.find(".pg-desc-nota").text(despesa ? "(obrigatória: o que foi pago)" : "(opcional)");
       // A descrição que veio do cestante acompanha o destino enquanto ninguém a edita: sai ao trocar a despesa da Rede
       // por outro destino (senão "Despesa da Rede: ..." iria parar no extrato de um pagamento ao caixa), e volta ao
       // escolher a despesa da Rede de novo.
@@ -1195,9 +1226,10 @@
     // ENTER QUE NÃO FOI DE PROPÓSITO NÃO REGISTRA. Tecla segurada repete o keydown e
     // atravessaria a lista pagando a dívida inteira de cada pessoa; um segundo Enter por
     // hábito, logo depois de o cursor pular de linha, pagaria a próxima. Os dois são
-    // barrados aqui, antes de o formulário ser enviado.
+    // barrados aqui, antes de o formulário ser enviado. Valem também para o botão "Registrar pagamento", para onde o
+    // cursor pula depois de registrar: o Enter segurado não abre a próxima pessoa e emenda no valor dela.
     var enterLiberadoEm = 0;
-    $(document).on("keydown", ".pg-linha input, .pa-linha input", function (ev) {
+    $(document).on("keydown", ".pg-linha input, .pa-linha input, .pg-abrir", function (ev) {
       var oe = ev.originalEvent || {};
       if (oe.key !== "Enter" && ev.which !== 13) return;
       if (oe.repeat || Date.now() < enterLiberadoEm) ev.preventDefault();
@@ -1215,7 +1247,7 @@
       var prox = f.nextAll(".pg-linha:visible").not(".pg-feito").first();
       if (!prox.length) return;
       enterLiberadoEm = Date.now() + 700;
-      prox.find(".pg-valor").focus();
+      prox.find(".pg-abrir").focus();   // um Enter abre o formulário da próxima pessoa
     }
 
     // A linha que está gravando não aceita digitação nem um segundo clique.
@@ -1228,7 +1260,7 @@
     // com .text(), nunca com HTML: nome de cestante é texto digitado por gente.
     function marcaFeito(f, r) {
       f.addClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
-      f.children(".row").prop("hidden", true);
+      f.children(".pg-resumo, .pg-formulario").prop("hidden", true);
       var caixa = f.find(".pg-retorno").attr("class", "pg-retorno pg-confirmacao").empty();
       $("<i>").addClass("glyphicon glyphicon-ok text-success").attr("aria-hidden", "true").appendTo(caixa);
       caixa.append(" ");
@@ -1388,7 +1420,8 @@
           f.removeClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
           f.find(".pg-saldo").text(r.saldo_txt).toggleClass("text-danger", !!r.deve);
           trava(f, false);
-          f.children(".row").prop("hidden", false);   // as duas linhas: a do valor e a do comprovante
+          f.children(".pg-resumo").prop("hidden", false);
+          abreFormulario(f, false);   // com os valores, para corrigir e registrar de novo
           retorno(f, "Pagamento desfeito: nada ficou registrado nesta linha.", "text-muted");
           guardaSaldo(f, r);
           conta(-1, -parseFloat(b.attr("data-valor")));
