@@ -99,7 +99,10 @@
       $apag = apagaveis($ids_pagina);
       $volta_pr = "conta_produtor.php?forn_id=" . urlencode($forn_id);
     ?>
-    <?php foreach ($ext['linhas'] as $l) {
+    <?php
+      // Mais recente em cima, como no extrato do cestante. A inversão é SÓ aqui: o saldo de cada linha é
+      // um acumulado somado em ordem crescente por extrato_do_produtor(), e segue o de quando ela aconteceu.
+      foreach (array_reverse($ext['linhas']) as $l) {
         $tipo = isset($rotulo_tipo[$l['tipo']]) ? $rotulo_tipo[$l['tipo']] : $l['tipo'];
         $link = comprovante_como_link($l['comprovante']);
     ?>
