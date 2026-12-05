@@ -3689,7 +3689,11 @@ $fj = $tem_dpf ? despesas_pagas_pelo_fundo(2026, 7) : 'sem a função';
 $ids_fj = is_array($fj) ? array_map(function ($pf_l) { return $pf_l['tra_id']; }, $fj) : array();
 verifica("fundo do mês: lista a despesa sem rateio", is_array($fj) && in_array((int)$tra_fundo, $ids_fj, true));
 verifica("fundo do mês: a dividida à mão só para um núcleo não entra", is_numeric($tra_outro) && is_array($fj) && !in_array((int)$tra_outro, $ids_fj, true));
-verifica("fundo do mês: mês sem despesa do fundo é lista vazia", $tem_dpf && despesas_pagas_pelo_fundo(2027, 1) === array());
+// O mês vazio é um mês PASSADO, 01/2025, antes de toda despesa da Rede. Um mês à frente (era 01/2027) recebe as
+// despesas que a suíte grava com a data de hoje quando ela roda naquele mês, e o teste ficaria vermelho sem defeito
+// nenhum (revisão final, 05/12/2026). A contagem direta no banco diz que o mês está mesmo vazio.
+$pf_jan25 = (int)valor_escalar("SELECT COUNT(*) FROM transacoes WHERE tra_tipo = 'despesa_rede' AND tra_dt >= '2025-01-01' AND tra_dt < '2025-02-01'");
+verifica("fundo do mês: mês sem despesa do fundo é lista vazia", $tem_dpf && $pf_jan25 === 0 && despesas_pagas_pelo_fundo(2025, 1) === array());
 verifica("fundo do mês: mês que não existe é null", $tem_dpf && despesas_pagas_pelo_fundo(2026, 13) === null && despesas_pagas_pelo_fundo(2026, 0) === null);
 
 executa_sql("CREATE TEMPORARY TABLE rateios (
@@ -3755,8 +3759,9 @@ verifica("a lista traz o nome da conta que pagou cada despesa",
         : (isset($com_origem['origem_nome']) ? $com_origem['origem_nome'] : 'ausente'), true)
     . " esperado " . var_export($nome_origem, true));
 
+// Período passado e vazio (01/2025): um período à frente receberia as despesas que a suíte grava com a data de hoje.
 verifica("fora do periodo nao entra",
-    is_array($v = despesas_da_rede('2027-01-01', '2027-02-01')) && count($v) === 0);
+    is_array($v = despesas_da_rede('2025-01-01', '2025-02-01')) && count($v) === 0);
 
 // TRES PERNAS. lanca_transacao so escreve duas, e e o unico a escrever em `lancamentos`
 // — mas o schema aceita tres, e tres somando zero podem ter DUAS negativas. Se a leitura
