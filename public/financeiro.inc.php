@@ -5039,6 +5039,8 @@ function despesas_pagas_pelo_fundo($ano, $mes)
 // da Rede. Conta só o dia, para uma hora gravada junto não passar uma despesa na frente das outras
 // do mesmo dia; e o desempate pela posição de chegada é explícito, sem depender de a ordenação do
 // PHP ser estável. null (consulta que não rodou) volta null.
+// As duas tabelas do Equilíbrio (o rateio aberto e as pagas pelo fundo de reserva) passam pela mesma
+// função desde 05/12/2026: são as mesmas despesas, e as telas se conferem uma contra a outra.
 function despesas_mais_recentes_primeiro($despesas)
 {
 	if (!is_array($despesas) || count($despesas) < 2) return $despesas;

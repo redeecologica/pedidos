@@ -259,8 +259,10 @@
   </tr></thead>
   <tbody>
     <?php
+      // A mais recente primeiro (05/12/2026), na mesma ordem de Despesas da Rede, que lista as mesmas
+      // despesas: despesas_mais_recentes_primeiro() sobre a ordem por área e descrição.
       $soma_total_desp = 0.0;
-      foreach ($r['custo']['rateio'] as $l) {
+      foreach (despesas_mais_recentes_primeiro($r['custo']['rateio']) as $l) {
           if ($l['total'] !== null) $soma_total_desp = round($soma_total_desp + $l['total'], 2);
     ?>
     <tr>
@@ -302,7 +304,8 @@
   // própria, e não na de cima: lá o total e o % dizem "o que coube a você", e uma despesa com 0,00 no que coube só
   // aumentaria o total e baixaria o % sem nada ter mudado para o núcleo. O 0,00 aparece de propósito — nenhum
   // núcleo paga parte —, e não há %. Lista que não carregou diz que não carregou; mês sem nenhuma não mostra nada.
-  $pagas_fundo = despesas_pagas_pelo_fundo($ano, $mes);
+  // A mais recente primeiro, como a tabela de cima e Despesas da Rede (null continua null).
+  $pagas_fundo = despesas_mais_recentes_primeiro(despesas_pagas_pelo_fundo($ano, $mes));
   if ($pagas_fundo === null) { ?>
 <p class="text-danger">Não foi possível carregar as despesas pagas pelo fundo de reserva.</p>
 <?php } else if (count($pagas_fundo)) { ?>
