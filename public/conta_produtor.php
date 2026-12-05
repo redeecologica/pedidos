@@ -111,15 +111,15 @@
         <td>
           <?php if ($l['tipo'] === 'entrega') { ?>
             <?php
-              // A entrega abre o detalhe do que foi confirmado naquela chamada: é ali que se
-              // vê produto entregue sem quantidade confirmada, que muda este valor.
+              // O NOME DA ENTREGA VAI SEM LINK, com a data inteira: a chamada se reconhece pelo tipo
+              // e pela data, e não pelo número — é assim que o núcleo e quem paga falam dela. Ao lado,
+              // as duas telas da chamada (05/12/2026): o detalhe do que foi confirmado, onde se vê
+              // produto entregue sem quantidade confirmada, e a Confirmação Recebido, onde se revisa a
+              // quantidade — as duas mudam este valor. O número fica no título, para quem precisar.
             ?>
-            <?php echo(h($l['descricao'])); ?>
-            <?php
-              // A chamada se reconhece pela data, e não pelo número: é assim que o núcleo e
-              // quem paga falam dela. O número fica no título, para quem precisar.
-            ?>
-            &middot; <a href="rel_previsao_pagamento_detalhado.php?cha_id=<?php echo(h($l['cha'])); ?>" title="o que foi confirmado nesta entrega (chamada <?php echo(h($l['cha'])); ?>)">chamada de <?php echo(h(date('d/m', strtotime($l['dt'])))); ?></a>
+            <?php echo(h($l['descricao'] . ' ' . date('d/m/Y', strtotime($l['dt'])))); ?>
+            &middot; <a href="rel_previsao_pagamento_detalhado.php?cha_id=<?php echo(h($l['cha'])); ?>" title="o que foi confirmado nesta entrega (chamada <?php echo(h($l['cha'])); ?>)">ver detalhamento</a>
+            &middot; <a href="recebimento.php?action=0&amp;recebimento=final&amp;cha_id=<?php echo(h($l['cha'])); ?>" title="a Confirmação Recebido dos Produtores desta entrega (chamada <?php echo(h($l['cha'])); ?>)">revisar quantidade recebida</a>
           <?php } else { ?>
             <?php echo(h($tipo)); ?>
             <?php if ($l['descricao'] !== '' && $l['descricao'] !== $tipo) { ?>
