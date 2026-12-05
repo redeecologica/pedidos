@@ -2277,12 +2277,17 @@ foreach ($g_pas as $grupo)
     if ($grupo['titulo'] === 'Contas da Rede' && isset($grupo['contas'][$con_pas])) $na_rede = true;
     if (isset($grupo['chave']) && $grupo['chave'] === 'passagem' && isset($grupo['contas'][$con_pas])) $no_bloco = true;
 }
-// O bloco se chama "Outro destino", e a opção dentro dele leva o nome do caso: com o mesmo texto
-// nos dois, a lista repetia a frase. O bloco é achado pela chave, e não pelo título.
-verifica("a conta de passagem fica num bloco próprio, \"Outro destino\", no fim, fora das Contas da Rede",
-    $con_pas > 0 && $no_bloco && !$na_rede && is_array($ultimo_pas)
-    && $ultimo_pas['titulo'] === 'Outro destino' && isset($ultimo_pas['chave']) && $ultimo_pas['chave'] === 'passagem'
-    && count($ultimo_pas['contas']) === 1,
+// O bloco se chama "Pagamento de despesa da Rede" e vem LOGO ANTES dos produtores (05/12/2026; era "Outro
+// destino", no fim): é a mesma ordem da lista do informe do cestante. O bloco é achado pela chave, e não
+// pelo título; o seguinte tem de ser o primeiro dos produtores.
+$i_pas = null;
+foreach (array_values($g_pas) as $i => $grupo) if (isset($grupo['chave']) && $grupo['chave'] === 'passagem') $i_pas = $i;
+$g_pas_l = array_values($g_pas);
+verifica("a conta de passagem fica num bloco próprio, \"Pagamento de despesa da Rede\", logo antes dos produtores, fora das Contas da Rede",
+    $con_pas > 0 && $no_bloco && !$na_rede && $i_pas !== null
+    && $g_pas_l[$i_pas]['titulo'] === 'Pagamento de despesa da Rede' && count($g_pas_l[$i_pas]['contas']) === 1
+    && isset($g_pas_l[$i_pas + 1]['chave']) && $g_pas_l[$i_pas + 1]['chave'] === 'produtores'
+    && count(array_filter(array_slice($g_pas_l, 0, $i_pas), function ($x) { return $x['chave'] === 'produtores'; })) === 0,
     json_encode(array_map(function ($x) { return $x['titulo']; }, $g_pas)));
 // A tela de pagamentos lembra o destino só nas chaves 'nucleo_em_foco' e 'rede', e o padrão é
 // a primeira conta do bloco "Contas da Rede": fora dele e com outra chave, a passagem nunca

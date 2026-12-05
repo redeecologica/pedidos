@@ -1485,11 +1485,12 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	// da mais comum. Sem núcleo em foco a lista começa pelas contas da Rede, que aí é
 	// o destino mais provável.
 	$sql.= "  WHEN 'nucleo' THEN IF(c.con_nuc = $nuc_bd, " . ($nuc_bd ? "0" : "2") . ", 2) ";
-	// A conta de passagem é da Rede, mas não é caixa: vai para um bloco próprio, no fim. No
-	// bloco "Contas da Rede" ela viraria o destino padrão (a primeira pelo nome) e, escolhida
-	// uma vez, o destino lembrado de todo pagamento seguinte.
-	$sql.= "  WHEN 'rede' THEN IF(c.con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM) . ", 4, 1) ";
-	$sql.= "  ELSE 3 END grupo ";
+	// A conta de passagem é da Rede, mas não é caixa: vai para um bloco próprio, "Pagamento de despesa
+	// da Rede", logo antes dos produtores (05/12/2026; era o último, "Outro destino"), na mesma ordem da
+	// lista do informe do cestante. No bloco "Contas da Rede" ela viraria o destino padrão (a primeira
+	// pelo nome) e, escolhida uma vez, o destino lembrado de todo pagamento seguinte.
+	$sql.= "  WHEN 'rede' THEN IF(c.con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM) . ", 3, 1) ";
+	$sql.= "  ELSE 4 END grupo ";
 	$sql.= "FROM contas c ";
 	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = c.con_nuc ";
 	$sql.= "LEFT JOIN fornecedores f ON f.forn_id = c.con_forn ";
@@ -1578,13 +1579,13 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 		0 => 'Núcleo deste painel',
 		1 => 'Contas da Rede',
 		2 => $em_foco ? 'Outros núcleos' : 'Núcleos',
-		3 => 'Produtores',
-		4 => 'Outro destino',
+		3 => 'Pagamento de despesa da Rede',
+		4 => 'Produtores',
 	);
 
 	// A CHAVE é para o código, e o título para a tela: a tela de pagamentos decide pelo
 	// grupo o que pode virar destino lembrado, e não pode depender da redação do título.
-	$chaves = array(0 => 'nucleo_em_foco', 1 => 'rede', 2 => 'nucleos', 3 => 'produtores', 4 => 'passagem');
+	$chaves = array(0 => 'nucleo_em_foco', 1 => 'rede', 2 => 'nucleos', 3 => 'passagem', 4 => 'produtores');
 
 	// PRODUTORES POR TIPO: um bloco para cada tipo de produto do cadastro do fornecedor
 	// ("Produtores · Secos"), na ordem que o SQL deu. Eram 85 nomes num bloco só, e quem
@@ -1593,13 +1594,13 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	$grupos = array();
 	foreach ($destinos as $con_id => $rotulo)
 	{
-		$g = isset($grupo_de[$con_id]) ? $grupo_de[$con_id] : 3;
+		$g = isset($grupo_de[$con_id]) ? $grupo_de[$con_id] : 4;
 		$k = (string)$g;
 		$titulo = $titulos[$g];
-		if ($g === 3)
+		if ($g === 4)
 		{
 			$tipo = isset($tipo_de[$con_id]) ? $tipo_de[$con_id] : '';
-			$k = '3|' . $tipo;
+			$k = '4|' . $tipo;
 			$titulo = 'Produtores · ' . ($tipo !== '' ? $tipo : 'sem tipo');
 		}
 		if (!isset($grupos[$k])) $grupos[$k] = array('titulo' => $titulo, 'chave' => $chaves[$g], 'contas' => array());

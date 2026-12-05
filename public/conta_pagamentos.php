@@ -458,8 +458,8 @@
       foreach ($grupo['contas'] as $con_id => $rotulo)
       {
           // A conta de passagem leva aqui o nome do caso desta tela, com um exemplo: quem pagou foi
-          // o cestante. O nome dela cita também o núcleo, que só faz sentido nas telas da Rede, e o
-          // bloco se chama "Outro destino", para a lista não repetir a frase.
+          // o cestante. O nome dela cita também o núcleo, que só faz sentido nas telas da Rede. O bloco
+          // se chama "Pagamento de despesa da Rede" e vem logo antes dos produtores (05/12/2026).
           if (isset($grupo['chave']) && $grupo['chave'] === 'passagem')
               $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
           $abre  = '<option value="' . h($con_id) . '"' . ($lembravel ? ' data-lembra="1"' : '');
