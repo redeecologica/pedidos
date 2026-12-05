@@ -41,6 +41,11 @@
   .sub-linha td { font-size: 90%; }
   .sub-linha td:first-child { padding-left: 24px; }
   .alterna-sub { padding: 0 4px; vertical-align: baseline; }
+  /* enquanto o ano novo carrega, o desempenho do anterior esmaece e não responde ao clique */
+  #cx-desempenho.cx-esmaecido { opacity: .35; pointer-events: none; transition: opacity .15s; }
+  .cx-gira { display: inline-block; animation: cx-gira 1s linear infinite; }
+  @keyframes cx-gira { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .cx-gira { animation: none; } #cx-desempenho.cx-esmaecido { transition: none; } }
 </style>
 
 <?php if ($pos === null) { ?>
@@ -166,19 +171,44 @@
           ?>
           <td>cestantes com crédito
             <small class="text-muted">&mdash; <?php echo(h($p['credito_quantos'])); ?> pessoa(s), pagaram adiantado</small>
+            <?php if (count($p['credito_por_nucleo'])) { ?>
+            <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-credito-nucleos"
+                    aria-expanded="false" title="mostrar o crédito dos cestantes de cada núcleo"><i class="glyphicon glyphicon-chevron-down"></i> por núcleo</button>
+            <?php } ?>
           </td>
-          <td class="text-right"><?php echo(h(formata_moeda($p['cestantes_credito']))); ?></td>
+          <td class="text-right" data-total-de="sub-credito-nucleos" data-total="<?php echo(h(sprintf('%.2f', $p['cestantes_credito']))); ?>"><?php echo(h(formata_moeda($p['cestantes_credito']))); ?></td>
+        </tr>
+        <?php foreach ($p['credito_por_nucleo'] as $n) { ?>
+        <tr class="sub-credito-nucleos sub-linha" style="display:none;">
+          <td><?php echo(h($n['nome'])); ?> <small class="text-muted">&mdash; <?php echo(h($n['quantos'])); ?> pessoa(s)</small></td>
+          <td class="text-right" data-valor="<?php echo(h(sprintf('%.2f', $n['valor']))); ?>"><?php echo(h(formata_moeda($n['valor']))); ?></td>
         </tr>
         <?php } ?>
+        <?php } ?>
+        <?php
+          // POR PRODUTOR, AQUI MESMO (05/12/2026): quanto a Rede deve a cada um, o mesmo saldo do A Pagar
+          // Produtores (o acumulado, com a abertura). O nome leva ao extrato do produtor; a linha continua
+          // levando à tela inteira.
+        ?>
         <tr>
           <td>
             <a href="contas_produtores.php">a pagar a produtores</a>
             <?php if ($p['produtores_quantos']) { ?>
             <small class="text-muted">&mdash; <?php echo(h($p['produtores_quantos'])); ?> produtor(es)</small>
             <?php } ?>
+            <?php if (count($p['a_pagar_por_produtor'])) { ?>
+            <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-a-pagar-produtores"
+                    aria-expanded="false" title="mostrar quanto a Rede deve a cada produtor"><i class="glyphicon glyphicon-chevron-down"></i> por produtor</button>
+            <?php } ?>
           </td>
-          <td class="text-right"><?php echo(h(formata_moeda($p['produtores_a_pagar']))); ?></td>
+          <td class="text-right" data-total-de="sub-a-pagar-produtores" data-total="<?php echo(h(sprintf('%.2f', $p['produtores_a_pagar']))); ?>"><?php echo(h(formata_moeda($p['produtores_a_pagar']))); ?></td>
         </tr>
+        <?php foreach ($p['a_pagar_por_produtor'] as $x) { ?>
+        <tr class="sub-a-pagar-produtores sub-linha" style="display:none;">
+          <td><a href="conta_produtor.php?forn_id=<?php echo(h($x['forn_id'])); ?>"><?php echo(h($x['nome'])); ?></a></td>
+          <td class="text-right" data-valor="<?php echo(h(sprintf('%.2f', $x['valor']))); ?>"><?php echo(h(formata_moeda($x['valor']))); ?></td>
+        </tr>
+        <?php } ?>
         <?php if ($p['produtores_adiantado'] > 0.005) { ?>
         <tr>
           <td>pago a produtor além do confirmado
@@ -217,7 +247,7 @@
       Nada aqui é dinheiro: é o que a Rede tem a receber e o que tem a pagar. Os dois
       lados juntos mostram o giro — quando os cestantes têm muito débito e os produtores
       esperam muito ao mesmo tempo, a Rede está financiando os dois com o mesmo dinheiro.
-      <br>As linhas com link levam à tela que as detalha; "por núcleo" abre o total ali mesmo.
+      <br>As linhas com link levam à tela que as detalha; "por núcleo" e "por produtor" abrem o total ali mesmo.
     </p>
 
   </div>
@@ -231,16 +261,26 @@
 ?>
 <legend style="font-size:medium;">Desempenho de <?php echo(h($ano)); ?></legend>
 
-<form class="form-inline hidden-print" method="get" action="caixa_rede.php" style="margin-bottom:10px;">
+<form id="cx-periodo" class="form-inline hidden-print" method="get" action="caixa_rede.php" style="margin-bottom:10px;"
+      autocomplete="off" data-ano="<?php echo(h($ano)); ?>">
   <div class="form-group">
     <label for="ano">Ano:&nbsp;</label>
-    <select id="ano" name="ano" class="form-control" onchange="this.form.submit();">
+    <select id="ano" name="ano" class="form-control">
       <?php for ($a = (int)date('Y') + 1; $a >= 2024; $a--) { ?>
       <option value="<?php echo(h($a)); ?>"<?php echo($a === $ano ? ' selected' : ''); ?>><?php echo(h($a)); ?></option>
       <?php } ?>
     </select>
   </div>
 </form>
+<p id="cx-carregando" class="text-info hidden-print" style="display: none; margin: 0 0 10px;" role="status" aria-live="polite">
+  <i class="glyphicon glyphicon-refresh cx-gira"></i> <span class="cx-texto">carregando…</span>
+</p>
+<?php
+  // O DESEMPENHO DO ANO NOVO LEVA ALGUNS SEGUNDOS (05/12/2026), e até ele chegar a tabela velha continua na
+  // tela com o seletor já no ano novo. Como em A Pagar Produtores: o aviso diz o que está vindo, e o
+  // desempenho do ano anterior esmaece e para de responder ao clique (o script no fim da página).
+?>
+<div id="cx-desempenho">
 
 <?php if ($des === null) { ?>
   <div class="alert alert-danger">Não foi possível montar o desempenho do ano.</div>
@@ -365,10 +405,13 @@
 
 <?php } ?>
 
+</div>
+
 <?php } ?>
 
 <script>
-  // "por núcleo": abre e fecha as sublinhas da linha, e o botão diz o estado (aria-expanded e a seta).
+  // "por núcleo" e "por produtor": abre e fecha as sublinhas da linha, e o botão diz o estado
+  // (aria-expanded e a seta).
   $(function () {
     $('.alterna-sub').on('click', function () {
       var b = $(this), abre = b.attr('aria-expanded') !== 'true';
@@ -377,6 +420,29 @@
       b.find('.glyphicon').toggleClass('glyphicon-chevron-down', !abre).toggleClass('glyphicon-chevron-up', abre);
     });
   });
+
+  // TROCAR O ANO RECARREGA A PÁGINA, e o desempenho leva alguns segundos: o aviso diz qual ano está
+  // vindo, e o do ano anterior esmaece. Ao voltar pelo navegador, a página pode vir da memória com o
+  // aviso aceso e o seletor no ano escolhido: o pageshow (que roda também na carga normal) apaga o
+  // aviso e devolve o seletor ao ano que a tela mostra. Mesmo jeito de A Pagar Produtores.
+  (function () {
+    var form = document.getElementById('cx-periodo');
+    var aviso = document.getElementById('cx-carregando');
+    var conteudo = document.getElementById('cx-desempenho');
+    if (!form || !aviso) return;
+    var ano = form.elements['ano'];
+    ano.addEventListener('change', function () {
+      aviso.querySelector('.cx-texto').textContent = 'carregando ' + ano.options[ano.selectedIndex].text + '…';
+      aviso.style.display = '';
+      if (conteudo) conteudo.classList.add('cx-esmaecido');
+      form.submit();
+    });
+    window.addEventListener('pageshow', function () {
+      aviso.style.display = 'none';
+      if (conteudo) conteudo.classList.remove('cx-esmaecido');
+      ano.value = form.getAttribute('data-ano');
+    });
+  })();
 </script>
 
 <?php footer(); ?>

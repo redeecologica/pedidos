@@ -6411,6 +6411,7 @@ function posicao_da_rede()
 	$em_nucleos = 0.0;
 	$caixa_por_nucleo = array();   // nuc_id => nome, valor (toda conta de núcleo, inclusive a zerada)
 	$devem_por_nucleo = array();   // nuc_id do cadastro (0 = sem núcleo) => nome, valor, quantos
+	$credito_por_nucleo = array(); // idem, para quem tem crédito (pagou adiantado)
 	$cestantes_devem = 0.0;   $cestantes_quantos = 0;
 	$cestantes_credito = 0.0; $credito_quantos = 0;
 	$estoque = 0.0;
@@ -6465,7 +6466,16 @@ function posicao_da_rede()
 				$devem_por_nucleo[$k]['valor'] = round($devem_por_nucleo[$k]['valor'] + $tem, 2);
 				$devem_por_nucleo[$k]['quantos']++;
 			}
-			else if ($tem < -0.005) { $cestantes_credito = round($cestantes_credito - $tem, 2); $credito_quantos++; }
+			else if ($tem < -0.005)
+			{
+				$cestantes_credito = round($cestantes_credito - $tem, 2); $credito_quantos++;
+				$k = (int)$c['usr_nuc'];
+				if (!isset($credito_por_nucleo[$k]))
+					$credito_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0, 'quantos' => 0,
+						'nome' => trim((string)$c['nuc_do_cestante']) !== '' ? trim((string)$c['nuc_do_cestante']) : 'sem núcleo');
+				$credito_por_nucleo[$k]['valor'] = round($credito_por_nucleo[$k]['valor'] - $tem, 2);
+				$credito_por_nucleo[$k]['quantos']++;
+			}
 		}
 	}
 
@@ -6473,6 +6483,7 @@ function posicao_da_rede()
 	$por_nome = function ($a, $b) { return strcasecmp($a['nome'], $b['nome']); };
 	$caixa_por_nucleo = array_values($caixa_por_nucleo); usort($caixa_por_nucleo, $por_nome);
 	$devem_por_nucleo = array_values($devem_por_nucleo); usort($devem_por_nucleo, $por_nome);
+	$credito_por_nucleo = array_values($credito_por_nucleo); usort($credito_por_nucleo, $por_nome);
 
 	$em_contas = 0.0;
 	foreach ($contas_caixa as $c) $em_contas = round($em_contas + $c['em_caixa'], 2);
@@ -6486,11 +6497,17 @@ function posicao_da_rede()
 
 	$a_pagar = 0.0; $prod_quantos = 0;
 	$adiantado = 0.0; $adiantado_quantos = 0;
+	$a_pagar_por_produtor = array();   // as sublinhas "por produtor" da tela (05/12/2026)
 	foreach ($prod as $x)
 	{
-		if ($x['saldo'] > 0.005)       { $a_pagar   = round($a_pagar + $x['saldo'], 2);   $prod_quantos++; }
+		if ($x['saldo'] > 0.005)
+		{
+			$a_pagar = round($a_pagar + $x['saldo'], 2);   $prod_quantos++;
+			$a_pagar_por_produtor[] = array('forn_id' => (int)$x['forn_id'], 'nome' => (string)$x['nome'], 'valor' => round($x['saldo'], 2));
+		}
 		else if ($x['saldo'] < -0.005) { $adiantado = round($adiantado - $x['saldo'], 2); $adiantado_quantos++; }
 	}
+	usort($a_pagar_por_produtor, $por_nome);
 
 	return array(
 		'caixa' => array(
@@ -6505,6 +6522,10 @@ function posicao_da_rede()
 			'cestantes_devem'    => $cestantes_devem,    'cestantes_quantos' => $cestantes_quantos,
 			// o que os cestantes devem, pelo núcleo do cadastro (nuc_id 0 = sem núcleo), em ordem de nome
 			'devem_por_nucleo'   => $devem_por_nucleo,
+			// o crédito de quem pagou adiantado, do mesmo jeito
+			'credito_por_nucleo' => $credito_por_nucleo,
+			// o a pagar de cada produtor (saldo positivo de posicao_dos_produtores()), em ordem de nome
+			'a_pagar_por_produtor' => $a_pagar_por_produtor,
 			'cestantes_credito'  => $cestantes_credito,  'credito_quantos'   => $credito_quantos,
 			'produtores_a_pagar' => $a_pagar,            'produtores_quantos'=> $prod_quantos,
 			'produtores_adiantado' => $adiantado,        'adiantado_quantos' => $adiantado_quantos,

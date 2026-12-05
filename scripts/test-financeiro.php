@@ -4665,6 +4665,7 @@ verifica("o total do caixa soma as contas e o que esta com os nucleos",
 $pn_caixa = isset($pos['caixa']['por_nucleo']) ? $pos['caixa']['por_nucleo'] : null;
 $pn_devem = isset($pos['pendurado']['devem_por_nucleo']) ? $pos['pendurado']['devem_por_nucleo'] : null;
 $soma_lista = function ($l, $k) { $s = 0.0; foreach ((array)$l as $x) $s = round($s + $x[$k], 2); return $s; };
+$nomes_em_ordem = function ($l) { $n = array_map(function ($x) { return $x['nome']; }, (array)$l); $o = $n; usort($o, 'strcasecmp'); return $n === $o; };
 verifica("o caixa por nucleo fecha com 'com os nucleos'",
     is_array($pn_caixa) && $soma_lista($pn_caixa, 'valor') == round($pos['caixa']['nucleos'], 2),
     var_export($pn_caixa === null ? null : $soma_lista($pn_caixa, 'valor'), true) . ' x ' . $pos['caixa']['nucleos']);
@@ -4690,7 +4691,22 @@ $da_funcao_devem = array(); foreach ((array)$pn_devem as $x) $da_funcao_devem[(i
 ksort($direto_devem); ksort($da_funcao_devem);
 verifica("cada nucleo de 'cestantes devem' bate com a soma dos devedores dele, lida direto",
     is_array($pn_devem) && $da_funcao_devem == $direto_devem, json_encode(array($da_funcao_devem, $direto_devem)));
-$nomes_em_ordem = function ($l) { $n = array_map(function ($x) { return $x['nome']; }, (array)$l); $o = $n; usort($o, 'strcasecmp'); return $n === $o; };
+// "cestantes com credito" tambem abre por nucleo: o credito e o saldo positivo da conta (pagou adiantado).
+$pn_cred = isset($pos['pendurado']['credito_por_nucleo']) ? $pos['pendurado']['credito_por_nucleo'] : null;
+verifica("o credito dos cestantes, por nucleo, fecha com o total e com o numero de pessoas",
+    is_array($pn_cred) && $soma_lista($pn_cred, 'valor') == round($pos['pendurado']['cestantes_credito'], 2)
+    && (int)$soma_lista($pn_cred, 'quantos') === (int)$pos['pendurado']['credito_quantos'] && $nomes_em_ordem($pn_cred),
+    json_encode($pn_cred));
+$direto_cred = array();
+foreach (todas_as_linhas("SELECT IFNULL(u.usr_nuc, 0) n, SUM(s.saldo) v, COUNT(*) q FROM
+                            (SELECT c.con_usr, IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) saldo
+                             FROM contas c WHERE c.con_tipo = 'cestante' AND c.con_archive = 0) s
+                          LEFT JOIN usuarios u ON u.usr_id = s.con_usr WHERE s.saldo > 0.005 GROUP BY IFNULL(u.usr_nuc, 0)") as $x)
+    $direto_cred[(int)$x['n']] = array(round((float)$x['v'], 2), (int)$x['q']);
+$da_funcao_cred = array(); foreach ((array)$pn_cred as $x) $da_funcao_cred[(int)$x['nuc_id']] = array(round($x['valor'], 2), (int)$x['quantos']);
+ksort($direto_cred); ksort($da_funcao_cred);
+verifica("cada nucleo de 'cestantes com credito' bate com a soma dos credores dele, lida direto",
+    is_array($pn_cred) && $da_funcao_cred == $direto_cred, json_encode(array($da_funcao_cred, $direto_cred)));
 verifica("as duas listas vem em ordem de nome, e todo nucleo tem nome",
     is_array($pn_caixa) && is_array($pn_devem) && $nomes_em_ordem($pn_caixa) && $nomes_em_ordem($pn_devem)
     && !in_array('', array_map(function ($x) { return trim((string)$x['nome']); }, array_merge($pn_caixa, $pn_devem)), true));
@@ -4711,6 +4727,18 @@ foreach ((array)$prod_pos as $x) if ($x['saldo'] > 0.005) $soma_prod = round($so
 verifica("o a pagar aos produtores bate com posicao_dos_produtores()",
     round($pos['pendurado']['produtores_a_pagar'],2) == $soma_prod,
     "posicao=" . $pos['pendurado']['produtores_a_pagar'] . " direto=" . $soma_prod);
+
+// POR PRODUTOR (05/12/2026): "a pagar a produtores" abre em sublinhas, uma por produtor a quem a Rede deve.
+// Cada uma é o saldo dele em posicao_dos_produtores(), a soma é o total da linha, e são tantas quantas
+// a contagem de produtores que a linha já mostra.
+$pp = isset($pos['pendurado']['a_pagar_por_produtor']) ? $pos['pendurado']['a_pagar_por_produtor'] : null;
+$direto_pp = array(); foreach ((array)$prod_pos as $x) if ($x['saldo'] > 0.005) $direto_pp[(int)$x['forn_id']] = round($x['saldo'], 2);
+$da_funcao_pp = array(); foreach ((array)$pp as $x) $da_funcao_pp[(int)$x['forn_id']] = round($x['valor'], 2);
+ksort($direto_pp); ksort($da_funcao_pp);
+verifica("a pagar por produtor: cada um bate com o saldo dele, a soma com o total e a contagem com a da linha",
+    is_array($pp) && $da_funcao_pp == $direto_pp && $soma_lista($pp, 'valor') == round($pos['pendurado']['produtores_a_pagar'], 2)
+    && count($pp) === (int)$pos['pendurado']['produtores_quantos'] && $nomes_em_ordem($pp),
+    json_encode(array($da_funcao_pp, $direto_pp)));
 
 // CONTRATO: consulta que nao roda e null, e nao um retrato de zeros — numa tela que
 // resume dinheiro, zero e uma afirmacao.
