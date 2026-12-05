@@ -85,14 +85,15 @@
       responde_informar(400, $recusado);
   }
 
-  // A TELA: o formulário para quem pode informar, e "Seus avisos de pagamento" para quem tem aviso — essa pessoa
-  // continua vendo a lista e o Cancelar mesmo com o formulário fechado. Quem não tem nenhum dos
-  // dois não tem o que fazer aqui. Lista que não carregou não conta como "nenhum aviso": a tela
-  // abre e diz que não carregou.
-  $pode   = pode_informar_pagamento();
+  // A TELA MORA NO SALDO desde 05/12/2026: o formulário é um quadro recolhível lá, e os avisos que pedem atenção ficam
+  // numa faixa abaixo do saldo. Quem vê o próprio Saldo vai para ele — com o quadro aberto, quando pode informar.
+  // Fica aqui só quem não vê o Saldo e tem aviso (mudou de núcleo, perdeu o Beta Tester): a lista e o cancelar. Quem
+  // não tem nenhum dos dois não tem o que fazer aqui. Lista que não carregou não conta como "nenhum aviso": a tela abre
+  // e diz que não carregou.
+  if (pode_ver_o_proprio_saldo()) redireciona('conta_cestante.php' . (pode_informar_pagamento() ? '?informar=1' : ''));
+
   $avisos = avisos_do_cestante($usr_sessao);
-  $anexa  = $pode && comprovantes_ligados();   // a etapa 2: o campo de arquivo
-  if (!$pode && is_array($avisos) && count($avisos) === 0)
+  if (is_array($avisos) && count($avisos) === 0)
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
       redireciona(PAGINAPRINCIPAL);
@@ -100,24 +101,12 @@
 
   top();
 ?>
-<?php if (pode_ver_o_proprio_saldo()) { ?>
-	<p class="hidden-print">
-	  <a class="btn btn-default btn-sm" href="conta_cestante.php"><i class="glyphicon glyphicon-arrow-left"></i> voltar para Saldo</a>
-	</p>
-<?php } ?>
-
-	<legend>Informar pagamento <span class="label label-primary">novo</span></legend>
-<?php // O selo de novo fica no título; a frase do teste, que convida a usar, só aparece com o formulário.
-      if ($pode) { ?>
-	<p class="text-info"><?php echo(h(frase_do_teste_do_informar(nomes_dos_nucleos_que_informam()))); ?></p>
-<?php } ?>
-	<p>Fez uma transferência para pagar a sua cesta? Informe aqui. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
+	<legend>Informar pagamento</legend>
+	<p>Os avisos de pagamento que você mandou. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
 
 	<noscript>
-	  <div class="alert alert-warning">Esta página precisa de JavaScript para enviar e cancelar avisos.</div>
+	  <div class="alert alert-warning">Esta página precisa de JavaScript para cancelar avisos.</div>
 	</noscript>
-
-<?php if ($pode) formulario_de_informar($anexa); ?>
 
 <?php lista_de_avisos($avisos); ?>
 

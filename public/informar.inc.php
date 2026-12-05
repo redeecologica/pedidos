@@ -100,6 +100,41 @@ function lista_de_avisos($avisos)
 }
 
 
+// A FAIXA DO SALDO: os avisos que pedem atenção (avisos_que_pedem_atencao()), um por linha, logo abaixo do saldo, que
+// eles explicam. Vazia, não aparece. O estado vem na frase de linha_do_aviso_do_cestante(), e a cor marca o que pede
+// leitura: amarelo no recusado, azul no confirmado diferente do informado. O aguardando diz que ainda não entra no
+// saldo e tem o cancelar.
+function faixa_de_avisos($avisos)
+{
+	if (!is_array($avisos) || !count($avisos)) return;
+	$cor = array('recusado' => 'text-warning', 'aprovado' => 'text-info');
+?>
+	<div id="ip-faixa" class="well well-sm hidden-print">
+<?php foreach ($avisos as $aviso) { ?>
+	  <div style="padding:2px 0;">
+	    <span class="<?php echo(isset($cor[$aviso['situacao']]) ? $cor[$aviso['situacao']] : ''); ?>"><strong>R$ <?php echo(h(formata_moeda($aviso['valor']))); ?></strong> de <?php echo(h(date('d/m', strtotime($aviso['dt'])))); ?> &middot; <?php echo(h(linha_do_aviso_do_cestante($aviso))); ?></span>
+<?php   if ($aviso['situacao'] === 'aguardando') { ?>
+	    <small class="text-muted">&middot; ainda não entra no saldo</small>
+<?php   } ?>
+<?php   if ($aviso['obs'] !== null && $aviso['obs'] !== '') { ?>
+	    <small class="text-muted">&middot; "<?php echo(h($aviso['obs'])); ?>"</small>
+<?php   } ?>
+<?php   if ($aviso['tem_copia']) { ?>
+	    &middot; <a href="comprovante_ver.php?pin=<?php echo((int)$aviso['pin_id']); ?>" target="_blank" rel="noopener">ver comprovante</a>
+<?php   } else if ($aviso['drive'] !== null) { ?>
+	    <small class="text-muted">&middot; comprovante guardado</small>
+<?php   } ?>
+<?php   if ($aviso['situacao'] === 'aguardando') { ?>
+	    <button type="button" class="btn btn-default btn-xs ip-cancelar" data-pin="<?php echo((int)$aviso['pin_id']); ?>">cancelar</button>
+<?php   } ?>
+	  </div>
+<?php } ?>
+	  <p id="ip-lista-retorno" class="text-danger" aria-live="polite" style="margin:4px 0 0;"></p>
+	</div>
+<?php
+}
+
+
 // O SCRIPT do formulário e do cancelar, uma vez por página.
 function script_do_informar()
 {

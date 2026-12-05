@@ -6736,14 +6736,11 @@ verifica("a aba Pagamentos Cestantes mostra o número", strpos($abas_pi, 'Pagame
     && strpos($abas_pi, '>2</span>') !== false, $abas_pi);
 $_SESSION = $sessao_pi;
 
-echo "\npagamento informado: o botão em Saldo\n";
-$tem_of = function_exists('oferece_informar_pagamento');
-$como_pi($ces_pa2, $nuc_pa);   // só tem avisos decididos
-verifica("quem pode informar vê o botão; com a chave desligada e sem aviso aguardando, não vê",
-    $tem_of && oferece_informar_pagamento('todos', $lista_pi) === true && oferece_informar_pagamento('', $lista_pi) === false);
+// Um aviso aguardando de quem não pode informar (o núcleo B não tem a pessoa do papel), que os testes de baixo usam. O
+// botão "Informar pagamento" em Saldo, que ele decidia, virou o quadro (só para quem pode informar) e a faixa dos avisos
+// (para quem tem aviso pedindo atenção) em 05/12/2026.
 $como_pi($ces_pb, $nuc_pb);
 $aviso_pi($ces_pb, 15.00, '2026-11-15');
-verifica("quem tem aviso aguardando vê o botão mesmo sem poder informar", $tem_of && oferece_informar_pagamento('', $lista_pi) === true);
 $_SESSION = $sessao_pi;
 
 echo "\npagamento informado: o bloco de aprovação\n";

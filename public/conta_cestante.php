@@ -7,6 +7,7 @@
   require_once(__DIR__ . "/financeiro.inc.php");
   require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
   require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante dos pagamentos informados (etapa 2)
+  require_once(__DIR__ . "/informar.inc.php");      // o quadro de informar pagamento e a faixa dos avisos
 
   $usr_id = request_get("usr_id", isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : "");
 
@@ -207,19 +208,24 @@
 	</legend>
 
 <?php
-  // INFORMAR PAGAMENTO, só no próprio extrato: é a entrada da tela de quem pagou, que não tem item
-  // no menu. Fora do ramo do extrato, como o botão de registrar logo abaixo — é navegação, e não
-  // some quando a consulta do extrato não roda.
-  if (!$eh_outra_pessoa && oferece_informar_pagamento())
+  // INFORMAR PAGAMENTO, só no próprio extrato e só para quem pode informar: o formulário num quadro recolhível, o
+  // mesmo do "Lançar no caixa" — abre como ficou neste aparelho; ?informar=1, o endereço para onde a tela antiga
+  // manda, abre à força sem gravar a escolha. Fora do ramo do extrato, como era o botão: não some quando a consulta
+  // do extrato não roda. Os avisos que pedem atenção ficam na faixa, abaixo do saldo.
+  $script_informar = false;
+  if (!$eh_outra_pessoa && pode_informar_pagamento())
   {
-    $meus_avisos  = avisos_do_cestante($usr_id);
-    $n_esperando  = 0;
-    foreach ((array)$meus_avisos as $a) if ($a['situacao'] === 'aguardando') $n_esperando++;
+    $script_informar = true;
 ?>
-
-	<div class="hidden-print" style="margin-bottom:10px;">
-	  <a class="btn btn-success hidden-print" href="informar_pagamento.php"><i class="glyphicon glyphicon-send"></i> Informar pagamento <span class="badge">novo</span></a>
-	  <?php if ($n_esperando > 0) { ?><small class="text-muted"><?php echo((int)$n_esperando); ?> aviso(s) esperando confirmação</small><?php } ?>
+	<div class="hidden-print">
+<?php abre_quadro_recolhivel('ip-quadro', 'saldo_informar', 'Informar pagamento', '', request_get('informar', '') === '1', 'novo'); ?>
+	  <p class="text-info"><?php echo(h(frase_do_teste_do_informar(nomes_dos_nucleos_que_informam()))); ?></p>
+	  <p>Fez uma transferência para pagar a sua cesta? Informe aqui. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
+	  <noscript>
+	    <div class="alert alert-warning">Informar pagamento precisa de JavaScript.</div>
+	  </noscript>
+<?php formulario_de_informar(comprovantes_ligados()); ?>
+<?php fecha_quadro_recolhivel('ip-quadro'); ?>
 	</div>
 
 <?php }
@@ -279,6 +285,17 @@
 		</p>
 	  </div>
 	</div>
+
+	<?php
+	  // A FAIXA dos avisos que pedem atenção — o que espera conferência; o recusado e o confirmado diferente do
+	  // informado, até 30 dias —, logo abaixo do saldo, que ela explica. Só no próprio extrato, e para quem já não
+	  // informa também: o aviso que ficou esperando precisa do cancelar.
+	  if (!$eh_outra_pessoa)
+	  {
+	    $atencao = avisos_que_pedem_atencao(avisos_do_cestante($usr_id));
+	    if ($atencao) { faixa_de_avisos($atencao); $script_informar = true; }
+	  }
+	?>
 
 
 	<?php
@@ -501,5 +518,7 @@
 <?php } ?>
 
 <?php } ?>
+
+<?php if ($script_informar) script_do_informar();   // o do formulário e do cancelar da faixa, uma vez ?>
 
 <?php footer(); ?>

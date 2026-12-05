@@ -2507,18 +2507,6 @@ function aviso_aguardando_de($usr_id)
 }
 
 
-// O BOTÃO "Informar pagamento" em Saldo, que é a entrada da tela (não há item no menu): para
-// quem pode informar, e também para quem tem aviso esperando — essa pessoa continua vendo "Seus
-// avisos de pagamento" e o Cancelar mesmo com o formulário fechado, pela chave desligada ou pelo núcleo que
-// ficou sem a pessoa do papel.
-function oferece_informar_pagamento($chave = null, $nucleos = null)
-{
-	if (pode_informar_pagamento($chave, $nucleos)) return true;
-
-	return is_array(aviso_aguardando_de(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null));
-}
-
-
 // O ESTADO DE UM AVISO na lista de quem pagou, em texto puro: quem mostra escapa. "registrado
 // como" só aparece quando quem aprovou mudou o valor ou o dia do que foi informado.
 function linha_do_aviso_do_cestante($aviso)
