@@ -1626,6 +1626,18 @@ function produtores_por_tipo()
 }
 
 
+// DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): o pagamento que vai para a conta de passagem é uma despesa da Rede paga
+// por alguém (núcleo ou cestante), e a Rede só o casa com a despesa se souber o que foi pago. Verdadeiro quando o
+// destino é a passagem e a descrição está vazia (ou só espaços, ou não é texto). Sem a passagem — ou sem conseguir
+// lê-la —, falso: quem confere se o destino existe é a lista de destinos de cada caminho.
+function falta_descricao_da_despesa_da_rede($destino, $descricao)
+{
+	if (!is_numeric($destino)) return false;
+	$pas = conta_de_passagem();
+	if (!$pas || (int)$destino !== (int)$pas) return false;
+	return !(is_string($descricao) || is_int($descricao)) || trim((string)$descricao) === '';
+}
+
 // O pagamento credita o cestante e debita quem recebeu o dinheiro. Não se amarra a
 // chamada nenhuma: uma entrega pode reunir três chamadas, e o que importa é que o
 // crédito cubra o saldo.
@@ -1681,6 +1693,7 @@ function registra_pagamento($usr_id, $dt, $valor, $con_destino, $comprovante, $o
 	$con_cestante = conta_do_cestante($usr_id, true);
 	if (!$con_cestante) return null;
 
+	if (falta_descricao_da_despesa_da_rede($con_destino, $historico)) return null;   // a despesa da Rede pede o que foi pago
 	$historico = (is_string($historico) || is_int($historico)) ? trim((string)$historico) : '';
 	if ($historico === '') $historico = 'pagamento';
 	$historico = mb_substr($historico, 0, 200, 'UTF-8');
@@ -2718,6 +2731,7 @@ function aprova_aviso($pin_id, $linha, $confirmar_repetido = false)
 		$destinos = contas_de_destino();
 		if ($destinos === null) $estado = 'falhou';
 		else if (is_float($destino) || $destino === null || !isset($destinos[$destino])
+		      || falta_descricao_da_despesa_da_rede($destino, $campo('descricao'))
 		      || !is_string($dt) || !data_aceita_para_pagamento($dt)
 		      || !is_numeric($valor) || (float)$valor <= 0 || (float)$valor > 99999999.99)
 			$estado = 'invalido';

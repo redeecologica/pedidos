@@ -2303,7 +2303,20 @@ foreach (array_keys((array)quotas_de_rateio()) as $n) { $nuc_pas = (int)$n; brea
 if ($nuc_pas !== null && !conta_do_nucleo($nuc_pas)) cria_conta('nucleo', array('con_nuc' => $nuc_pas));
 // a diferença, e não o saldo absoluto: a conta real pode ter pendência numa cópia de produção
 $saldo_pas_antes = saldo_da_conta($con_pas);
-$tra_pas_c = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '');
+// DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): o pagamento que vai para a conta de passagem é uma despesa da Rede paga
+// por alguém, e a Rede só o casa com a despesa se souber o que foi pago. Sem descrição, não registra — em qualquer
+// caminho, porque a regra mora em registra_pagamento().
+$tem_fdd = function_exists('falta_descricao_da_despesa_da_rede');
+verifica("despesa da Rede sem descrição: na passagem, texto vazio, só espaços ou não-texto falta; com texto, ou outro destino, não",
+    $tem_fdd && falta_descricao_da_despesa_da_rede($con_pas, '') && falta_descricao_da_despesa_da_rede((string)$con_pas, '   ')
+    && falta_descricao_da_despesa_da_rede($con_pas, null) && falta_descricao_da_despesa_da_rede($con_pas, array('x'))
+    && !falta_descricao_da_despesa_da_rede($con_pas, 'táxi') && !falta_descricao_da_despesa_da_rede($con_ren, ''));
+$tra_antes_fdd = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
+$sem_desc_fdd = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '', '');
+$espacos_fdd  = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '', '   ');
+verifica("pagamento para a conta de passagem sem descrição não é registrado",
+    $tem_fdd && !$sem_desc_fdd && !$espacos_fdd && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_fdd);
+$tra_pas_c = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '', 'despesa da Rede paga pelo cestante (teste)');
 $tra_pas_n = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-15', 50.00, $con_pas);
 $tra_pas_d = lanca_despesa_da_rede('2026-10-15', 'logistica', 80.00, $con_pas, 'apoio logístico pago por núcleo e cestante',
     sugere_rateio(80.00, 'igual'));
@@ -6901,6 +6914,14 @@ verifica("Seus avisos trazem o destino, o que pagou e o rótulo (a despesa da Re
 $a2 = $do_pin(avisos_aguardando($nuc_pa), $pin_de($d2));
 verifica("o bloco de aprovação recebe o destino e o que pagou",
     $a2 && $a2['destino'] === (int)$dest_pas && $a2['despesa'] === 'táxi da logística', json_encode($a2));
+// e na aprovação: a despesa da Rede sem descrição não aprova, e o aviso continua esperando
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$ap_sem_desc = function_exists('aprova_aviso') ? aprova_aviso($pin_de($d2), array('usr' => 0, 'dt' => date('Y-m-d'), 'valor' => 11.00,
+    'destino' => (string)$dest_pas, 'comprovante' => '', 'descricao' => '  ')) : null;
+verifica("aprovar a despesa da Rede sem descrição é recusado, e o aviso continua esperando",
+    is_array($ap_sem_desc) && $ap_sem_desc['estado'] === 'invalido' && $coluna($pin_de($d2), 'pin_situacao') === 'aguardando',
+    json_encode($ap_sem_desc));
+$como_pi($ces_pd, $nuc_pa);
 foreach (array($d1, $d2, $d3) as $r) if ($pin_de($r)) cancela_aviso($pin_de($r));
 $como_pi($ces_pa, $nuc_pa);
 

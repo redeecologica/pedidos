@@ -245,9 +245,14 @@
               'negado'   => "Não aprovado: esta conta não está ao seu alcance.",
               'invalido' => "Não aprovado. Confira o valor, a data e para onde foi o dinheiro.",
           );
+          // e a despesa da Rede sem descrição também (05/12/2026): a Rede precisa saber o que foi pago
+          $sem_descricao = (count($lote_a['linhas']) === 1 && falta_descricao_da_despesa_da_rede(
+              $lote_a['linhas'][0]['destino'], $lote_a['linhas'][0]['descricao']));
           $msg = ($r_a['estado'] === 'invalido' && $sem_destino) ? "Não aprovado: escolha para onde foi o dinheiro."
+               : (($r_a['estado'] === 'invalido' && $sem_descricao)
+                  ? "Não aprovado. Pagamento de despesa da Rede: escreva na descrição o que foi pago."
                : (isset($mensagens_a[$r_a['estado']]) ? $mensagens_a[$r_a['estado']]
-                  : "Não foi possível aprovar agora. Nada foi registrado; tente de novo.");
+                  : "Não foi possível aprovar agora. Nada foi registrado; tente de novo."));
           if ($quer_json) responde_json(array('ok' => false, 'mensagem' => $msg));
           adiciona_mensagem_status(MSG_TIPO_ERRO, $msg);
           redireciona($volta_para);
@@ -310,6 +315,12 @@
           // O mesmo "Registrar mesmo assim" responde às duas, e por isso a pergunta traz as duas
           // quando as duas valem (pergunta_antes_de_registrar(), que tem teste). Só a pessoa
           // decide; consulta que não roda não pergunta, como sempre foi.
+          // DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): sem o que foi pago não há o que perguntar — recusa logo, com o
+          // pedido; registra_pagamento() recusaria de qualquer jeito, só que sem dizer por quê.
+          if (falta_descricao_da_despesa_da_rede($l['destino'], $l['descricao']))
+              responde_json(array('ok' => false,
+                  'mensagem' => "Não registrado. Pagamento de despesa da Rede: escreva na descrição o que foi pago."));
+
           if ($do_post("confirmar_repetido") !== "1")
           {
               $pergunta = pergunta_antes_de_registrar($l['usr'], $nome, $l['dt'], $l['valor']);
@@ -465,6 +476,7 @@
               $rotulo_do_destino[(string)$con_id] = $passagem ? $grupo['titulo'] : $rotulo;
               if ($passagem) $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
               $html .= '<option value="' . h($con_id) . '"' . ($lembravel ? ' data-lembra="1"' : '')
+                     . ($passagem ? ' data-despesa="1"' : '')   // a tela pede a descrição (o script, no fim)
                      . (((string)$con_id === (string)$selecionado) ? ' selected' : '') . '>' . h($rotulo) . '</option>';
           }
           $html .= '</optgroup>';
@@ -1033,6 +1045,24 @@
     }
     aplicaDestino(lembrado(), true);
     $(document).on("change", ".pg-destino", function () { $(this).data("mexido", true); });
+
+    // DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): escolhida "Pagamento de despesa da Rede", o detalhe da linha abre e a
+    // descrição fica obrigatória, com o pedido no lugar do exemplo; trocando o destino, volta a ser opcional. Roda
+    // também ao abrir a tela, para os avisos que já chegam com a despesa da Rede. O servidor recusa sem ela.
+    function pede_descricao(sel) {
+      var linha = $(sel).closest(".pg-linha, .pa-linha");
+      var despesa = $(sel).find("option:selected").attr("data-despesa") === "1";
+      var det = linha.find(".pg-detalhes, .pa-detalhes");
+      det.find("input[name='pg_descricao[]']").prop("required", despesa)
+         .attr("placeholder", despesa ? "o que foi pago (obrigatório)" : "pagamento");
+      if (despesa && det.prop("hidden")) {
+        det.prop("hidden", false);
+        linha.find(".pg-mais, .pa-mais").attr("aria-expanded", "true")
+             .find(".glyphicon").removeClass("glyphicon-chevron-down").addClass("glyphicon-chevron-up");
+      }
+    }
+    $(document).on("change", ".pg-destino", function () { pede_descricao(this); });
+    $(".pg-destino").each(function () { if ($(this).find("option:selected").attr("data-despesa") === "1") pede_descricao(this); });
 
     // O valor inteiro fica selecionado ao entrar no campo: digitar substitui o sugerido.
     // Vale para a data também.
