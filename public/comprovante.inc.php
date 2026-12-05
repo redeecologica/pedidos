@@ -148,7 +148,7 @@ function script_le_comprovante()
       if (arquivo.type === "application/pdf" || /\.pdf$/i.test(arquivo.name)) {
         if (arquivo.size > LIMITE) { pronto("O PDF passa de 2 MB. Mande um print da tela ou um PDF menor."); return; }
         em_base64(arquivo, function (b64) {
-          if (b64 === null) pronto("Não foi possível ler este PDF. Mande um print da tela.");
+          if (!b64) pronto("Não foi possível ler este PDF. Mande um print da tela.");   // vazio (0 byte) também
           else pronto(null, { tipo: "application/pdf", conteudo: b64 });
         });
         return;
@@ -178,7 +178,7 @@ function script_le_comprovante()
               if (!jpeg) { pronto(NAO_ABRE); return; }
               if (jpeg.size > LIMITE) { pronto("A foto passa de 2 MB. Mande um print da tela ou o PDF do comprovante."); return; }
               em_base64(jpeg, function (b64) {
-                if (b64 === null) pronto(NAO_ABRE);
+                if (!b64) pronto(NAO_ABRE);
                 else pronto(null, { tipo: "image/jpeg", conteudo: b64 });
               });
             } catch (e) { pronto(NAO_ABRE); }

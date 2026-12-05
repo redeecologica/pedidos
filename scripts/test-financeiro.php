@@ -7357,7 +7357,7 @@ if ($pin_rn2)
     executa_sql("UPDATE pagamentos_informados SET pin_drive = 'https://drive.google.com/file/d/teste-rn/view' WHERE pin_id = " . $pin_rn2);
     executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . $pin_rn2);
 }
-$ap_rn2 = $tra_rn2 ? apaga_lancamento($tra_rn2, 'teste do registro do núcleo') : false;
+$ap_rn2 = $tra_rn2 ? apaga_lancamento($tra_rn2, 'teste do registro do núcleo', '2026-12-15') : false;
 verifica("apagar depois da noite (sem cópia, com o link) leva o pagamento e o aviso",
     $ap_rn2 && $conta_rn() === $antes_rn, var_export(array($ap_rn2, $conta_rn(), $antes_rn), true));
 $sem_anexo_rn = $tem_rcc ? registra_pagamento_com_comprovante($ces_rn, date('Y-m-d'), 23.00, $dest_ok, '', 'x', null) : 'sem a função';

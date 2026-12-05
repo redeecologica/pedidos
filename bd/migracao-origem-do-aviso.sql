@@ -12,9 +12,18 @@
 -- O comentário da coluna é sem acento, como em bd_estrutura.sql (que já traz a coluna, para quem instala do zero).
 --
 -- ORDEM E COMO RETOMAR
--- ANTES do deploy do código: a coluna nova tem valor padrão, e o código de hoje não a usa. NÃO é idempotente (o
--- MySQL 5.6 não tem ADD COLUMN IF NOT EXISTS): rodar de novo dá o erro 1060 (Duplicate column name), inofensivo — mas
--- confira antes. A tabela é pequena, e o ALTER é instantâneo. Para desfazer (só depois de voltar o código):
+-- ANTES do deploy do código: a coluna nova tem valor padrão, e o código de hoje não a usa. Ao contrário, o código novo
+-- sem a coluna quebra o Saldo de todo cestante ("não foi possível carregar") e todo Desfazer ou apagar de pagamento.
+-- NÃO é idempotente (o MySQL 5.6 não tem ADD COLUMN IF NOT EXISTS): rodar de novo dá o erro 1060 (Duplicate column
+-- name), inofensivo — mas confira antes. A tabela é pequena, e o ALTER é instantâneo.
+--
+-- VOLTAR O CÓDIGO depois que houver avisos de origem 'nucleo': o código antigo não conhece a coluna — mostraria esses
+-- avisos ao cestante em "Seus avisos" e, num Desfazer, os devolveria a "aguardando", como se ele tivesse informado.
+-- Antes de voltar, apague-os. O link do Drive que a noite já pôs no pagamento fica; a cópia que ainda não foi ao Drive
+-- se perde (de preferência, depois da passada das 02:30):
+--   DELETE c FROM comprovantes_temporarios c JOIN pagamentos_informados p ON p.pin_id = c.cpt_pin WHERE p.pin_origem = 'nucleo';
+--   DELETE FROM pagamentos_informados WHERE pin_origem = 'nucleo';
+-- Para desfazer a coluna (só depois de voltar o código e apagar esses avisos):
 -- ALTER TABLE pagamentos_informados DROP COLUMN pin_origem;
 
 -- confira ANTES: tem de devolver 0

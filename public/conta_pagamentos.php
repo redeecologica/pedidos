@@ -326,14 +326,18 @@
           // num POST comum — nunca multipart) e segue o caminho do comprovante do cestante: um aviso já aprovado, de
           // origem núcleo, com a cópia, que vai ao Drive de madrugada (registra_pagamento_com_comprovante()). Arquivo
           // recusado diz por quê, antes de qualquer gravação; o link digitado é ignorado, porque o do Drive entra sozinho.
+          // Veio anexo quando veio o tipo OU o conteúdo — inclusive vazio, ou fora do formato: um PDF de 0 byte, lido pelo
+          // navegador, chega como "anexo=", e tratá-lo como "sem anexo" gravaria o pagamento sem comprovante e sem aviso.
           $anexo = null;
-          $anexo_b64 = $do_post("anexo");
-          if (comprovantes_ligados() && is_string($anexo_b64) && $anexo_b64 !== '')
+          $anexo_tipo = $do_post("anexo_tipo");
+          $anexo_b64  = $do_post("anexo");
+          // ($do_post devolve sempre texto: vazio quando o campo não veio ou não é texto, como "anexo[]=")
+          if (comprovantes_ligados() && ($anexo_tipo !== '' || $anexo_b64 !== ''))
           {
-              $anexo_tipo = $do_post("anexo_tipo");
-              $anexo = comprovante_do_envio(is_string($anexo_tipo) ? $anexo_tipo : '', $anexo_b64);
+              $anexo = comprovante_do_envio($anexo_tipo, $anexo_b64);
               if (!is_array($anexo) || empty($anexo['ok']))
-                  responde_json(array('ok' => false, 'mensagem' => "Não registrado. "
+                  responde_json(array('ok' => false, 'anexo' => true,   // a tela solta o arquivo e devolve o campo de link
+                      'mensagem' => "Não registrado. "
                       . ((is_array($anexo) && !empty($anexo['erro']) && is_string($anexo['erro'])) ? $anexo['erro']
                          : "Mande uma foto ou o PDF do comprovante.")));
           }
@@ -1268,6 +1272,13 @@
       f.find("input[name='pg_comprovante[]']").prop("disabled", this.files.length > 0);
     });
 
+    // O ARQUIVO RECUSADO, pelo leitor ou pelo servidor, sai da linha: o campo de link volta, e o próximo Enter não manda
+    // o mesmo arquivo de novo. A mensagem do porquê fica na linha. (Firefox e Safari guardam a escolha quando se cancela
+    // a janela de arquivos: sem isto, só recarregando a página.)
+    function soltaAnexo(f) {
+      f.find(".pg-anexo").val("").trigger("change");
+    }
+
     // REGISTRAR: um Enter no valor, ou o botão.
     $(document).on("submit", ".pg-linha", function (ev) {
       ev.preventDefault();
@@ -1306,6 +1317,7 @@
           f.data("gravando", false);
           trava(f, false);
           f.find(".pg-registrar").text("Registrar");
+          soltaAnexo(f);
           return;
         }
         f.data("anexo", a);
@@ -1318,6 +1330,7 @@
           if (r && r.repetido) { perguntaRepetido(f, r.mensagem); return; }
           if (!r || !r.ok) {
             retorno(f, (r && r.mensagem) || "Não registrado.", "text-danger");
+            if (r && r.anexo) soltaAnexo(f);   // o arquivo que o servidor recusou sai da linha
             if (r && r.descricao) { abre_descricao(f, true); return; }   // a despesa da Rede pede o que foi pago
             if (ultimaAcao <= inicio) f.find(".pg-valor").focus();
             return;
