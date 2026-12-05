@@ -537,9 +537,13 @@
   .pg-saldo, .pg-valor, .pg-total { font-variant-numeric: tabular-nums; }
   .pg-saldo { white-space: nowrap; }
   .pg-valor { text-align: right; }
-  .pg-detalhes { margin-top: 4px; }
-  .pg-detalhes label { font-weight: normal; margin-bottom: 2px; }
-  .pg-detalhes .pg-anexar { margin-bottom: 0; max-width: calc(100% - 60px); overflow: hidden; text-overflow: ellipsis; }
+  .pg-formulario { margin: 8px 0 2px; padding: 10px 12px 0; background-color: #f7f9fb; border: 1px solid #e1e6ec; border-radius: 4px; }
+  .pg-formulario .form-group { margin-bottom: 10px; }
+  .pg-formulario label { margin-bottom: 3px; }
+  .pg-comprovante-campos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .pg-comprovante-campos .pg-link { flex: 1 1 160px; width: auto; min-width: 0; }
+  .pg-formulario .pg-anexar { margin-bottom: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .pg-botoes { padding-bottom: 10px; }
   .pg-anexo:focus + .pg-anexar { outline: thin dotted; outline: 5px auto -webkit-focus-ring-color; outline-offset: -2px; }
   .pg-anexo:disabled + .pg-anexar { opacity: .65; cursor: not-allowed; }
   .pg-retorno { padding: 4px 0 0; }
@@ -573,7 +577,7 @@
   }
 </style>
 <?php // SEM JAVASCRIPT o detalhe das linhas aparece (05/12/2026): só o script o abre, e a despesa da Rede pede a descrição ?>
-<noscript><style>.pg-detalhes[hidden], .pa-detalhes[hidden] { display: block !important; }</style></noscript>
+<noscript><style>.pg-formulario[hidden], .pa-detalhes[hidden] { display: block !important; } .pg-abrir, .pg-cancelar { display: none !important; }</style></noscript>
 
   <?php
     // VOLTAR PARA O EXTRATO. Com uma pessoa só, a tela foi aberta pelo "registrar pagamento
@@ -899,14 +903,9 @@
       // largura do conteúdo, e o .row de dentro alinha as colunas com as das pessoas.
     ?>
     <div class="pg-cabecalho hidden-xs"><div class="row">
-      <div class="col-sm-2">Cestante</div>
-      <div class="col-sm-2 text-right">Saldo em <?php echo(h($dt_ref_curta)); ?></div>
-      <div class="col-sm-3"><div class="row">
-        <div class="col-xs-6 text-right">Pagou</div>
-        <div class="col-xs-6">Quando</div>
-      </div></div>
-      <div class="col-sm-3">Para</div>
-      <div class="col-sm-2"></div>
+      <div class="col-sm-6">Cestante</div>
+      <div class="col-sm-3 text-right">Saldo em <?php echo(h($dt_ref_curta)); ?></div>
+      <div class="col-sm-3"></div>
     </div></div>
 
   <?php
@@ -946,15 +945,20 @@
       <input type="hidden" name="dt" value="<?php echo(h($dt_ref_br)); ?>" />
       <input type="hidden" name="pg_usr[]" value="<?php echo(h($u)); ?>" />
 
-      <div class="row">
-        <div class="col-sm-2 col-xs-7 pg-nome">
+      <?php
+        // A PESSOA, NUMA LINHA SÓ (05/12/2026): nome, saldo e o botão "Registrar pagamento". Os campos ficam no
+        // formulário que o botão abre: valor, data e destino sempre à vista, embaixo de títulos de coluna, confundiam
+        // quem registra — e o comprovante, atrás de uma seta, não era achado.
+      ?>
+      <div class="row pg-resumo">
+        <div class="col-sm-6 col-xs-7 pg-nome">
           <a href="conta_cestante.php?usr_id=<?php echo(h($u)); ?>"><?php echo(h($nome)); ?></a>
           <?php if (!empty($row['arquivado'])) { ?>
           <span class="label label-default" title="O cadastro desta pessoa está arquivado. Ela aparece aqui porque tem saldo ou movimento no mês.">cadastro arquivado</span>
           <?php } ?>
           <?php
-            // "último pagamento", e não "pagou": a coluna do valor que se registra agora se chama
-            // "Pagou", e os dois se confundiam. É o último de todos, mesmo depois do dia da lista:
+            // "último pagamento", e não "pagou": até 05/12/2026 a coluna do valor se chamava "Pagou", e os dois
+            // se confundiam. É o último de todos, mesmo depois do dia da lista:
             // é o aviso de que o dinheiro talvez já tenha sido lançado com outra data. O &nbsp;
             // prende o "R$" ao valor e o "em" à data: a coluna é estreita, e a quebra deixava o
             // "R$" sozinho no fim de uma linha e o número na outra.
@@ -962,7 +966,7 @@
           <br><small class="text-muted">último pagamento: R$&nbsp;<?php echo(h(formata_moeda($ult_pg['valor']))); ?> em&nbsp;<?php echo(h(date('d/m', strtotime($ult_pg['dt'])))); ?></small>
           <?php } ?>
         </div>
-        <div class="col-sm-2 col-xs-5 text-right pg-saldo<?php echo($deve ? ' text-danger' : ''); ?>">
+        <div class="col-sm-3 col-xs-5 text-right pg-saldo<?php echo($deve ? ' text-danger' : ''); ?>">
           <?php if ($saldo_ref === null) { ?>
             <span class="label label-danger" title="A consulta deste extrato não rodou">não foi possível calcular</span>
           <?php } else { ?>
@@ -970,61 +974,62 @@
           <?php } ?>
         </div>
         <?php
-          // No celular o nome pode ganhar uma segunda linha ("pagou ... em ..."), e sem
-          // esta quebra o campo de valor flutuaria para o lado dele em vez de descer.
+          // No celular o nome pode ganhar uma segunda linha ("último pagamento ..."), e sem esta quebra o botão
+          // poderia flutuar para o lado dele em vez de descer.
         ?>
         <div class="clearfix visible-xs-block"></div>
-        <?php
-          // VALOR E QUANDO dividem uma coluna, lado a lado: o destino precisa da largura
-          // inteira, porque o que distingue as contas e os produtores vem no fim do nome.
-          // Quando começa com a data do topo (o dia lembrado, ou hoje) e se troca aqui
-          // mesmo, sem abrir nada.
-        ?>
-        <div class="col-sm-3 col-xs-12"><div class="row">
-          <div class="col-xs-6">
-            <input type="text" name="pg_valor[]" class="form-control input-sm pg-valor" inputmode="decimal"
-                   value="<?php echo(h($sugerido)); ?>" placeholder="0,00"
-                   aria-label="valor pago por <?php echo(h($nome)); ?>" />
-          </div>
-          <div class="col-xs-6">
-            <input type="text" name="pg_dt[]" class="form-control input-sm data pg-quando"
-                   value="<?php echo(h($dt_ref_br)); ?>"
-                   aria-label="quando <?php echo(h($nome)); ?> pagou" />
-          </div>
-        </div></div>
-        <div class="col-sm-3 col-xs-7">
-          <select name="pg_destino[]" class="form-control input-sm pg-destino"
-                  aria-label="para onde foi o dinheiro de <?php echo(h($nome)); ?>"><?php echo($opcoes_destino); ?></select>
-        </div>
-        <div class="col-sm-2 col-xs-5 text-right pg-acoes">
-          <button type="submit" class="btn btn-success btn-sm pg-registrar">Registrar</button>
+        <div class="col-sm-3 col-xs-12 text-right pg-acoes">
+          <button type="button" class="btn btn-default btn-sm pg-abrir" aria-expanded="false" aria-controls="pg-form-<?php echo(h($u)); ?>">Registrar pagamento</button>
         </div>
       </div>
 
       <?php
-        // O COMPROVANTE E A DESCRIÇÃO, SEMPRE À VISTA (05/12/2026): atrás da seta, o anexo passava despercebido, e
-        // quem testou registrou antes de achá-lo. Na segunda linha da pessoa, alinhados às colunas de cima: "anexar
-        // comprovante" — o rótulo abre a janela do arquivo; o campo de arquivo fica escondido só da vista (sr-only),
-        // porque com display:none alguns navegadores não o abrem pelo rótulo —, o link e a descrição, esta embaixo do
-        // destino, que é quem a pede (a despesa da Rede).
+        // O FORMULÁRIO DA PESSOA (05/12/2026), como "Lançar no caixa": o rótulo em cima de cada campo. Fechado até o
+        // botão, e um aberto por vez (o script); sem JavaScript, o <noscript> do topo o mostra aberto. Os campos têm os
+        // mesmos nomes e classes de antes: o servidor, o envio sem JavaScript e o bloco de avisos (que limpa o valor
+        // sugerido da pessoa ao aprovar) dependem deles. "Anexar comprovante" é o rótulo do campo de arquivo, escondido
+        // só da vista (sr-only): com display:none, alguns navegadores não o abrem pelo rótulo.
       ?>
-      <div class="row pg-detalhes" id="det-<?php echo(h($u)); ?>">
-        <div class="col-sm-4 col-xs-12 pg-anexo-linha">
+      <div class="pg-formulario" id="pg-form-<?php echo(h($u)); ?>" hidden>
+        <div class="row">
+          <div class="col-sm-2 col-xs-6 form-group">
+            <label for="pg-valor-<?php echo(h($u)); ?>">Valor</label>
+            <input type="text" id="pg-valor-<?php echo(h($u)); ?>" name="pg_valor[]" class="form-control input-sm pg-valor" inputmode="decimal"
+                   value="<?php echo(h($sugerido)); ?>" placeholder="0,00" />
+          </div>
+          <div class="col-sm-3 col-xs-6 form-group">
+            <label for="pg-quando-<?php echo(h($u)); ?>">Data</label>
+            <input type="text" id="pg-quando-<?php echo(h($u)); ?>" name="pg_dt[]" class="form-control input-sm data pg-quando"
+                   value="<?php echo(h($dt_ref_br)); ?>" />
+          </div>
+          <div class="col-sm-7 col-xs-12 form-group">
+            <label for="pg-destino-<?php echo(h($u)); ?>">Para onde foi o dinheiro</label>
+            <select id="pg-destino-<?php echo(h($u)); ?>" name="pg_destino[]" class="form-control input-sm pg-destino"><?php echo($opcoes_destino); ?></select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="col-sm-6 col-xs-12 form-group">
+            <label for="pg-comp-<?php echo(h($u)); ?>">Comprovante</label>
+            <div class="pg-comprovante-campos">
 <?php     if ($anexa_registro) {   // sem nome: o script lê o arquivo e o manda em base64, nunca multipart ?>
-          <input type="file" id="pg-arq-<?php echo(h($u)); ?>" class="pg-anexo sr-only" accept="image/*,application/pdf" aria-label="anexar o comprovante: foto ou PDF">
-          <label for="pg-arq-<?php echo(h($u)); ?>" class="btn btn-default btn-sm pg-anexar" title="foto ou PDF, até 2 MB"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <span class="pg-anexar-texto">anexar comprovante</span></label>
-          <button type="button" class="btn btn-link btn-sm pg-anexo-tirar hidden">tirar</button>
+              <input type="file" id="pg-arq-<?php echo(h($u)); ?>" class="pg-anexo sr-only" accept="image/*,application/pdf" aria-label="anexar o comprovante: foto ou PDF">
+              <label for="pg-arq-<?php echo(h($u)); ?>" class="btn btn-default btn-sm pg-anexar" title="foto ou PDF, até 2 MB"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <span class="pg-anexar-texto">anexar comprovante</span></label>
+              <button type="button" class="btn btn-link btn-sm pg-anexo-tirar hidden">tirar</button>
+              <span class="text-muted">ou</span>
 <?php     } ?>
+              <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm pg-link" maxlength="300"
+                     placeholder="<?php echo($anexa_registro ? 'link do comprovante' : 'link do comprovante, ou como identificá-lo'); ?>" title="link do comprovante, ou como identificá-lo" />
+            </div>
+          </div>
+          <div class="col-sm-6 col-xs-12 form-group">
+            <label for="pg-desc-<?php echo(h($u)); ?>">Descrição no extrato <small class="text-muted pg-desc-nota">(opcional)</small></label>
+            <input type="text" id="pg-desc-<?php echo(h($u)); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200"
+                   placeholder="pagamento" data-padrao="pagamento" />
+          </div>
         </div>
-        <div class="col-sm-3 col-xs-6">
-          <label for="pg-comp-<?php echo(h($u)); ?>" class="sr-only">Comprovante: link, ou como identificá-lo</label>
-          <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300"
-                 placeholder="<?php echo($anexa_registro ? 'ou o link do comprovante' : 'link do comprovante, ou como identificá-lo'); ?>" title="link do comprovante, ou como identificá-lo" />
-        </div>
-        <div class="col-sm-3 col-xs-6">
-          <label for="pg-desc-<?php echo(h($u)); ?>" class="sr-only">Descrição no extrato</label>
-          <input type="text" id="pg-desc-<?php echo(h($u)); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200"
-                 placeholder="descrição no extrato: pagamento" data-padrao="descrição no extrato: pagamento" title="descrição no extrato" />
+        <div class="pg-botoes text-right">
+          <button type="submit" class="btn btn-success btn-sm pg-registrar">Registrar</button>
+          <button type="button" class="btn btn-link btn-sm pg-cancelar">cancelar</button>
         </div>
       </div>
 
