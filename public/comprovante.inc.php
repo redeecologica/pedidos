@@ -174,10 +174,10 @@ if (!defined('FALHAS_SEGUIDAS_PARA_PARAR')) define('FALHAS_SEGUIDAS_PARA_PARAR',
 
 
 // O NOME DO ARQUIVO NO DRIVE e as pastas onde ele fica: a do núcleo do cestante e, dentro dela, a do mês
-// do pagamento. 'AAAA-MM-DD - <núcleo> - <nome> - R$ 80,00 - aviso <pin>.<ext>', em '<núcleo>/AAAA-MM'.
-// O número do aviso faz o nome único, e é por ele que o script reconhece um arquivo que já recebeu — a
-// resposta que se perdeu na volta, a nova tentativa da noite seguinte. O núcleo segue no nome do arquivo:
-// baixado, ele ainda diz de onde veio.
+// do pagamento. 'AAAA-MM-DD - <núcleo> - <nome> - R$ 80,00 - id <pin>.<ext>', em '<núcleo>/AAAA-MM'. O número
+// é o do aviso, e se chama "id" no nome (05/12/2026): "aviso" ficava pouco intuitivo no Drive. Ele faz o nome
+// único, e é por ele que o script reconhece um arquivo que já recebeu — a resposta que se perdeu na volta, a
+// nova tentativa da noite seguinte. O núcleo segue no nome do arquivo: baixado, ele ainda diz de onde veio.
 //
 // O script recusa nome e pasta com '/', '\' ou caractere de controle, o nome acima de 150 caracteres e a
 // pasta acima de 100: as barras viram '-', o controle vira espaço, e o que passa do limite do nome sai do
@@ -203,7 +203,7 @@ function nome_do_comprovante($a)
 	$nucleo   = $limpa($a['nucleo'], 'sem núcleo');
 	$pasta    = $corta($nucleo, 100);
 	$cestante = $limpa($a['cestante'], 'sem nome');
-	$fim      = ' - R$ ' . formata_moeda((float)$a['valor']) . ' - aviso ' . (int)$a['pin_id'] . '.'
+	$fim      = ' - R$ ' . formata_moeda((float)$a['valor']) . ' - id ' . (int)$a['pin_id'] . '.'
 	          . (isset($extensao[$a['tipo']]) ? $extensao[$a['tipo']] : 'bin');
 
 	$sobra = 150 - $medida($dt . ' - ' . $nucleo . ' - ' . $fim);

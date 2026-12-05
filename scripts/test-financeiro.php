@@ -7233,16 +7233,16 @@ $tem_noite = function_exists('nome_do_comprovante') && function_exists('processa
 $nm = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => 'Santa', 'cestante' => 'Ful/ano', 'valor' => 80.0,
                                              'pin_id' => 7, 'tipo' => 'application/pdf')) : null;
 verifica("o nome do arquivo e as pastas: a do núcleo e, dentro dela, a do mês",
-    $nm === array('nucleo' => 'Santa', 'mes' => '2026-11', 'nome' => '2026-11-28 - Santa - Ful-ano - R$ 80,00 - aviso 7.pdf'),
+    $nm === array('nucleo' => 'Santa', 'mes' => '2026-11', 'nome' => '2026-11-28 - Santa - Ful-ano - R$ 80,00 - id 7.pdf'),
     json_encode($nm));
 $nm2 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => 'Santa', 'cestante' => str_repeat('a', 300), 'valor' => 1234.5,
                                               'pin_id' => 7, 'tipo' => 'image/jpeg')) : null;
 verifica("nome comprido corta o nome da pessoa, nunca o fim", is_array($nm2) && mb_strlen($nm2['nome'], 'UTF-8') === 150
-    && substr($nm2['nome'], -strlen(' - R$ 1.234,50 - aviso 7.jpg')) === ' - R$ 1.234,50 - aviso 7.jpg', json_encode($nm2));
+    && substr($nm2['nome'], -strlen(' - R$ 1.234,50 - id 7.jpg')) === ' - R$ 1.234,50 - id 7.jpg', json_encode($nm2));
 $nm3 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => "Nucleo\\de\x01teste", 'cestante' => "Nome\nde teste", 'valor' => 5.0,
                                               'pin_id' => 8, 'tipo' => 'image/png')) : null;
 verifica("barra invertida e caractere de controle não passam, no nome nem na pasta", is_array($nm3)
-    && $nm3['nome'] === '2026-11-28 - Nucleo-de teste - Nome de teste - R$ 5,00 - aviso 8.png'
+    && $nm3['nome'] === '2026-11-28 - Nucleo-de teste - Nome de teste - R$ 5,00 - id 8.png'
     && isset($nm3['nucleo']) && $nm3['nucleo'] === 'Nucleo-de teste', json_encode($nm3));
 $nm4 = $tem_noite ? nome_do_comprovante(array('dt' => '2026-11-28', 'nucleo' => null, 'cestante' => 'Fulano', 'valor' => 5.0,
                                               'pin_id' => 9, 'tipo' => 'image/png')) : null;
@@ -7274,7 +7274,7 @@ $aprovado_c = function ($informado, $aprovado, $dt, $decidido, $copia = true) us
 $chamadas = array(); $envios = array();
 $falso = function ($respostas = array()) use (&$chamadas, &$envios) {
     return function ($envio) use (&$chamadas, &$envios, $respostas) {
-        $pin = preg_match('/ - aviso (\d+)\.(jpg|png|pdf)$/', (string)$envio['nome'], $m) ? (int)$m[1] : 0;
+        $pin = preg_match('/ - id (\d+)\.(jpg|png|pdf)$/', (string)$envio['nome'], $m) ? (int)$m[1] : 0;
         $chamadas[] = $pin; $envios[$pin] = $envio;
         return array_key_exists($pin, $respostas) ? $respostas[$pin]
             : array('ok' => true, 'url' => 'https://drive.google.com/file/d/teste' . $pin . '/view');
@@ -7307,7 +7307,7 @@ verifica("a passada leva o aprovado fora do Desfazer: link no aviso e no pagamen
 verifica("com o rastro de quem aprovou", (int)$tra_de($A['tra'], 'tra_usr_alteracao') === (int)$fin_pa && $tra_de($A['tra'], 'tra_dt_alteracao') !== null);
 verifica("o envio leva a pasta do núcleo do cestante, o mês, o nome com o dia e o valor do pagamento, o tipo e o arquivo em base64",
     isset($envios[$A['pin']]['nucleo']) && $envios[$A['pin']]['nucleo'] === 'nucpi_a' && $envios[$A['pin']]['mes'] === '2026-11'
-    && $envios[$A['pin']]['nome'] === '2026-11-28 - nucpi_a - pinoite de teste - R$ 12,50 - aviso ' . $A['pin'] . '.png'
+    && $envios[$A['pin']]['nome'] === '2026-11-28 - nucpi_a - pinoite de teste - R$ 12,50 - id ' . $A['pin'] . '.png'
     && $envios[$A['pin']]['tipo'] === 'image/png' && $envios[$A['pin']]['conteudo'] === base64_encode($png),
     json_encode(isset($envios[$A['pin']]) ? array_diff_key($envios[$A['pin']], array('conteudo' => 1)) : null));
 verifica("comprovante já preenchido no pagamento fica; o aviso guarda o link e a cópia sai",
