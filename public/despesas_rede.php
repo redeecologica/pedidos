@@ -71,9 +71,12 @@
                      campo("origem"), campo("historico"), $sugerido,
                      campo("comprovante"), campo("provisorio") === "1" && correcao_livre());
 
+          // Sem Rateio não "rateia": a mensagem diz de onde a despesa sai (05/12/2026).
           adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-              $tra ? "Despesa lançada e rateada. Confira o rateio antes de fechar o mês."
-                   : "Não foi possível lançar. Confira a data, o valor, a área, a conta de origem e a regra de rateio.");
+              !$tra ? "Não foi possível lançar. Confira a data, o valor, a área, a conta de origem e a regra de rateio."
+                    : (campo("regra") === "fundo"
+                       ? "Despesa lançada, sem rateio: sai do fundo de reserva."
+                       : "Despesa lançada e rateada. Confira o rateio antes de fechar o mês."));
       }
       else if ($o_que === "rateio")
       {
@@ -212,7 +215,10 @@
   // caixa de seleção estreita, e a diferença inteira está numa palavra no meio de cada
   // uma — destacá-la é o que faz a escolha se ler de relance, numa lista de doze linhas
   // em que a regra errada não produz erro visível, só um rateio com outra intenção.
-  $regras = array('igual' => 'IGUAL entre os núcleos', 'quota' => 'por quota de ENTREGA');
+  // SEM RATEIO (05/12/2026): nenhum núcleo paga, e a despesa sai do fundo de reserva. A opção tem o nome que foi
+  // pedido; nas outras telas o dinheiro se chama "fundo de reserva". A regra se descobre de volta pela divisão vazia.
+  $regras = array('igual' => 'IGUAL entre os núcleos', 'quota' => 'por quota de ENTREGA',
+                  'fundo' => 'Sem Rateio (Usa Fundo da Rede)');
 
   // Exemplo por área, tirado da planilha da Rede. Placeholder genérico numa tela de
   // catorze linhas repetidas todo mês não ajuda ninguém; o que ajuda é lembrar o nome
@@ -324,6 +330,7 @@
             <option value="<?php echo(h($rk)); ?>"><?php echo(h($rr)); ?></option>
             <?php } ?>
           </select>
+          <span id="ajuda-fundo" class="help-block small">A descrição aparece no Equilíbrio de todos os núcleos.</span>
         </div>
       </div>
 
@@ -444,7 +451,10 @@
                 // desde então — a linha vem SEM escolha, e o `required` obriga a decidir.
                 // É o mesmo princípio da área: campo que parece respondido sem ninguém
                 // ter respondido é pior do que campo em branco.
-                $regra_herdada = regra_do_rateio($a['valor'], (array)rateio_da_despesa($a['tra_id']));
+                //
+                // O rateio vai SEM o (array): leitura que falhou (null) continua sem escolha, e não vira divisão
+                // vazia — que agora é a regra do fundo, e lançaria contra ele uma despesa que era rateada.
+                $regra_herdada = regra_do_rateio($a['valor'], rateio_da_despesa($a['tra_id']));
               ?>
               <select name="r_regra[<?php echo($i); ?>]" class="form-control input-sm" required="required">
                 <?php if ($regra_herdada === '') { ?>
@@ -506,7 +516,10 @@
         // ainda está sendo trabalhada e se conserta digitando de novo; velha já entrou em
         // resultado que o núcleo leu, e ali o certo é lançar um ajuste, que aparece.
         $pode_corrigir = despesa_da_rede_editavel($d['dt']);
-        $rat_atual = ($em_edicao || $em_correcao) ? (array)rateio_da_despesa($d['tra_id']) : array(); ?>
+        // $rat_lido guarda a leitura como veio (null = falhou), para a regra da correção; $rat_atual é a
+        // lista que o ajuste do rateio preenche, e ali vazio basta.
+        $rat_lido  = ($em_edicao || $em_correcao) ? rateio_da_despesa($d['tra_id']) : array();
+        $rat_atual = (array)$rat_lido; ?>
     <tr<?php echo(($em_edicao || $em_correcao) ? ' class="info"' : ''); ?>>
       <td><?php echo(h(date('d/m/Y', strtotime($d['dt'])))); ?></td>
       <?php
@@ -538,7 +551,12 @@
       <td><?php echo(h($d['origem_nome'])); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($d['valor']))); ?></td>
       <td class="text-right"><?php echo(h(formata_moeda($d['rateado']))); ?></td>
-      <td class="text-right<?php echo($d['sobra'] > 0.005 ? ' text-danger' : ''); ?>"><?php echo(h(formata_moeda($d['sobra']))); ?></td>
+      <?php
+        // O VERMELHO É PARA RATEIO QUE NÃO FECHOU. A despesa Sem Rateio fica inteira com a Rede de propósito —
+        // sai do fundo de reserva —, e leva a nota no lugar do alarme (05/12/2026).
+        $do_fundo = despesa_paga_pelo_fundo($d);
+      ?>
+      <td class="text-right<?php echo(($d['sobra'] > 0.005 && !$do_fundo) ? ' text-danger' : ''); ?>"><?php echo(h(formata_moeda($d['sobra']))); ?><?php if ($do_fundo) { ?><br><small class="text-muted">fundo de reserva</small><?php } ?></td>
       <td class="text-right text-nowrap">
         <?php if (!$em_edicao && !$em_correcao) { ?>
         <a class="btn btn-default btn-xs" href="<?php echo(h($volta)); ?>&amp;editar=<?php echo(h($d['tra_id'])); ?>#d<?php echo(h($d['tra_id'])); ?>"
@@ -611,9 +629,9 @@
                 // Herdada do rateio atual, pelo mesmo caminho de "repetir": corrigir o
                 // valor de uma despesa não costuma vir junto com mudar a regra, e fazer a
                 // pessoa reescolher convida a trocar sem querer.
-                $regra_atual = regra_do_rateio($d['valor'], $rat_atual);
+                $regra_atual = regra_do_rateio($d['valor'], $rat_lido);
               ?>
-              <select id="c_regra" name="regra" class="form-control" required="required">
+              <select id="c_regra" name="regra" class="form-control" required="required" data-atual="<?php echo(h($regra_atual)); ?>">
                 <?php
                   // MANTER A DIVISÃO GRAVADA vem primeiro e escolhida (correção na avaliação): o
                   // rateio daquele mês fica como foi decidido, e só escala se o valor mudar. As
@@ -624,6 +642,7 @@
                 <option value="<?php echo(h($rk)); ?>"><?php echo(h($rr)); ?></option>
                 <?php } ?>
               </select>
+              <span id="c_ajuda-fundo" class="help-block small">A descrição aparece no Equilíbrio de todos os núcleos.</span>
               <?php if ($regra_atual === '') { ?>
               <span class="help-block small">
                 O rateio atual não veio de nenhuma das regras — foi ajustado à mão. Escolher
@@ -733,12 +752,31 @@
   O rateio é <strong>sugerido</strong> ao lançar e fica sempre conferível no botão da linha —
   nunca é a última palavra. Ele <strong>não</strong> vira dívida do núcleo: é custo apontado,
   para o resultado dele poder dizer se se paga. Nenhum saldo de caixa se mexe.
-  A sobra de centavos da divisão fica com a Rede.
+  A sobra de centavos da divisão fica com a Rede. Com <strong>Sem Rateio (Usa Fundo da Rede)</strong>, a despesa
+  inteira fica com a Rede: sai do fundo de reserva, e nenhum núcleo paga parte dela.
   <br>A <strong>data da despesa</strong> é o que decide em que mês o custo aparece para o
   núcleo — lançar em setembro uma despesa datada de agosto a faz cair no resultado de
   agosto, que o núcleo talvez já tenha conferido.
 </p>
 
 <?php } ?>
+
+<script>
+// A linha da descrição (Sem Rateio, 05/12/2026) só aparece quando a despesa vai para o fundo: no lançar, com
+// "Sem Rateio" escolhido; no corrigir, com ele escolhido ou com "manter a divisão gravada" numa despesa que já é
+// do fundo. Sem JavaScript ela fica sempre visível, o que não faz mal.
+$(function () {
+  function liga(sel, ajuda) {
+    var s = $(sel); if (!s.length) return;
+    var mostra = function () {
+      var v = s.val();
+      $(ajuda).toggle(v === 'fundo' || (v === 'manter' && s.data('atual') === 'fundo'));
+    };
+    s.on('change', mostra); mostra();
+  }
+  liga('#regra', '#ajuda-fundo');
+  liga('#c_regra', '#c_ajuda-fundo');
+});
+</script>
 
 <?php footer(); ?>
