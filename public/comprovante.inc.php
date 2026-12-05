@@ -112,6 +112,61 @@ function copia_para_ver($pin_id)
 }
 
 
+// O REGISTRO DO NÚCLEO COM COMPROVANTE (05/12/2026): quem registra o pagamento de um cestante anexa a foto ou o PDF,
+// e o arquivo segue o caminho do comprovante que o cestante anexa ao informar — a cópia presa a um aviso aprovado, que
+// a passada da noite leva ao Drive e transforma em link no pagamento. Aqui o aviso já nasce aprovado, de origem
+// 'nucleo', decidido por quem registrou: não aparece para o cestante, e Desfazer ou apagar o pagamento o apagam
+// (devolve_aviso_do_pagamento()). $anexo é o retorno ok de comprovante_do_envio(); o comprovante em texto não vem,
+// porque o link do Drive entra sozinho à noite.
+//
+// Pagamento, aviso e cópia gravam juntos ou nada: na transação nossa, o rollback desfaz tudo; dentro da transação de
+// outro, que não é nossa para desfazer, quem chama decide.
+//
+// CONTRATO: array('tra_id' => int, 'pin_id' => int), ou null quando algo não passa — o anexo, a sessão, o pagamento
+// (registra_pagamento() confere destino, valor e dia), o aviso ou a cópia.
+function registra_pagamento_com_comprovante($usr_id, $dt, $valor, $destino, $obs, $historico, $anexo)
+{
+	if (!is_array($anexo) || empty($anexo['ok']) || !isset($anexo['tipo'], $anexo['bytes'])
+	    || !is_string($anexo['tipo']) || !is_string($anexo['bytes'])) return null;
+	$usr = id_informado($usr_id);
+	if (!$usr) return null;
+	$decide = id_informado(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null);
+	if (!$decide) return null;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$tra = registra_pagamento($usr, $dt, $valor, $destino, '', $obs, $historico);
+	$ok  = (bool)$tra;
+	$pin = null;
+	if ($ok)
+	{
+		$sql = "INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_tra, pin_usr_decisao, ";
+		$sql.= "pin_dt_decisao, pin_destino, pin_origem) VALUES (" . prep_para_bd($usr) . ", ";
+		$sql.= prep_para_bd(number_format(round((float)$valor, 2), 2, '.', '')) . ", " . prep_para_bd(substr((string)$dt, 0, 10)) . ", ";
+		$sql.= "'aprovado', " . prep_para_bd((int)$tra) . ", " . prep_para_bd($decide) . ", NOW(), ";
+		$sql.= ((is_string($destino) || is_int($destino)) && ctype_digit((string)$destino) ? prep_para_bd((int)$destino) : "NULL") . ", 'nucleo')";
+		$ok  = executa_sql($sql) === true;
+		$pin = $ok ? (int)id_inserido() : null;
+	}
+	if ($ok)
+	{
+		$sql = "INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES (";
+		$sql.= prep_para_bd($pin) . ", " . prep_para_bd($anexo['tipo']) . ", " . prep_para_bd(strlen($anexo['bytes'])) . ", ";
+		$sql.= "_binary" . prep_para_bd($anexo['bytes']) . ")";
+		$ok = executa_sql($sql) === true;
+	}
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+	return $ok ? array('tra_id' => (int)$tra, 'pin_id' => (int)$pin) : null;
+}
+
 // Em quantos dias um comprovante aprovado já devia estar no Drive, mesmo sem nenhuma falha anotada.
 if (!defined('DIAS_PARA_O_ENVIO')) define('DIAS_PARA_O_ENVIO', 2);
 

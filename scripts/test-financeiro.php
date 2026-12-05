@@ -7308,6 +7308,65 @@ verifica("aprovar de novo um aviso que já foi ao Drive leva o link para o pagam
     json_encode($r_i1));
 $_SESSION = $sessao_pi;
 
+echo "\ncomprovante: o registro do núcleo\n";
+// QUEM REGISTRA ANEXA (05/12/2026): o pagamento, um aviso de origem 'nucleo' já aprovado e a cópia, de uma vez; a
+// passada da noite o leva ao Drive como os outros; Desfazer e apagar levam os três; o cestante não vê o aviso. Pessoa
+// própria, e tudo sai no fim da seção: as contagens da passada da noite, mais abaixo, não podem mudar.
+$tem_rcc = function_exists('registra_pagamento_com_comprovante');
+$ces_rn = $pessoa_pi('pirn', $nuc_pa);
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$sess_rn = (int)$_SESSION['usr.id'];
+$conta_rn = function () use ($ces_rn) {
+    return valor_escalar("SELECT CONCAT((SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_rn . "), '|',
+        (SELECT COUNT(*) FROM comprovantes_temporarios c JOIN pagamentos_informados p ON p.pin_id = c.cpt_pin WHERE p.pin_usr = " . (int)$ces_rn . "), '|',
+        (SELECT COUNT(*) FROM transacoes t JOIN lancamentos l ON l.lan_tra = t.tra_id JOIN contas c ON c.con_id = l.lan_con
+          AND c.con_tipo = 'cestante' WHERE c.con_usr = " . (int)$ces_rn . "))");
+};
+$antes_rn = $conta_rn();
+$r_rn = $tem_rcc ? registra_pagamento_com_comprovante($ces_rn, date('Y-m-d'), 21.00, $dest_ok, '', 'pagamento com anexo', $c_ok) : null;
+$pin_rn = is_array($r_rn) ? (int)$r_rn['pin_id'] : 0;
+$tra_rn = is_array($r_rn) ? (int)$r_rn['tra_id'] : 0;
+verifica("registrar com anexo grava o pagamento, um aviso já aprovado de origem núcleo (de quem registrou) e a cópia",
+    $pin_rn > 0 && $tra_rn > 0
+    && valor_escalar("SELECT CONCAT(pin_situacao, '|', pin_origem, '|', pin_tra, '|', pin_usr_decisao, '|', pin_usr, '|', pin_valor)
+                      FROM pagamentos_informados WHERE pin_id = " . $pin_rn) === "aprovado|nucleo|$tra_rn|$sess_rn|$ces_rn|21.00"
+    && (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = " . $pin_rn) === 1
+    && valor_escalar("SELECT tra_tipo FROM transacoes WHERE tra_id = " . $tra_rn) === 'pagamento',
+    json_encode($r_rn));
+// a passada respeita a janela do Desfazer, como nos avisos do cestante: logo depois de registrar não leva; passada a
+// janela (a decisão empurrada para ontem), leva
+$pins_a_enviar = function () {
+    return array_map(function ($x) { return (int)$x['pin_id']; }, function_exists('comprovantes_a_enviar') ? (array)comprovantes_a_enviar(1000) : array());
+};
+$na_janela_rn = in_array($pin_rn, $pins_a_enviar(), true);
+if ($pin_rn) executa_sql("UPDATE pagamentos_informados SET pin_dt_decisao = NOW() - INTERVAL 1 DAY WHERE pin_id = " . $pin_rn);
+verifica("a passada da noite leva o aviso do núcleo ao Drive como os outros, depois da janela do Desfazer",
+    $pin_rn > 0 && !$na_janela_rn && in_array($pin_rn, $pins_a_enviar(), true));
+$lista_rn = avisos_do_cestante($ces_rn);
+verifica("o cestante não vê o aviso de origem núcleo em Seus avisos",
+    $pin_rn > 0 && is_array($lista_rn) && !in_array($pin_rn, array_map(function ($x) { return (int)$x['pin_id']; }, $lista_rn), true));
+$desf_rn = $tra_rn ? desfaz_pagamento($tra_rn) : false;
+verifica("Desfazer o registro leva o pagamento, o aviso e a cópia (o aviso não volta a esperar)",
+    $desf_rn && $conta_rn() === $antes_rn, var_export(array($desf_rn, $conta_rn(), $antes_rn), true));
+// apagar depois da noite: o aviso já tem o link do Drive e não tem mais cópia
+$r_rn2 = $tem_rcc ? registra_pagamento_com_comprovante($ces_rn, date('Y-m-d'), 22.00, $dest_ok, '', 'pagamento com anexo', $c_ok) : null;
+$pin_rn2 = is_array($r_rn2) ? (int)$r_rn2['pin_id'] : 0;
+$tra_rn2 = is_array($r_rn2) ? (int)$r_rn2['tra_id'] : 0;
+if ($pin_rn2)
+{
+    executa_sql("UPDATE pagamentos_informados SET pin_drive = 'https://drive.google.com/file/d/teste-rn/view' WHERE pin_id = " . $pin_rn2);
+    executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . $pin_rn2);
+}
+$ap_rn2 = $tra_rn2 ? apaga_lancamento($tra_rn2, 'teste do registro do núcleo') : false;
+verifica("apagar depois da noite (sem cópia, com o link) leva o pagamento e o aviso",
+    $ap_rn2 && $conta_rn() === $antes_rn, var_export(array($ap_rn2, $conta_rn(), $antes_rn), true));
+$sem_anexo_rn = $tem_rcc ? registra_pagamento_com_comprovante($ces_rn, date('Y-m-d'), 23.00, $dest_ok, '', 'x', null) : 'sem a função';
+$dest_ruim_rn = $tem_rcc ? registra_pagamento_com_comprovante($ces_rn, date('Y-m-d'), 23.00, '999999', '', 'x', $c_ok) : 'sem a função';
+verifica("sem anexo válido, ou com destino que a lista não oferece, nada é gravado (nem pagamento, nem aviso, nem cópia)",
+    $sem_anexo_rn === null && $dest_ruim_rn === null && $conta_rn() === $antes_rn,
+    var_export(array($sem_anexo_rn, $dest_ruim_rn, $conta_rn()), true));
+$como_pi($ces_pa, $nuc_pa);
+
 echo "\ncomprovante: quem vê a cópia\n";
 $cv = function ($pin) { return function_exists('copia_para_ver') ? copia_para_ver($pin) : 'x'; };
 $a_v = $aviso_pi($ces_pa, 21.00, '2026-11-20');

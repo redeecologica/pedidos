@@ -2517,7 +2517,8 @@ function avisos_do_cestante($usr_id)
 	        . "(SELECT DATE(t.tra_dt) FROM transacoes t WHERE t.tra_id = p.pin_tra) AS tra_dt, "
 	        . "EXISTS(SELECT 1 FROM comprovantes_temporarios ct WHERE ct.cpt_pin = p.pin_id) AS tem_copia, p.pin_drive, "
 	        . "p.pin_destino, p.pin_despesa";
-	$de = "FROM pagamentos_informados p WHERE p.pin_usr = " . prep_para_bd($usr);
+	// só os que a pessoa informou: o aviso de origem 'nucleo' é o comprovante que quem registrou anexou (05/12/2026)
+	$de = "FROM pagamentos_informados p WHERE p.pin_usr = " . prep_para_bd($usr) . " AND p.pin_origem = 'cestante'";
 
 	// O rótulo do destino informado, pela lista plana (uma consulta por chamada). A conta de passagem é "despesa da
 	// Rede"; destino que saiu da lista (conta arquivada) ou lista que não carregou fica sem rótulo.
@@ -2882,6 +2883,13 @@ function devolve_aviso_do_pagamento($tra_id)
 {
 	$tra = id_informado($tra_id);
 	if (!$tra) return false;
+
+	// O aviso de origem 'nucleo' (o comprovante anexado por quem registrou, 05/12/2026) não volta a esperar: ninguém o
+	// informou. Ele sai com a cópia — e um arquivo que já foi ao Drive fica lá.
+	$do_nucleo = "SELECT pin_id FROM pagamentos_informados WHERE pin_tra = " . prep_para_bd($tra) . " AND pin_origem = 'nucleo'";
+	if (executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin IN ($do_nucleo)") !== true) return false;
+	if (executa_sql("DELETE FROM pagamentos_informados WHERE pin_tra = " . prep_para_bd($tra) . " AND pin_origem = 'nucleo'") !== true)
+		return false;
 
 	$sql = "UPDATE pagamentos_informados SET pin_situacao = 'aguardando', pin_tra = NULL, ";
 	$sql.= "pin_usr_decisao = NULL, pin_dt_decisao = NULL ";
