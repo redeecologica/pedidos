@@ -439,37 +439,39 @@
       }
   }
 
-  // As opções de destino, montadas uma vez e repetidas em cada linha. <optgroup> separa
-  // os blocos e diz o que cada um é; os con_id são os da lista plana que
-  // registra_pagamento() valida, então a tela não oferece destino que a fronteira recuse.
-  $opcoes_destino = '<option value="">-- escolha o destino --</option>';
-  // AS DO AVISO NÃO VÊM COM DESTINO ESCOLHIDO: quem pagou não diz para onde foi o dinheiro, e uma conta já marcada
-  // daria a impressão de que a pessoa informou aquela conta. Quem aprova escolhe, sempre (pedido da coordenação).
-  $opcoes_aviso   = $opcoes_destino;
+  // As opções de destino. <optgroup> separa os blocos e diz o que cada um é; os con_id são os da lista plana que
+  // registra_pagamento() valida, então a tela não oferece destino que a fronteira recuse. $monta_opcoes marca a
+  // conta pedida só se ela estiver na lista: um destino que saiu dela (conta arquivada) abre sem nada marcado.
   //
   // SÓ O CAIXA DO NÚCLEO E AS CONTAS DA REDE PODEM VIRAR DESTINO LEMBRADO (data-lembra).
   // Um cestante que pagou direto a um produtor faria daquele produtor o destino de todo
   // mundo dali em diante — e um Enter creditaria o produtor no lugar do caixa.
-  foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
-  {
-      $lembravel = isset($grupo['chave']) && in_array($grupo['chave'], array('nucleo_em_foco', 'rede'), true);
-      $opcoes_destino .= '<optgroup label="' . h($grupo['titulo']) . '">';
-      $opcoes_aviso   .= '<optgroup label="' . h($grupo['titulo']) . '">';
-      foreach ($grupo['contas'] as $con_id => $rotulo)
+  //
+  // $rotulo_do_destino: como cada conta aparece no resumo do aviso ("destino informado"). A passagem aparece pelo
+  // nome do bloco, sem o exemplo da opção.
+  $rotulo_do_destino = array();
+  $monta_opcoes = function ($selecionado) use ($destinos, &$rotulo_do_destino) {
+      $html = '<option value="">-- escolha o destino --</option>';
+      foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
       {
-          // A conta de passagem leva aqui o nome do caso desta tela, com um exemplo: quem pagou foi
-          // o cestante. O nome dela cita também o núcleo, que só faz sentido nas telas da Rede. O bloco
-          // se chama "Pagamento de despesa da Rede" e vem logo antes dos produtores (05/12/2026).
-          if (isset($grupo['chave']) && $grupo['chave'] === 'passagem')
-              $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
-          $abre  = '<option value="' . h($con_id) . '"' . ($lembravel ? ' data-lembra="1"' : '');
-          $fecha = '>' . h($rotulo) . '</option>';
-          $opcoes_destino .= $abre . (((string)$con_id === $destino_padrao) ? ' selected' : '') . $fecha;
-          $opcoes_aviso   .= $abre . $fecha;
+          $lembravel = isset($grupo['chave']) && in_array($grupo['chave'], array('nucleo_em_foco', 'rede'), true);
+          $passagem  = isset($grupo['chave']) && $grupo['chave'] === 'passagem';
+          $html .= '<optgroup label="' . h($grupo['titulo']) . '">';
+          foreach ($grupo['contas'] as $con_id => $rotulo)
+          {
+              // A conta de passagem leva aqui o nome do caso desta tela, com um exemplo: quem pagou foi
+              // o cestante. O nome dela cita também o núcleo, que só faz sentido nas telas da Rede. O bloco
+              // se chama "Pagamento de despesa da Rede" e vem logo antes dos produtores (05/12/2026).
+              $rotulo_do_destino[(string)$con_id] = $passagem ? $grupo['titulo'] : $rotulo;
+              if ($passagem) $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
+              $html .= '<option value="' . h($con_id) . '"' . ($lembravel ? ' data-lembra="1"' : '')
+                     . (((string)$con_id === (string)$selecionado) ? ' selected' : '') . '>' . h($rotulo) . '</option>';
+          }
+          $html .= '</optgroup>';
       }
-      $opcoes_destino .= '</optgroup>';
-      $opcoes_aviso   .= '</optgroup>';
-  }
+      return $html;
+  };
+  $opcoes_destino = $monta_opcoes($destino_padrao);
 ?>
 
 <style>
@@ -735,7 +737,11 @@
           </div></div>
           <div class="col-sm-3 col-xs-12">
             <select name="pg_destino[]" class="form-control input-sm pg-destino"
-                    aria-label="para onde foi o dinheiro de <?php echo(h($n_av)); ?>"><?php echo($opcoes_aviso); ?></select>
+                    aria-label="para onde foi o dinheiro de <?php echo(h($n_av)); ?>"><?php
+                    // O DESTINO DO AVISO É O QUE QUEM PAGOU INFORMOU (05/12/2026; antes vinha sem nada marcado): vem
+                    // marcado, e quem aprova pode trocar. Aviso de antes, sem destino, ou com destino que saiu da lista,
+                    // abre sem nada marcado, e quem aprova escolhe.
+                    echo($monta_opcoes($av['destino'] === null ? '' : (string)$av['destino'])); ?></select>
           </div>
           <div class="col-sm-3 col-xs-12 text-right pa-acoes">
             <button type="submit" class="btn btn-success btn-sm pa-aprovar">Aprovar</button>
@@ -747,6 +753,8 @@
 
         <div class="small text-muted pa-info">informou em <?php echo(h(date('d/m', strtotime((string)$av['dt_registro'])))); ?><?php
           if ($av['obs'] !== null && $av['obs'] !== '') { ?> · "<?php echo(h($av['obs'])); ?>"<?php }
+          if ($av['destino'] !== null && isset($rotulo_do_destino[(string)$av['destino']])) { ?> · destino informado: <?php echo(h($rotulo_do_destino[(string)$av['destino']])); ?><?php }
+          if ($av['despesa'] !== null) { ?> · o que pagou: "<?php echo(h($av['despesa'])); ?>"<?php }
           // O arquivo que a pessoa anexou: a cópia, enquanto espera no banco, ou o link do Drive, quando
           // o aviso voltou de um Desfazer depois do envio.
           if ($av['tem_copia']) { ?> · <a href="comprovante_ver.php?pin=<?php echo($p_av); ?>" target="_blank" rel="noopener">ver comprovante</a><?php }
@@ -768,7 +776,9 @@
           </div>
           <div class="col-sm-6">
             <label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato</label>
-            <input type="text" id="pa-desc-<?php echo($p_av); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento" />
+            <input type="text" id="pa-desc-<?php echo($p_av); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento"<?php
+              // a despesa da Rede chega com o que foi pago na descrição, que vai para a conta de passagem (quem aprova pode mudar)
+              if ($av['despesa'] !== null) { ?> value="<?php echo(h('Despesa da Rede: ' . $av['despesa'])); ?>"<?php } ?> />
           </div>
         </div>
 
