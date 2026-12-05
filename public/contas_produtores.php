@@ -92,7 +92,7 @@
 
   $mesa  = posicao_dos_produtores($de, $ate);
   // desde a data de corte: a posição acumulada, que é a fila de quem espera receber
-  $desde = posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00');
+  $desde = posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00', true);   // com a abertura de cada um
 
   $acum = array();
   foreach ((array)$desde as $d) $acum[$d['forn_id']] = $d;

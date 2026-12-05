@@ -155,9 +155,9 @@
   <p class="small text-muted">
     "Entregue" é o que foi confirmado no recebimento, pelo preço de compra: o mesmo número de
     A Pagar Produtores. Corrigir a confirmação de uma entrega muda a linha dela aqui.
-    O extrato começa em <?php echo(h($inicio)); ?>, quando a contabilidade começou. O que o
-    produtor tinha a receber antes disso ainda não foi carregado, e por isso um pagamento de
-    entrega anterior aparece como pago a mais.
+    O extrato começa em <?php echo(h($inicio)); ?>, quando a contabilidade começou, pelo saldo de
+    abertura quando ele foi carregado. Sem saldo de abertura, um pagamento de entrega anterior
+    aparece como pago a mais.
   </p>
 
 <?php } ?>

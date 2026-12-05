@@ -4542,7 +4542,7 @@ verifica("cestante que deve e cestante com credito nao se anulam",
 
 // O a pagar aos produtores NAO sai do razao — e derivado. Tem de bater com a tela que ja
 // mostra isso, senao sao dois caminhos para o mesmo numero.
-$prod_pos = posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00');
+$prod_pos = posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00', true);   // o acumulado conta a abertura
 $soma_prod = 0.0;
 foreach ((array)$prod_pos as $x) if ($x['saldo'] > 0.005) $soma_prod = round($soma_prod + $x['saldo'], 2);
 verifica("o a pagar aos produtores bate com posicao_dos_produtores()",
@@ -5509,7 +5509,7 @@ verifica("a entrega diz de que chamada veio, e o pagamento diz quem pagou",
 // O mesmo numero da tela de totais, pelo mesmo caminho: se um dia uma das duas mudar de
 // regra (o que conta como entregue, o que conta como pago), esta asserção acusa.
 $pos_ex = null;
-foreach ((array)posicao_dos_produtores('2026-09-01 00:00:00', '2200-01-01 00:00:00') as $x)
+foreach ((array)posicao_dos_produtores('2026-09-01 00:00:00', '2200-01-01 00:00:00', true) as $x)
     if ((int)$x['forn_id'] === (int)$forn_ex) $pos_ex = $x;
 verifica("o extrato fecha com a posicao do produtor em A Pagar Produtores",
     $pos_ex !== null && is_array($ext_ex)
@@ -5527,6 +5527,54 @@ $forn_vazio = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, for
 $ext_vazio = extrato_do_produtor($forn_vazio, '2026-09-01');
 verifica("produtor sem entrega nem pagamento tem extrato vazio, com zeros",
     is_array($ext_vazio) && count($ext_vazio['linhas']) === 0 && $ext_vazio['saldo'] == 0.0);
+
+// A ABERTURA DO PRODUTOR (05/12/2026): o crédito ou a dívida que a Rede tinha com ele quando a contabilidade começou.
+// Entra no extrato que começa no corte, como a primeira linha, e no A Pagar acumulado (desde o corte), mas não na visão
+// de um mês: ela não aconteceu em mês nenhum. A posição da Rede usa o mesmo acumulado.
+$corte_d   = substr(DATA_CORTE_FINANCEIRO, 0, 10);
+$con_vazio = (int)cria_conta('produtor', array('con_forn' => $forn_vazio));
+$ab_vazio  = lanca_abertura_da_conta($con_vazio, -140.00);   // a Rede tinha crédito de 140 com ele
+verifica("pre-condicao: a abertura do produtor foi lancada", $con_vazio > 0 && is_numeric($ab_vazio) && (int)$ab_vazio > 0, var_export($ab_vazio, true));
+$ext_ab = extrato_do_produtor($forn_vazio, $corte_d);
+verifica("o extrato a partir do corte comeca pela abertura, e o saldo corre a partir dela",
+    is_array($ext_ab) && count($ext_ab['linhas']) === 1 && $ext_ab['linhas'][0]['tipo'] === 'abertura'
+ && $ext_ab['linhas'][0]['valor'] == -140.00 && $ext_ab['linhas'][0]['saldo'] == -140.00
+ && $ext_ab['pago'] == 140.00 && $ext_ab['saldo'] == -140.00 && $ext_ab['linhas'][0]['quem'] === '',
+    json_encode($ext_ab));
+$ext_ab_out = extrato_do_produtor($forn_vazio, date('Y-m-d', strtotime(DT_ABERTURA_FINANCEIRO) + 86400 * 30));
+verifica("o extrato que comeca depois da abertura nao a repete", is_array($ext_ab_out) && count($ext_ab_out['linhas']) === 0, json_encode($ext_ab_out));
+
+// Na produção a abertura é datada um minuto antes do corte (DT_ABERTURA_FINANCEIRO, 31/08 23:59, e o corte em 01/09).
+// A suíte roda com o corte em 2014, então esse caso se monta à mão: uma abertura no minuto antes do corte da suíte.
+$forn_ab2 = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1, 'prodabertura', 'Produtor com abertura antes do corte', 0)");
+$con_ab2  = (int)cria_conta('produtor', array('con_forn' => $forn_ab2));
+$tra_ab2  = lanca_transacao(date('Y-m-d H:i:s', strtotime(DATA_CORTE_FINANCEIRO) - 60), 'abertura', $con_ab2, conta_de_contrapartida(), 140.00, HISTORICO_ABERTURA);
+verifica("pre-condicao: a abertura do minuto antes do corte foi lancada", $con_ab2 > 0 && (int)$tra_ab2 > 0, var_export($tra_ab2, true));
+$ext_ab2 = extrato_do_produtor($forn_ab2, $corte_d);
+verifica("datada antes do corte, a abertura entra no extrato que comeca no corte",
+    is_array($ext_ab2) && count($ext_ab2['linhas']) === 1 && $ext_ab2['linhas'][0]['tipo'] === 'abertura'
+ && $ext_ab2['linhas'][0]['saldo'] == -140.00 && $ext_ab2['linhas'][0]['quem'] === '', json_encode($ext_ab2));
+$pos_ab = function ($forn, $de, $ate, $com) {
+    foreach ((array)posicao_dos_produtores($de, $ate, $com) as $x) if ((int)$x['forn_id'] === (int)$forn) return $x;
+    return null;
+};
+$acum_ab = $pos_ab($forn_ab2, DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00', true);
+verifica("o A Pagar acumulado conta a abertura de antes do corte como pago",
+    $acum_ab !== null && round($acum_ab['pago'], 2) == 140.00 && round($acum_ab['saldo'], 2) == -140.00, json_encode($acum_ab));
+verifica("sem pedir a abertura o acumulado nao a ve, nem a visao de um mes",
+    $pos_ab($forn_ab2, DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00', false) === null
+ && $pos_ab($forn_vazio, '2026-09-01 00:00:00', '2026-10-01 00:00:00', false) === null);
+$adiantado = function ($com) {
+    $s = 0.0;
+    foreach ((array)posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00', $com) as $x) if ($x['saldo'] < -0.005) $s = round($s - $x['saldo'], 2);
+    return $s;
+};
+$adi_com = $adiantado(true); $adi_sem = $adiantado(false);
+$pr_ab = posicao_da_rede();
+verifica("o adiantado aos produtores da posicao da Rede conta a abertura (140 a mais que sem ela)",
+    is_array($pr_ab) && round($pr_ab['pendurado']['produtores_adiantado'], 2) == $adi_com && round($adi_com - $adi_sem, 2) == 140.00,
+    "posicao=" . (is_array($pr_ab) ? $pr_ab['pendurado']['produtores_adiantado'] : 'null') . " com=" . $adi_com . " sem=" . $adi_sem);
 
 if ($sessao_usr_ex === null) unset($_SESSION['usr.id']);
 else                         $_SESSION['usr.id'] = $sessao_usr_ex;

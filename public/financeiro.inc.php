@@ -6316,7 +6316,7 @@ function posicao_da_rede()
 	// confirmação de Finanças, e só o que já foi pago vira lançamento. posicao_dos_produtores()
 	// é quem junta os dois lados, e é dela que este número tem de vir — dois caminhos para
 	// o mesmo número divergiriam no primeiro ajuste.
-	$prod = posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00');
+	$prod = posicao_dos_produtores(DATA_CORTE_FINANCEIRO, '2200-01-01 00:00:00', true);   // com a abertura, como A Pagar
 	if ($prod === null) return null;
 
 	$a_pagar = 0.0; $prod_quantos = 0;
@@ -6403,7 +6403,11 @@ function classe_da_falta_no_mes($falta)
 // CONTRATO: array (vazio quando não há produtor com movimento), ou null quando a consulta
 // não roda. Cada linha: forn_id, nome, arquivado, a_receber, pago, saldo e tipo — o tipo do
 // cadastro do produtor ('' quando ele não tem; null quando a consulta dos tipos não rodou).
-function posicao_dos_produtores($de, $ate)
+//
+// $com_abertura: o acumulado desde o corte conta também a abertura do produtor — o crédito ou a
+// dívida que a Rede tinha com ele em 31/08, datada antes do corte —, que é o ponto de partida da
+// fila. A visão de um mês não pede: a abertura não aconteceu em mês nenhum.
+function posicao_dos_produtores($de, $ate, $com_abertura = false)
 {
 	// ---- o que ele tem a receber pelo que entregou ----
 	$res = executa_sql(sql_a_receber_dos_produtores($de, $ate));
@@ -6425,7 +6429,8 @@ function posicao_dos_produtores($de, $ate)
 	$sql.= "JOIN transacoes t   ON t.tra_id = l.lan_tra ";
 	$sql.= "JOIN contas c       ON c.con_id = l.lan_con AND c.con_tipo = 'produtor' ";
 	$sql.= "JOIN fornecedores f ON f.forn_id = c.con_forn ";
-	$sql.= "WHERE t.tra_dt >= " . prep_para_bd($de) . " AND t.tra_dt < " . prep_para_bd($ate) . " ";
+	$sql.= "WHERE ((t.tra_dt >= " . prep_para_bd($de) . " AND t.tra_dt < " . prep_para_bd($ate) . ")"
+	     . ($com_abertura ? " OR t.tra_tipo = 'abertura'" : "") . ") ";
 	$sql.= "GROUP BY c.con_forn";
 
 	$res = executa_sql($sql);
@@ -6555,7 +6560,10 @@ function extrato_do_produtor($forn_id, $de = null)
 	$sql.= "LEFT JOIN fornecedores f2 ON f2.forn_id = co.con_forn ";
 	$sql.= "LEFT JOIN usuarios u ON u.usr_id = co.con_usr ";
 	$sql.= "WHERE c.con_tipo = 'produtor' AND c.con_forn = " . prep_para_bd($forn_id) . " ";
-	$sql.= "AND t.tra_dt >= " . prep_para_bd($desde) . " ";
+	// A ABERTURA do produtor (o crédito ou a dívida de 31/08, datada antes do corte) entra quando o extrato
+	// começa no corte, ou antes: é o saldo de onde ele parte. Começando depois, ela já está no saldo anterior.
+	$sql.= "AND (t.tra_dt >= " . prep_para_bd($desde)
+	     . ($de <= substr(DATA_CORTE_FINANCEIRO, 0, 10) ? " OR t.tra_tipo = 'abertura'" : "") . ") ";
 	$sql.= "ORDER BY t.tra_dt, t.tra_id";
 
 	$res = executa_sql($sql);
@@ -6565,7 +6573,8 @@ function extrato_do_produtor($forn_id, $de = null)
 			'dt' => (string)$r['tra_dt'], 'ordem' => 1, 'tra_id' => (int)$r['tra_id'],
 			'tipo' => (string)$r['tra_tipo'], 'cha' => null,
 			'descricao' => trim((string)$r['tra_historico']),
-			'quem' => rotulo_de_contraparte($r),
+			// a abertura não tem quem pagou: do outro lado está a conta de Sistema
+			'quem' => ((string)$r['tra_tipo'] === 'abertura') ? '' : rotulo_de_contraparte($r),
 			'comprovante' => trim((string)$r['tra_comprovante']),
 			'valor' => round((float)$r['lan_valor'], 2),
 		);
