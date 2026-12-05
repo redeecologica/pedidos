@@ -21,10 +21,14 @@ function formulario_de_informar($anexa, $destinos = null)
 	$sem_destinos = !is_array($destinos);
 	// PRODUTOR EM DOIS PASSOS (05/12/2026): os ~85 produtores não entram na lista principal, que fica com o núcleo, a
 	// Rede e a despesa da Rede; ela ganha "Diretamente a um produtor", e escolhê-la abre "Qual produtor?", por tipo.
-	$principais = array(); $produtores = array();
+	// A ORDEM DA LISTA (05/12/2026, pedido da coordenação): a conta do núcleo dele ("Na conta do seu Núcleo X"), as
+	// contas da Rede, o produtor e, por último, a despesa da Rede, com um exemplo no próprio nome da opção.
+	$principais = array(); $produtores = array(); $despesas = array();
 	foreach ($sem_destinos ? array() : $destinos as $grupo)
 	{
-		if ($grupo['chave'] === 'produtores') $produtores[] = $grupo; else $principais[] = $grupo;
+		if ($grupo['chave'] === 'produtores')    $produtores[] = $grupo;
+		else if ($grupo['chave'] === 'passagem') $despesas[]   = $grupo;
+		else                                     $principais[] = $grupo;
 	}
 ?>
 	<form id="ip-form" class="form-horizontal" autocomplete="off" style="margin-top:15px;">
@@ -51,17 +55,23 @@ function formulario_de_informar($anexa, $destinos = null)
 <?php   } else { ?>
 	      <select id="ip-destino" name="destino" class="form-control" required>
 	        <option value="">-- escolha --</option>
-<?php     foreach ($principais as $grupo) { ?>
-	        <optgroup label="<?php echo(h($grupo['chave'] === 'nucleo_em_foco' ? 'Seu núcleo' : $grupo['titulo'])); ?>">
-<?php       foreach ($grupo['contas'] as $con_id => $rotulo) {
-              $despesa = ($grupo['chave'] === 'passagem'); ?>
-	          <option value="<?php echo((int)$con_id); ?>"<?php echo($despesa ? ' data-despesa="1"' : ''); ?>><?php echo(h($despesa ? 'Paguei uma despesa da Rede' : $rotulo)); ?></option>
+<?php     foreach ($principais as $grupo) { $do_nucleo = ($grupo['chave'] === 'nucleo_em_foco'); ?>
+	        <optgroup label="<?php echo(h($do_nucleo ? 'Seu núcleo' : $grupo['titulo'])); ?>">
+<?php       foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
+	          <option value="<?php echo((int)$con_id); ?>"><?php echo(h($do_nucleo ? 'Na conta do seu ' . $rotulo : $rotulo)); ?></option>
 <?php       } ?>
 	        </optgroup>
 <?php     } ?>
 <?php     if (count($produtores)) { ?>
 	        <optgroup label="Produtores">
 	          <option value="produtor" data-produtor="1">Diretamente a um produtor</option>
+	        </optgroup>
+<?php     } ?>
+<?php     foreach ($despesas as $grupo) { ?>
+	        <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
+<?php       foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
+	          <option value="<?php echo((int)$con_id); ?>" data-despesa="1">Paguei uma despesa da Rede (ex.: despesa de mutirão)</option>
+<?php       } ?>
 	        </optgroup>
 <?php     } ?>
 	      </select>
