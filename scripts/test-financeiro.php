@@ -4740,6 +4740,20 @@ verifica("a pagar por produtor: cada um bate com o saldo dele, a soma com o tota
     && count($pp) === (int)$pos['pendurado']['produtores_quantos'] && $nomes_em_ordem($pp),
     json_encode(array($da_funcao_pp, $direto_pp)));
 
+// PAGO ALÉM DO CONFIRMADO, POR PRODUTOR (05/12/2026): a linha abre como a do a pagar. Cada sublinha é o
+// quanto a Rede pagou a mais a um produtor — o saldo negativo dele em posicao_dos_produtores(), sem o
+// sinal, que a tela mostra o valor absoluto —, a soma é o total da linha e são tantas quantas a contagem.
+// Os pagamentos a produtor dos testes de cima deixam pelo menos um pago a mais; lista vazia não prova nada.
+$ap = isset($pos['pendurado']['adiantado_por_produtor']) ? $pos['pendurado']['adiantado_por_produtor'] : null;
+$direto_ap = array(); foreach ((array)$prod_pos as $x) if ($x['saldo'] < -0.005) $direto_ap[(int)$x['forn_id']] = round(-$x['saldo'], 2);
+$da_funcao_ap = array(); foreach ((array)$ap as $x) $da_funcao_ap[(int)$x['forn_id']] = round($x['valor'], 2);
+ksort($direto_ap); ksort($da_funcao_ap);
+verifica("pago a mais por produtor: cada um bate com o saldo dele sem o sinal, a soma com o total e a contagem com a da linha",
+    is_array($ap) && count($ap) >= 1 && $da_funcao_ap == $direto_ap
+    && $soma_lista($ap, 'valor') == round($pos['pendurado']['produtores_adiantado'], 2)
+    && count($ap) === (int)$pos['pendurado']['adiantado_quantos'] && $nomes_em_ordem($ap),
+    json_encode(array($da_funcao_ap, $direto_ap)));
+
 // CONTRATO: consulta que nao roda e null, e nao um retrato de zeros — numa tela que
 // resume dinheiro, zero e uma afirmacao.
 executa_sql("CREATE TEMPORARY TABLE contas (con_id mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");

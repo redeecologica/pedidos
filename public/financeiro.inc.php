@@ -6503,6 +6503,7 @@ function posicao_da_rede()
 	$a_pagar = 0.0; $prod_quantos = 0;
 	$adiantado = 0.0; $adiantado_quantos = 0;
 	$a_pagar_por_produtor = array();   // as sublinhas "por produtor" da tela (05/12/2026)
+	$adiantado_por_produtor = array(); // e as do pago além do confirmado, com o valor sem o sinal, como a tela mostra
 	foreach ($prod as $x)
 	{
 		if ($x['saldo'] > 0.005)
@@ -6510,9 +6511,14 @@ function posicao_da_rede()
 			$a_pagar = round($a_pagar + $x['saldo'], 2);   $prod_quantos++;
 			$a_pagar_por_produtor[] = array('forn_id' => (int)$x['forn_id'], 'nome' => (string)$x['nome'], 'valor' => round($x['saldo'], 2));
 		}
-		else if ($x['saldo'] < -0.005) { $adiantado = round($adiantado - $x['saldo'], 2); $adiantado_quantos++; }
+		else if ($x['saldo'] < -0.005)
+		{
+			$adiantado = round($adiantado - $x['saldo'], 2); $adiantado_quantos++;
+			$adiantado_por_produtor[] = array('forn_id' => (int)$x['forn_id'], 'nome' => (string)$x['nome'], 'valor' => round(-$x['saldo'], 2));
+		}
 	}
 	usort($a_pagar_por_produtor, $por_nome);
+	usort($adiantado_por_produtor, $por_nome);
 
 	return array(
 		'caixa' => array(
@@ -6531,6 +6537,8 @@ function posicao_da_rede()
 			'credito_por_nucleo' => $credito_por_nucleo,
 			// o a pagar de cada produtor (saldo positivo de posicao_dos_produtores()), em ordem de nome
 			'a_pagar_por_produtor' => $a_pagar_por_produtor,
+			// o pago a mais a cada produtor (saldo negativo, sem o sinal), em ordem de nome
+			'adiantado_por_produtor' => $adiantado_por_produtor,
 			'cestantes_credito'  => $cestantes_credito,  'credito_quantos'   => $credito_quantos,
 			'produtores_a_pagar' => $a_pagar,            'produtores_quantos'=> $prod_quantos,
 			'produtores_adiantado' => $adiantado,        'adiantado_quantos' => $adiantado_quantos,

@@ -170,7 +170,7 @@
             // soma líquida faria parecer que a Rede tem menos a receber do que tem.
           ?>
           <td>cestantes com crédito
-            <small class="text-muted">&mdash; <?php echo(h($p['credito_quantos'])); ?> pessoa(s), pagaram adiantado</small>
+            <small class="text-muted">&mdash; <?php echo(h($p['credito_quantos'])); ?> pessoa(s)</small>
             <?php if (count($p['credito_por_nucleo'])) { ?>
             <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-credito-nucleos"
                     aria-expanded="false" title="mostrar o crédito dos cestantes de cada núcleo"><i class="glyphicon glyphicon-chevron-down"></i> por núcleo</button>
@@ -210,12 +210,27 @@
         </tr>
         <?php } ?>
         <?php if ($p['produtores_adiantado'] > 0.005) { ?>
+        <?php
+          // O QUE A REDE PAGOU A PRODUTOR ALÉM DO CONFIRMADO (05/12/2026): sem vermelho e sem sinal, como as
+          // outras linhas deste quadro, e com o rótulo curto, em paralelo com o "a pagar a produtores" logo
+          // acima, para caber numa linha. Abre por produtor como o a pagar.
+        ?>
         <tr>
-          <td>pago a produtor além do confirmado
-            <small class="text-muted">&mdash; <?php echo(h($p['adiantado_quantos'])); ?>; vale conferir</small>
+          <td>pago a mais a produtores
+            <small class="text-muted">&mdash; <?php echo(h($p['adiantado_quantos'])); ?> produtor(es)</small>
+            <?php if (count($p['adiantado_por_produtor'])) { ?>
+            <button type="button" class="btn btn-link btn-xs hidden-print alterna-sub" data-sub="sub-adiantado-produtores"
+                    aria-expanded="false" title="mostrar quanto a Rede pagou a mais a cada produtor"><i class="glyphicon glyphicon-chevron-down"></i> por produtor</button>
+            <?php } ?>
           </td>
-          <td class="text-right text-danger"><?php echo(h(formata_moeda($p['produtores_adiantado']))); ?></td>
+          <td class="text-right" data-total-de="sub-adiantado-produtores" data-total="<?php echo(h(sprintf('%.2f', $p['produtores_adiantado']))); ?>"><?php echo(h(formata_moeda($p['produtores_adiantado']))); ?></td>
         </tr>
+        <?php foreach ($p['adiantado_por_produtor'] as $x) { ?>
+        <tr class="sub-adiantado-produtores sub-linha" style="display:none;">
+          <td><a href="conta_produtor.php?forn_id=<?php echo(h($x['forn_id'])); ?>"><?php echo(h($x['nome'])); ?></a></td>
+          <td class="text-right" data-valor="<?php echo(h(sprintf('%.2f', $x['valor']))); ?>"><?php echo(h(formata_moeda($x['valor']))); ?></td>
+        </tr>
+        <?php } ?>
         <?php } ?>
         <tr>
           <td>
@@ -230,6 +245,8 @@
             // Só aparece quando não está casada. Fora do total em caixa de propósito: ela não
             // é banco, e o total é o que se confere com os extratos. A sobra que não vai casar se
             // corrige com o ajuste de contabilidade, em Contas da Rede, aberta pelo link.
+            // O VALOR SEM SINAL (05/12/2026): era a única linha negativa do quadro, e confundia. Para
+            // que lado está, a frase ao lado diz; o sinal continua no saldo de Contas da Rede.
           ?>
           <td>
             <a href="contas_rede.php?con=<?php echo(h($id_pas)); ?>">a casar na conta de passagem</a>
@@ -237,7 +254,7 @@
               ? 'pago por núcleo ou cestante, falta lançar a despesa da Rede'
               : 'despesa da Rede lançada, falta o registro de quem pagou'); ?></small>
           </td>
-          <td class="text-right"><?php echo(h(formata_moeda($p['passagem_a_casar']))); ?></td>
+          <td class="text-right"><?php echo(h(formata_moeda(abs($p['passagem_a_casar'])))); ?></td>
         </tr>
         <?php } ?>
       </tbody>
