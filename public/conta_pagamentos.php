@@ -253,7 +253,8 @@
                   ? "Não aprovado. Pagamento de despesa da Rede: escreva na descrição o que foi pago."
                : (isset($mensagens_a[$r_a['estado']]) ? $mensagens_a[$r_a['estado']]
                   : "Não foi possível aprovar agora. Nada foi registrado; tente de novo."));
-          if ($quer_json) responde_json(array('ok' => false, 'mensagem' => $msg));
+          if ($quer_json) responde_json(array('ok' => false, 'mensagem' => $msg)
+                                        + (($r_a['estado'] === 'invalido' && $sem_descricao) ? array('descricao' => true) : array()));
           adiciona_mensagem_status(MSG_TIPO_ERRO, $msg);
           redireciona($volta_para);
       }
@@ -318,7 +319,7 @@
           // DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): sem o que foi pago não há o que perguntar — recusa logo, com o
           // pedido; registra_pagamento() recusaria de qualquer jeito, só que sem dizer por quê.
           if (falta_descricao_da_despesa_da_rede($l['destino'], $l['descricao']))
-              responde_json(array('ok' => false,
+              responde_json(array('ok' => false, 'descricao' => true,   // a tela abre o detalhe e põe o cursor na descrição
                   'mensagem' => "Não registrado. Pagamento de despesa da Rede: escreva na descrição o que foi pago."));
 
           if ($do_post("confirmar_repetido") !== "1")
@@ -342,10 +343,12 @@
       // ---- SEM JAVASCRIPT: o formulário chega inteiro, e a tela volta para a lista ----
       $gravados  = 0;
       $recusados = $lote['ignoradas'];
+      $sem_descricao_lote = 0;   // despesa da Rede sem o que foi pago: recusa própria, que diz o que falta (05/12/2026)
 
       foreach ($lote['linhas'] as $linha)
       {
           if (!pode_ver_conta_de($linha['usr'])) { $recusados++; continue; }
+          if (falta_descricao_da_despesa_da_rede($linha['destino'], $linha['descricao'])) { $sem_descricao_lote++; continue; }
 
           $tra = registra_pagamento($linha['usr'], $linha['dt'], $linha['valor'],
                                     $linha['destino'], $linha['comprovante'], "", $linha['descricao']);
@@ -359,8 +362,10 @@
       if ($recusados)
           $aviso .= " $recusados linha(s) preenchida(s) NÃO foram gravadas — confira a data,"
                  .  " o valor e o destino de cada uma.";
+      if ($sem_descricao_lote)
+          $aviso .= " $sem_descricao_lote pagamento(s) de despesa da Rede NÃO foram gravados: escreva na descrição o que foi pago.";
 
-      adiciona_mensagem_status($recusados ? MSG_TIPO_AVISO : MSG_TIPO_SUCESSO, $aviso);
+      adiciona_mensagem_status(($recusados || $sem_descricao_lote) ? MSG_TIPO_AVISO : MSG_TIPO_SUCESSO, $aviso);
 
       // POST-redirect-GET: um F5 não relança o pagamento. Volta ancorado na linha de quem
       // acabou de receber lançamento, senão gravar joga quem lançou para o topo da lista.
@@ -530,6 +535,8 @@
     .pa-recusa .pa-motivo { width: 100%; margin-bottom: 4px; }
   }
 </style>
+<?php // SEM JAVASCRIPT o detalhe das linhas aparece (05/12/2026): só o script o abre, e a despesa da Rede pede a descrição ?>
+<noscript><style>.pg-detalhes[hidden], .pa-detalhes[hidden] { display: block !important; }</style></noscript>
 
   <?php
     // VOLTAR PARA O EXTRATO. Com uma pessoa só, a tela foi aberta pelo "registrar pagamento
@@ -1051,23 +1058,31 @@
     // DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): escolhida "Pagamento de despesa da Rede", o detalhe da linha abre e a
     // descrição fica obrigatória, com o pedido no lugar do exemplo; trocando o destino, volta a ser opcional. Roda
     // também ao abrir a tela, para os avisos que já chegam com a despesa da Rede. O servidor recusa sem ela.
+    // O CAMPO NÃO LEVA "required": o detalhe pode estar recolhido pela setinha, e o navegador então bloquearia o envio
+    // sem mostrar nada. Quem exige é o servidor, e a recusa dele ("descricao": true) reabre o detalhe com o cursor no
+    // campo (abre_descricao).
+    function abre_descricao(linha, foca) {
+      var det = linha.find(".pg-detalhes, .pa-detalhes");
+      if (det.prop("hidden")) {
+        det.prop("hidden", false);
+        linha.find(".pg-mais, .pa-mais").attr("aria-expanded", "true")
+             .find(".glyphicon").removeClass("glyphicon-chevron-down").addClass("glyphicon-chevron-up");
+      }
+      if (foca) det.find("input[name='pg_descricao[]']").focus();
+    }
     function pede_descricao(sel) {
       var linha = $(sel).closest(".pg-linha, .pa-linha");
       var despesa = $(sel).find("option:selected").attr("data-despesa") === "1";
       var det = linha.find(".pg-detalhes, .pa-detalhes");
       var campo = det.find("input[name='pg_descricao[]']");
-      campo.prop("required", despesa).attr("placeholder", despesa ? "o que foi pago (obrigatório)" : "pagamento");
+      campo.attr("placeholder", despesa ? "o que foi pago (obrigatório)" : "pagamento");
       // A descrição que veio do cestante acompanha o destino enquanto ninguém a edita: sai ao trocar a despesa da Rede
       // por outro destino (senão "Despesa da Rede: ..." iria parar no extrato de um pagamento ao caixa), e volta ao
       // escolher a despesa da Rede de novo.
       var pre = campo.attr("data-prefill");
       if (pre && !despesa && campo.val() === pre) campo.val("");
       if (pre && despesa && campo.val() === "") campo.val(pre);
-      if (despesa && det.prop("hidden")) {
-        det.prop("hidden", false);
-        linha.find(".pg-mais, .pa-mais").attr("aria-expanded", "true")
-             .find(".glyphicon").removeClass("glyphicon-chevron-down").addClass("glyphicon-chevron-up");
-      }
+      if (despesa) abre_descricao(linha, false);
     }
     $(document).on("change", ".pg-destino", function () { pede_descricao(this); });
     $(".pg-destino").each(function () { if ($(this).find("option:selected").attr("data-despesa") === "1") pede_descricao(this); });
@@ -1232,6 +1247,7 @@
           if (r && r.repetido) { perguntaRepetido(f, r.mensagem); return; }
           if (!r || !r.ok) {
             retorno(f, (r && r.mensagem) || "Não registrado.", "text-danger");
+            if (r && r.descricao) { abre_descricao(f, true); return; }   // a despesa da Rede pede o que foi pago
             if (ultimaAcao <= inicio) f.find(".pg-valor").focus();
             return;
           }
@@ -1357,7 +1373,11 @@
       $.ajax({ url: "conta_pagamentos.php", type: "POST", dataType: "json", data: dados })
         .done(function (r) {
           if (r && r.repetido) { perguntaAviso(f, r.mensagem); return; }
-          if (!r || !r.ok) { retornoAviso(f, (r && r.mensagem) || "Não aprovado.", "text-danger"); return; }
+          if (!r || !r.ok) {
+            retornoAviso(f, (r && r.mensagem) || "Não aprovado.", "text-danger");
+            if (r && r.descricao) abre_descricao(f, true);   // a despesa da Rede pede o que foi pago
+            return;
+          }
           aprovou = true;
           var s = f.find(".pg-destino");
           // SÓ VIRA LEMBRADO O DESTINO QUE QUEM APROVA ESCOLHEU (05/12/2026): o que o cestante informou, e ninguém mudou,
