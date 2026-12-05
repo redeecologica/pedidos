@@ -7333,6 +7333,15 @@ verifica("o titulo e a explicacao saem escapados",
 verifica("sem rascunho, o quadro nao e forcado a abrir", strpos($q_normal, 'data-forca-aberto') === false, $q_normal);
 verifica("com rascunho, o quadro abre de qualquer jeito", strpos($q_forcado, 'data-forca-aberto="1"') !== false, $q_forcado);
 verifica("sem explicacao, o titulo sai sem o <small> vazio", strpos($q_forcado, '<small') === false, $q_forcado);
+// O SELO no título (05/12/2026, o "novo" do Informar pagamento no Saldo): logo depois do título, escapado; sem selo, a
+// saída de antes, byte a byte.
+$q_selo  = $quadro('q-sel', 'k', 'Informar pagamento', '', false, 'novo');
+$q_selo2 = $quadro('q-sel2', 'k', 'T', '', false, '<b>');
+verifica("com selo, o titulo leva o label azul com o texto escapado",
+    strpos($q_selo, 'Informar pagamento <span class="label label-primary">novo</span>') !== false
+ && strpos($q_selo2, '&lt;b&gt;') !== false && strpos($q_selo2, '<b>') === false, $q_selo . ' | ' . $q_selo2);
+verifica("sem selo, a saida de sempre",
+    $quadro('q-x', 'k', 'T') === $quadro('q-x', 'k', 'T', '', false, '') && strpos($quadro('q-x', 'k', 'T'), 'label-primary') === false);
 verifica("o comeco deixa tres <div> abertos, e o fim fecha os tres e traz o script que lembra a escolha",
     substr_count($q_normal, '<div') - substr_count($q_normal, '</div>') === 3
     && substr_count($q_fim, '</div>') === 3 && strpos($q_fim, '<script') !== false && strpos($q_fim, '"qx-corpo"') !== false, $q_fim);

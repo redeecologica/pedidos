@@ -307,8 +307,9 @@ function adiciona_popover_descricao($titulo,$texto,$lado=null,$no_corpo=false)
 // ABERTO, e o script de fecha_quadro_recolhivel(), logo depois do quadro, o fecha antes de a tela
 // aparecer: sem JavaScript, nada fica escondido. $forca_aberto abre de qualquer jeito (o rascunho de
 // uma gravação que falhou: nada do que foi digitado pode ficar escondido) e não mexe na escolha
-// guardada. O conteúdo vai entre as duas funções; $id é o do corpo, o mesmo nas duas.
-function abre_quadro_recolhivel($id, $chave, $titulo, $explica = '', $forca_aberto = false)
+// guardada. $selo, quando há, sai logo depois do título, num label azul (o "novo" do Informar
+// pagamento). O conteúdo vai entre as duas funções; $id é o do corpo, o mesmo nas duas.
+function abre_quadro_recolhivel($id, $chave, $titulo, $explica = '', $forca_aberto = false, $selo = '')
 {
 	// A faixa inteira do título é o botão (cobre o respiro do panel-heading). O contorno de foco fica
 	// para quem navega pelo teclado: depois de um clique, o a:focus do Bootstrap 3 desenharia um
@@ -323,6 +324,7 @@ function abre_quadro_recolhivel($id, $chave, $titulo, $explica = '', $forca_aber
 	   . "    <a href=\"#" . h($id) . "\" id=\"" . h($id) . "-titulo\" class=\"quadro-recolhivel-titulo\" data-toggle=\"collapse\""
 	   . " role=\"button\" aria-controls=\"" . h($id) . "\" aria-expanded=\"true\">"
 	   . "<i class=\"glyphicon glyphicon-chevron-down\"></i> " . h($titulo)
+	   . ($selo !== '' ? " <span class=\"label label-primary\">" . h($selo) . "</span>" : "")
 	   . ($explica !== '' ? " <small class=\"text-muted\">" . h($explica) . "</small>" : "") . "</a>\n"
 	   . "  </div>\n"
 	   . "  <div id=\"" . h($id) . "\" class=\"panel-collapse collapse in\" data-chave=\"" . h($chave) . "\""
