@@ -3,8 +3,9 @@
   require  "financeiro.inc.php";
 
   // A trava do módulo NÃO passa por verifica_seguranca(): aquela função valida
-  // qualquer chamada de PAP_ADM sem olhar o parâmetro (common.inc.php:103-110), então
-  // `verifica_seguranca(...)` abriria a tela para administrador sem Beta Tester.
+  // qualquer chamada de PAP_ADM sem olhar o parâmetro (common.inc.php:103-110). Aqui o papel e a
+  // sessão logada são lidos de verdade; o Beta Tester saiu da trava em 05/12/2026, junto com a
+  // versão antiga de Finanças.
   //
   // TELA DE ADMINISTRAÇÃO, não de finanças. Ela lista TODAS as contas, inclusive as
   // internas — contrapartida, estoque, conta principal da Rede —, que são encanamento do
@@ -13,7 +14,7 @@
   //
   // Quem cuida das finanças da Rede vê os produtores em contas_produtores.php, que é a
   // pergunta que ela de fato faz: quanto devemos a cada um.
-  if (!pode_ver_financeiro() || empty($_SESSION[PAP_ADM]))
+  if (empty($_SESSION['usr.id']) || empty($_SESSION[PAP_ADM]))
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
       redireciona(PAGINAPRINCIPAL);

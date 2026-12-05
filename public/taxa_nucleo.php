@@ -5,8 +5,8 @@
   // TAXA DO NÚCLEO: cada núcleo registra o acréscimo que põe sobre a taxa da chamada, e
   // acompanha o que vale agora, o que está agendado e o histórico.
   //
-  // VALE PARA TODOS, SEM BETA TESTER. A permissão é pode_definir_taxa_do_nucleo(), que não
-  // passa por pode_ver_financeiro(): Administrador e Responsável Finanças em qualquer
+  // VALE PARA TODOS, SEM BETA TESTER. A permissão é pode_definir_taxa_do_nucleo(), que nunca
+  // passou pelo Beta Tester: Administrador e Responsável Finanças em qualquer
   // núcleo, Responsável Finanças do Núcleo só no próprio. Ver e gravar fazem a mesma pergunta, e
   // as duas antes de top(), para a recusa sair com o cabeçalho ainda não enviado.
   //

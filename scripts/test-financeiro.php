@@ -1261,9 +1261,24 @@ echo "\npermissao\n";
 // apagar, sem o banco reclamar. Snapshot e restauração, como no sql_mode acima.
 $sessao_antes = $_SESSION;
 
-// pode_ver_financeiro() impõe DUAS coisas, ligadas por E: o papel Beta Tester e uma
-// sessão logada. Papel de negócio não entra na conta — os primeiros casos abaixo deixam
-// PAP_RESP_FINANCAS ligado justamente para provar que ele não fura a trava.
+// DESDE 05/12/2026 A REDE NÃO DEPENDE DO BETA TESTER. A versão antiga de Finanças saiu, e quem
+// tem Responsável Finanças ou Administrador alcança o módulo com ou sem o papel. A regra mora em
+// financas_da_rede_na_sessao() — sessão logada E um dos dois papéis —, e alcanca_todo_nucleo() e
+// pode_ver_financas_da_rede() perguntam a ela. O Beta Tester ficou só com o que ainda abre aos
+// poucos (o próprio Saldo fora dos núcleos abertos), em beta_tester_na_sessao().
+//
+// O administrador continua sendo o caso que decide: verifica_seguranca() valida qualquer chamada
+// vinda de PAP_ADM sem sequer olhar o parâmetro (common.inc.php:103-110), então a trava do módulo
+// não pode depender dela. Quem segura a porta agora são as NEGATIVAS deste bloco: sem papel, só
+// com o Beta, e papel sem sessão.
+//
+// As três perguntas de uma vez: a regra, a régua de todo núcleo e a das telas da Rede. Se uma
+// delas ficar para trás numa mudança, a resposta é 'divergem', e o teste diz qual caso.
+$rede_inteira = function () {
+    $a = financas_da_rede_na_sessao(); $b = alcanca_todo_nucleo(); $c = pode_ver_financas_da_rede();
+    return ($a === $b && $b === $c) ? $a : 'divergem';
+};
+$tem_bts = function_exists('beta_tester_na_sessao');
 $_SESSION[PAP_BETA_TESTER]   = false;
 $_SESSION[PAP_RESP_FINANCAS] = true;
 $_SESSION[PAP_RESP_NUCLEO]   = false;
@@ -1271,66 +1286,62 @@ $_SESSION[PAP_ADM]           = false;
 $_SESSION['usr.id']          = $usr_t;
 $_SESSION['usr.nuc']         = 1;
 
-verifica("sem beta tester o modulo nao abre, mesmo para financas",
-    pode_ver_financeiro() === false);
+verifica("sem beta tester, financas alcanca a Rede", $rede_inteira() === true, var_export($rede_inteira(), true));
+verifica("... e o papel de financas nao vira Beta Tester", $tem_bts && beta_tester_na_sessao() === false);
 
-// O administrador é o caso que decide se o módulo fica mesmo invisível:
-// verifica_seguranca() valida qualquer chamada vinda de PAP_ADM sem sequer olhar o
-// parâmetro (common.inc.php:103-110), então a trava do beta não pode depender dela.
-$_SESSION[PAP_ADM] = true;
-verifica("sem beta tester o modulo nao abre nem para o administrador",
-    pode_ver_financeiro() === false);
+$_SESSION[PAP_RESP_FINANCAS] = false;
+$_SESSION[PAP_ADM]           = true;
+verifica("sem beta tester, o administrador alcanca a Rede", $rede_inteira() === true, var_export($rede_inteira(), true));
 
-// E a MESMA pergunta feita à função que as telas realmente chamam. Não é repetição da
-// asserção acima: pode_ver_conta_de() tem o portão do beta numa linha PRÓPRIA, e essa
-// linha não tinha teste nenhum. Medido na revisão da branch: apagá-la sobrevivia às 126
-// asserções, e movê-la para depois do atalho de PAP_ADM/PAP_RESP_FINANCAS também —
-// porque TODAS as asserções daquela função rodavam com PAP_BETA_TESTER ligado, e nenhuma
-// dizia "sem beta, nega".
-//
-// Com a linha apagada, um administrador SEM Beta Tester passa a alcançar a conta de
-// qualquer cestante, e conta_cestante.php:27 é o ÚNICO portão daquela tela — o
-// verifica_seguranca() de :13 não recebe parâmetro, de propósito. Seria o defeito que a
-// trava do beta existe para fechar, reaberto com a suíte verde.
-//
-// O caso do ADM é o que pega a linha MOVIDA (o atalho responderia antes dela).
+// E a pergunta feita à função que as telas de extrato chamam. A sessão é do próprio $usr_t, mas
+// o ramo "o próprio" não responde aqui: sem Beta e com o núcleo 1 fora da lista do Saldo aberto,
+// ele nega — quem abre é o papel.
 //
 // Desde 04/12/2026 o próprio extrato (Saldo) abre também sem Beta Tester para os cestantes dos núcleos de
 // SALDO_NUCLEOS (settings.php). Este bloco roda com o núcleo 1 na sessão, que não pode estar na lista.
 verifica("pre-condicao: o nucleo 1 nao esta entre os que tem o Saldo aberto (SALDO_NUCLEOS)",
     !function_exists('nucleos_com_saldo_aberto') || !in_array(1, nucleos_com_saldo_aberto(), true));
-verifica("sem beta tester ninguem alcanca conta nenhuma, nem o administrador",
-    pode_ver_conta_de($usr_t) === false);
+verifica("sem beta tester, o administrador alcanca a conta de qualquer cestante",
+    pode_ver_conta_de($usr_t) === true);
+
+// O SALDO NÃO VEM JUNTO. Ele segue abrindo núcleo a núcleo (SALDO_NUCLEOS): o papel de finanças
+// alcança qualquer extrato pelas telas da Rede, mas não ganha o item Saldo num núcleo que ainda
+// não abriu.
+verifica("o papel de financas nao abre o proprio Saldo fora dos nucleos abertos",
+    pode_ver_o_proprio_saldo() === false);
 
 $_SESSION[PAP_ADM] = false;
-$_SESSION[PAP_RESP_FINANCAS] = false;
 
-// E este é o que pega a linha APAGADA: sem papel nenhum, a sessão é do próprio $usr_t,
-// então o ramo "o próprio" responderia true se o portão do beta não viesse antes.
+// AS NEGATIVAS. Sem papel nenhum, a sessão é do próprio $usr_t: o ramo "o próprio" responderia
+// true se o núcleo 1 estivesse na lista do Saldo aberto — e não está.
+verifica("logado sem papel nenhum, ninguem alcanca a Rede", $rede_inteira() === false, var_export($rede_inteira(), true));
 verifica("sem beta tester nem o proprio cestante alcanca a propria conta",
     pode_ver_conta_de($usr_t) === false);
 
-// Agora com o papel do beta, e com TODO papel de negócio DESLIGADO. O desligamento não é
-// arrumação: enquanto o PAP_RESP_FINANCAS ficava ligado aqui, este teste passava também
-// contra a forma antiga da função, em que um termo de papel ocupava o lugar do usr.id —
-// e o nome do teste ("com beta tester e papel de negocio") ainda descrevia aquela forma.
-// Medido: a mutação que troca `!empty($_SESSION['usr.id'])` por
-// `!empty($_SESSION[PAP_RESP_FINANCAS])` era pega só de lado, pelos testes de
-// pode_ver_conta_de(); nenhum teste falava da própria pode_ver_financeiro().
+// Agora com o papel do beta, e com TODO papel de negócio DESLIGADO. Medido antes: a mutação que
+// trocava `!empty($_SESSION['usr.id'])` por um termo de papel só era pega de lado, pelos testes
+// de pode_ver_conta_de(); estes casos falam da própria função.
 $_SESSION[PAP_BETA_TESTER]   = true;
 $_SESSION[PAP_RESP_FINANCAS] = false;
 $_SESSION[PAP_RESP_NUCLEO]   = false;
 $_SESSION[PAP_ADM]           = false;
-verifica("beta tester e sessao logada bastam: sem papel de negocio nenhum, abre",
-    pode_ver_financeiro() === true);
+verifica("beta tester e sessao logada bastam para o Beta: sem papel de negocio nenhum, abre",
+    $tem_bts && beta_tester_na_sessao() === true);
+verifica("beta tester sozinho nao alcanca a Rede", $rede_inteira() === false, var_export($rede_inteira(), true));
 
-// O OUTRO termo do E, que não tinha teste nenhum: medido, a mutação que apaga
-// `&& !empty($_SESSION['usr.id'])` sobrevivia às 96 asserções. Papel sem sessão não é
-// usuário — é o que sobra numa sessão meio montada, e o módulo não abre para isso.
+// O OUTRO termo do E: papel sem sessão não é usuário — é o que sobra numa sessão meio montada,
+// e nada abre para isso. Medido antes: a mutação que apagava `&& !empty($_SESSION['usr.id'])`
+// sobrevivia às 96 asserções. Vale para o Beta e para a Rede.
 $usr_id_guardado = $_SESSION['usr.id'];
 unset($_SESSION['usr.id']);
 verifica("beta tester sem sessao logada nao abre",
-    pode_ver_financeiro() === false);
+    $tem_bts && beta_tester_na_sessao() === false);
+$_SESSION[PAP_RESP_FINANCAS] = true;
+$_SESSION[PAP_ADM]           = true;
+verifica("financas e administrador sem sessao logada nao alcancam a Rede", $rede_inteira() === false,
+    var_export($rede_inteira(), true));
+$_SESSION[PAP_RESP_FINANCAS] = false;
+$_SESSION[PAP_ADM]           = false;
 $_SESSION['usr.id'] = $usr_id_guardado;
 
 $_SESSION[PAP_RESP_FINANCAS] = false;
@@ -1899,12 +1910,21 @@ $_SESSION[PAP_ADM]           = true;
 $_SESSION['usr.id']          = $usr_t;
 $_SESSION['usr.nuc']         = 1;
 
-// O administrador é o caso que decide se o módulo continua invisível: é ele que
-// verifica_seguranca() valida sem olhar o parâmetro (common.inc.php:103-110).
-verifica("sem beta tester ninguem lanca pagamento, nem o administrador",
+// Desde 05/12/2026 o administrador lança sem Beta Tester: a Rede saiu do beta. Ele continua
+// sendo o caso que decide, porque é ele que verifica_seguranca() valida sem olhar o parâmetro
+// (common.inc.php:103-110) — e quem segura a porta são as negativas logo abaixo.
+verifica("o administrador lanca pagamento, sem beta tester",
+    pode_lancar_pagamento() === true);
+
+$_SESSION[PAP_ADM] = false;
+verifica("logado sem papel nenhum nao lanca pagamento",
     pode_lancar_pagamento() === false);
 
 $_SESSION[PAP_BETA_TESTER] = true;
+verifica("beta tester sozinho nao lanca pagamento",
+    pode_lancar_pagamento() === false);
+
+$_SESSION[PAP_ADM] = true;
 verifica("beta tester mais administrador lanca",
     pode_lancar_pagamento() === true);
 
@@ -1932,12 +1952,13 @@ $_SESSION[PAP_RESP_FINANCAS] = true;
 verifica("beta tester mais responsavel financas lanca",
     pode_lancar_pagamento() === true);
 
-// O cestante comum passa por pode_ver_financeiro() — vê o próprio extrato — e não
-// passa por aqui. É a distinção entre as duas funções, e sem este caso a lista de
+// O cestante comum com Beta passa por beta_tester_na_sessao() — vê o próprio extrato — e
+// não passa por aqui. É a distinção entre as duas funções, e sem este caso a lista de
 // papéis poderia sumir inteira sem nenhum teste reclamar.
 $_SESSION[PAP_RESP_FINANCAS] = false;
 verifica("cestante comum ve o proprio extrato, mas nao lanca pagamento",
-    pode_ver_financeiro() === true && pode_lancar_pagamento() === false);
+    function_exists('beta_tester_na_sessao') && beta_tester_na_sessao() === true
+    && pode_lancar_pagamento() === false);
 
 $_SESSION = $sessao_antes_pag;
 
@@ -2965,7 +2986,8 @@ verifica("resp. financas do nucleo, sem Beta, cuida das financas do proprio nucl
     && pode_lancar_no_caixa($nuc_livre[3]) === true && pode_lancar_no_caixa($nuc_livre[2]) === false
     && alcanca_todo_nucleo() === false);
 verifica("resp. financas do nucleo, sem Beta, nao ve as telas da Rede nem o Saldo pelo Beta",
-    pode_ver_financas_da_rede() === false && pode_ver_financeiro() === false);
+    pode_ver_financas_da_rede() === false
+    && function_exists('beta_tester_na_sessao') && beta_tester_na_sessao() === false);
 
 // com Beta Tester junto, continua preso ao proprio nucleo e fora das telas da Rede
 sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO), $nuc_livre[3]);
@@ -2991,12 +3013,16 @@ $ok_nuc_ruim = $ok_nuc_ruim && nucleo_das_financas_da_sessao() === 0;
 verifica("resp. financas do nucleo com nucleo da sessao invalido, ou sem usuario, nao alcanca nada",
     $ok_nuc_ruim, $tem_nfs ? '' : 'nucleo_das_financas_da_sessao() nao existe');
 
-// sem o papel Beta Tester o modulo inteiro esta fechado, e isto e o que garante que
-// a extracao nao deixou a trava para tras
+// DESDE 05/12/2026 FINANCAS ALCANCA SEM BETA TESTER: o nucleo pedido entra em foco. Quem segura a
+// porta e o caso seguinte: sessao sem papel nenhum nao tem nucleo em foco, nem o que pedir.
 sessao_de_teste(array(PAP_RESP_FINANCAS), $nuc_livre[3]);
-verifica("sem Beta Tester nao ha nucleo em foco",
-    nucleo_do_caixa_em_foco((string)$nuc_livre[3]) === "",
-    var_export(nucleo_do_caixa_em_foco((string)$nuc_livre[3]), true));
+verifica("financas, sem Beta Tester, poe em foco o nucleo pedido",
+    nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === (int)$nuc_livre[2],
+    var_export(nucleo_do_caixa_em_foco((string)$nuc_livre[2]), true));
+sessao_de_teste(array(), $nuc_livre[3]);
+verifica("sem papel nenhum nao ha nucleo em foco, nem o pedido",
+    nucleo_do_caixa_em_foco((string)$nuc_livre[2]) === "",
+    var_export(nucleo_do_caixa_em_foco((string)$nuc_livre[2]), true));
 
 // cestante comum nao opera caixa de ninguem
 sessao_de_teste(array(PAP_BETA_TESTER), $nuc_livre[3]);
@@ -5040,8 +5066,11 @@ verifica("responsavel de entrega nao ajusta caixa, cestante nem conta da Rede",
     !pode_lancar_ajuste($con_aj) && !pode_lancar_ajuste($con_pa)
     && !pode_lancar_ajuste($con_cest_pa) && !pode_lancar_ajuste(conta_da_rede()));
 
+// Desde 05/12/2026 Finanças ajusta sem Beta Tester; sem papel nenhum, ninguém ajusta.
 sessao_de_teste(array(PAP_RESP_FINANCAS), $nuc_aj);
-verifica("sem o papel Beta Tester ninguem ajusta", !pode_lancar_ajuste($con_aj));
+verifica("financas ajusta, sem Beta Tester", pode_lancar_ajuste($con_aj) === true);
+sessao_de_teste(array(), $nuc_aj);
+verifica("sem papel nenhum ninguem ajusta", !pode_lancar_ajuste($con_aj));
 
 sessao_de_teste(array(PAP_BETA_TESTER), $nuc_aj);
 verifica("Beta Tester sozinho nao ajusta", !pode_lancar_ajuste($con_aj));
@@ -6903,7 +6932,8 @@ $ps = function ($lista) use ($tem_ps) { return $tem_ps ? pode_ver_o_proprio_sald
 $como_pi($ces_pa, $nuc_pa);                                   // sem papel nenhum
 verifica("sem Beta e com o nucleo na lista, ve o proprio Saldo", $ps((string)$nuc_pa) === true);
 verifica("sem Beta e com o nucleo fora da lista, ou lista vazia, nao ve", $ps('999999') === false && $ps('') === false);
-verifica("abrir o Saldo nao abre o modulo: pode_ver_financeiro() continua so do Beta", pode_ver_financeiro() === false);
+verifica("abrir o Saldo nao abre o modulo: nem o Beta, nem a Rede",
+    function_exists('beta_tester_na_sessao') && beta_tester_na_sessao() === false && financas_da_rede_na_sessao() === false);
 $como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
 verifica("com Beta, ve como sempre, com ou sem lista", $ps('') === true);
 $como_pi(null, $nuc_pa);

@@ -10,8 +10,7 @@
   //
   // A trava do módulo NÃO passa por verifica_seguranca(): aquela função valida qualquer
   // chamada de PAP_ADM sem olhar o parâmetro (common.inc.php:103-110).
-  if (!pode_ver_financeiro()
-      || (empty($_SESSION[PAP_RESP_FINANCAS]) && empty($_SESSION[PAP_ADM])))
+  if (!financas_da_rede_na_sessao())
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
       redireciona(PAGINAPRINCIPAL);

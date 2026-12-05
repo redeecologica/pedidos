@@ -979,22 +979,23 @@ function extrato_do_cestante($usr_id)
 }
 
 
-// O módulo fica atrás do papel Beta Tester até estar pronto — menos as finanças do próprio
-// núcleo para quem tem o papel Responsável Finanças do Núcleo, que abre sem ele —, e a trava vale
-// por TELA, não só no menu: item escondido é conveniência, não impedimento — quem
-// digita o endereço chega igual.
+// O PAPEL BETA TESTER, hoje, abre só o que ainda chega aos poucos: o próprio Saldo num núcleo
+// que não está na lista do Saldo aberto (pode_ver_o_proprio_saldo(), logo abaixo) e, com a chave
+// INFORMAR_PAGAMENTO em 'beta', o informar (pode_informar_pagamento(), que lê o papel direto).
+// As finanças da Rede saíram do beta em 05/12/2026: quem tem Responsável Finanças ou
+// Administrador alcança o módulo sem ele, pela regra de financas_da_rede_na_sessao(). As finanças
+// do próprio núcleo nunca dependeram dele (papel Responsável Finanças do Núcleo). A trava vale
+// por TELA, não só no menu: item escondido é conveniência, não impedimento — quem digita o
+// endereço chega igual.
 //
-// A condição diz o que a função IMPÕE, e nada além: papel Beta Tester mais sessão
-// logada. Uma lista de papéis de negócio (ADM, finanças, núcleo) esteve escrita aqui e
-// saiu, porque era morta de um jeito perigoso. Morta porque login.php:40 preenche
-// usr.id antes de atribuir papel nenhum, então qualquer sessão já alcançava o último
-// termo do `||`. Perigosa porque sobreviveria à saída da trava: no dia em que alguém
-// apagar a linha do PAP_BETA_TESTER, a função passa a devolver true para toda sessão
-// logada CONTINUANDO A PARECER uma checagem de papel. O leitor que este comentário
-// protege é justamente quem vai apagar aquela linha.
+// A condição diz o que a função IMPÕE, e nada além: papel Beta Tester mais sessão logada. Papel
+// de negócio não entra: o Beta não é atalho para a Rede, nem a Rede atalho para o Beta. A função
+// se chamava pode_ver_financeiro(), do tempo em que guardava o módulo inteiro; com a Rede fora
+// dela, o nome antigo convidava a usá-la como trava de tela da Rede, e ela recusaria quem tem o
+// papel de finanças sem o Beta.
 //
 // Quem discrimina por papel é pode_ver_conta_de(), logo abaixo, onde a distinção morde.
-function pode_ver_financeiro()
+function beta_tester_na_sessao()
 {
 	return !empty($_SESSION[PAP_BETA_TESTER]) && !empty($_SESSION['usr.id']);
 }
@@ -1021,14 +1022,15 @@ function nucleos_com_saldo_aberto($lista = null)
 
 // QUEM VÊ O PRÓPRIO SALDO (a tela Saldo, o extrato da própria conta): quem tem Beta Tester, como sempre, e todo cestante
 // de um núcleo de nucleos_com_saldo_aberto(). SÓ ISSO: a conta de outra pessoa segue as regras de pode_ver_conta_de(),
-// e o resto do módulo continua atrás de pode_ver_financeiro() — abrir o Saldo de um núcleo não abre tela da Rede a
-// ninguém, nem a quem tem Administrador ali.
+// e as telas da Rede seguem financas_da_rede_na_sessao() — abrir o Saldo de um núcleo não abre tela da Rede a ninguém.
+// O contrário também vale: o papel de finanças da Rede alcança qualquer extrato pelas telas dela, mas não ganha o
+// item Saldo num núcleo que ainda não abriu.
 //
 // O núcleo é o da sessão, o do cadastro no login: a pergunta é feita em toda página, pelo menu, e ler o banco a cada
 // página custaria uma consulta a todo mundo. Quem muda de núcleo passa a valer no próximo login.
 function pode_ver_o_proprio_saldo($lista = null)
 {
-	if (pode_ver_financeiro()) return true;
+	if (beta_tester_na_sessao()) return true;
 	if (empty($_SESSION['usr.id'])) return false;
 
 	$nuc = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : null;
@@ -1060,14 +1062,15 @@ function pode_ver_o_proprio_saldo($lista = null)
 // com o papel Responsável Finanças do Núcleo, o dinheiro de cada núcleo é de quem tem o papel, e
 // corrigir entrega não é corrigir dinheiro.
 //
-// Começa por pode_ver_financeiro() de propósito, mesmo onde quem chama já perguntou:
-// predicado de permissão que pode ser usado sozinho tem de falhar fechado sozinho.
+// HOJE A RÉGUA É A DE financas_da_rede_na_sessao() — sessão logada E Responsável Finanças ou
+// Administrador, sem Beta Tester desde 05/12/2026 —, e esta função pergunta a ela em vez de
+// guardar uma cópia. São duas perguntas de nome diferente (alcançar todo núcleo; conciliar a
+// Rede) com a mesma resposta; se um dia esta ganhar papel que não concilia nada (ver
+// pode_lancar_ajuste()), é aqui que se separa. Falha fechada sozinha porque aquela falha: sem
+// usuário na sessão, nega.
 function alcanca_todo_nucleo()
 {
-	if (!pode_ver_financeiro()) return false;
-
-	return !empty($_SESSION[PAP_RESP_FINANCAS])
-	    || !empty($_SESSION[PAP_ADM]);
+	return financas_da_rede_na_sessao();
 }
 
 
@@ -1116,15 +1119,15 @@ function pode_ver_conta_de($usr_id)
 // As contas da Rede ficam com Finanças e Administrador: quem cuida do caixa da Rede é
 // quem o concilia contra o extrato do banco.
 //
-// Falha fechada sozinha, mesmo onde quem chama já perguntou: sem a Rede com Beta Tester e sem o
+// Falha fechada sozinha, mesmo onde quem chama já perguntou: sem o papel da Rede e sem o
 // papel do núcleo, nega antes de consultar.
 //
 // Consulta que não roda NEGA — a polaridade das checagens de permissão deste módulo, a
 // mesma de pode_ver_conta_de(): falhar para o lado fechado protege.
 function pode_lancar_ajuste($con_id)
 {
-	// Finanças e Administrador passam pelo Beta Tester; o papel do núcleo, não. Sem nenhum dos
-	// dois, nega antes de consultar.
+	// Finanças e Administrador (com sessão logada), ou o papel do núcleo. Sem nenhum dos dois,
+	// nega antes de consultar.
 	$da_rede = financas_da_rede_na_sessao();
 	$nuc_fin = nucleo_das_financas_da_sessao();
 	if (!$da_rede && !$nuc_fin) return false;
@@ -1156,17 +1159,17 @@ function pode_lancar_ajuste($con_id)
 //
 // A regra mora numa função por dois motivos. O primeiro é que a mesma pergunta é feita
 // em dois lugares — o item do menu e a tela de pagamentos — e duas cópias dela é uma a
-// mais do que dá para manter de acordo; é a mesma decisão que o menu.inc.php:44-46 já
-// registra para pode_ver_financeiro(). O segundo é que condição escrita solta dentro da
+// mais do que dá para manter de acordo; é a mesma decisão que o menu.inc.php já registra
+// para pode_ver_o_proprio_saldo(). O segundo é que condição escrita solta dentro da
 // tela não tem alavanca automática nenhuma: esta tem, no bloco "pagamento" da suíte.
 //
 // PAP_ADM aqui dentro NÃO reabre a porta que a tarefa anterior fechou. O que ficou para
 // trás lá foi `verifica_seguranca(<condição>)`, que valida QUALQUER chamada vinda de
 // PAP_ADM sem sequer olhar o parâmetro (common.inc.php:103-110) — para o administrador
-// a condição inteira era decorativa. Aqui ela é lida de verdade, e o Beta Tester vem junto,
-// dentro de alcanca_todo_nucleo(): administrador sem ele continua sem alcançar o módulo. O papel
-// do núcleo é o único caminho que não passa pelo Beta Tester.
-// É a primeira asserção do bloco, justamente porque é o caso que decide isso.
+// a condição inteira era decorativa. Aqui ela é lida de verdade, dentro de
+// alcanca_todo_nucleo(): sessão logada e o papel. Desde 05/12/2026 nenhum dos caminhos passa
+// pelo Beta Tester — a Rede saiu do beta, e o papel do núcleo nunca esteve nele.
+// O administrador é a primeira asserção do bloco, justamente porque é o caso que decide isso.
 function pode_lancar_pagamento()
 {
 	return alcanca_todo_nucleo() || nucleo_das_financas_da_sessao() > 0;
@@ -2970,12 +2973,22 @@ function correcao_livre($hoje = null)
 }
 
 
-// Finanças ou Administrador da Rede, com Beta Tester: quem concilia o dinheiro da Rede. A mesma
-// condição que pode_lancar_ajuste() usa para "da Rede", agora num lugar só, porque a correção
-// também precisa dela (abertura, despesa da Rede, apagar o que é só da Rede).
+// Finanças ou Administrador da Rede: quem concilia o dinheiro da Rede. A mesma condição que
+// pode_lancar_ajuste() usa para "da Rede", agora num lugar só, porque a correção também precisa
+// dela (abertura, despesa da Rede, apagar o que é só da Rede) — e alcanca_todo_nucleo(),
+// pode_ver_financas_da_rede() e as telas da Rede perguntam a ela.
+//
+// SEM BETA TESTER DESDE 05/12/2026: a versão antiga de Finanças saiu, e quem tem um dos dois papéis
+// vê a nova. A sessão logada continua sendo condição, e não enfeite: login.php preenche usr.id
+// antes de atribuir os papéis, e papel sem usuário é o que sobra de uma sessão meio montada.
+//
+// verifica_seguranca() não serve aqui: ela valida qualquer chamada vinda de PAP_ADM sem olhar o
+// parâmetro (common.inc.php:103-110). Esta lê os dois papéis de verdade.
 function financas_da_rede_na_sessao()
 {
-	return pode_ver_financeiro() && (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
+	if (empty($_SESSION['usr.id'])) return false;
+
+	return !empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]);
 }
 
 
@@ -6093,8 +6106,7 @@ function pode_ver_financas_do_nucleo()
 
 function pode_ver_financas_da_rede()
 {
-	return pode_ver_financeiro()
-	    && (!empty($_SESSION[PAP_RESP_FINANCAS]) || !empty($_SESSION[PAP_ADM]));
+	return financas_da_rede_na_sessao();
 }
 
 

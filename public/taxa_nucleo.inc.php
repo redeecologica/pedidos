@@ -135,9 +135,9 @@ function percentual_inteiro($fracao)
 
 // Quem pode definir — e ver — o acréscimo de um núcleo.
 //
-// SEM BETA TESTER, de propósito: as checagens do módulo financeiro começam todas por
-// pode_ver_financeiro(), e esta não pode, porque a taxa do núcleo vale para todos desde o
-// primeiro dia. Administrador e Responsável Finanças alcançam qualquer núcleo; quem é
+// SEM BETA TESTER desde o primeiro dia: quando as checagens do módulo financeiro ainda começavam
+// pelo Beta (até 05/12/2026, quando a Rede saiu dele), esta não podia, porque a taxa do núcleo
+// vale para todos. Administrador e Responsável Finanças alcançam qualquer núcleo; quem é
 // Responsável Finanças do Núcleo, só o da própria sessão. Responsável por Núcleo e Responsável
 // Entrega não definem: a taxa é dinheiro do núcleo, e fica com quem cuida dele.
 //
