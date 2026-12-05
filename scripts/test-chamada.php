@@ -41,6 +41,7 @@ function insere($sql)
 
 require "/var/www/html/common.inc.php";
 require "/var/www/html/chamada.inc.php";
+require "/var/www/html/taxa_nucleo.inc.php";
 
 mysqli_begin_transaction($conn_link);
 
@@ -208,6 +209,40 @@ $fonte_chamada = file_get_contents('/var/www/html/chamada.php');
 verifica("chamada.php grava o prazo por COALESCE, e não por atribuição direta",
     strpos($fonte_chamada, 'cha_dt_prazo_contabil = COALESCE(cha_dt_prazo_contabil,') !== false,
     "a linha que grava o prazo em chamada.php mudou de forma");
+
+// ---------------------------------------------------------------------------
+echo "\ntaxa do nucleo: o tipo decide, a chamada guarda\n";
+// ---------------------------------------------------------------------------
+$PRODT_CAMPANHA = valor_escalar("SELECT prodt_id FROM produtotipos WHERE prodt_nome = 'Campanha'");
+
+verifica("Frescos aplica a taxa do nucleo", aplica_taxa_nucleo_do_tipo($PRODT_FRESCOS) === 1,
+    var_export(aplica_taxa_nucleo_do_tipo($PRODT_FRESCOS), true));
+verifica("Associacao nao aplica", aplica_taxa_nucleo_do_tipo($PRODT_ASSOC) === 0);
+verifica("Campanha nao aplica", $PRODT_CAMPANHA && aplica_taxa_nucleo_do_tipo($PRODT_CAMPANHA) === 0);
+verifica("tipo que nao existe: null", aplica_taxa_nucleo_do_tipo(99999) === null);
+
+// A chamada guarda a própria cópia: mudar o tipo depois não a reescreve, e a regra do
+// acréscimo lê a chamada, não o tipo.
+$prodt_tx = insere("INSERT INTO produtotipos (prodt_nome, prodt_mutirao, prodt_taxa_percentual_padrao, prodt_aplica_taxa_nucleo)
+    VALUES ('Tipo teste taxa', 0, 0.05, 1)");
+$aplica_tx = aplica_taxa_nucleo_do_tipo($prodt_tx);
+$cha_txn = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_aplica_taxa_nucleo)
+    VALUES ($prodt_tx, '2027-03-10 23:59:59', '2027-03-01 00:00:00', '2027-03-08 23:59:59', 0.05, " . (int)$aplica_tx . ")");
+executa_sql("UPDATE produtotipos SET prodt_aplica_taxa_nucleo = 0 WHERE prodt_id = $prodt_tx");
+$res_txn = executa_sql("SELECT cha_taxa_percentual, cha_aplica_taxa_nucleo, cha_dt_min FROM chamadas WHERE cha_id = $cha_txn");
+$linha_txn = $res_txn ? mysqli_fetch_array($res_txn, MYSQLI_ASSOC) : null;
+verifica("mudar o tipo depois nao muda a chamada",
+    $aplica_tx === 1 && is_array($linha_txn) && (int)$linha_txn['cha_aplica_taxa_nucleo'] === 1
+    && aplica_taxa_nucleo_do_tipo($prodt_tx) === 0,
+    json_encode($linha_txn));
+$hist_txn = array(7 => array(array('id' => 1, 'vigencia' => '2000-01-01 00:00:00', 'percentual' => 0.02)));
+verifica("e a regra do acrescimo le a chamada, nao o tipo",
+    is_array($linha_txn) && taxas_do_pedido($linha_txn, 7, '1', $hist_txn)['nucleo'] == 0.02);
+
+// Guarda de forma, como a do prazo acima: a chamada nova é preenchida pelo tipo.
+verifica("chamada.php preenche a chamada nova pelo tipo",
+    strpos($fonte_chamada, 'aplica_taxa_nucleo_do_tipo(') !== false,
+    "chamada.php não chama aplica_taxa_nucleo_do_tipo()");
 
 mysqli_rollback($conn_link);
 

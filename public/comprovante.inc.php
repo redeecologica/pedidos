@@ -1,0 +1,450 @@
+<?php
+// O COMPROVANTE DO PAGAMENTO INFORMADO (etapa 2). Quem pagou anexa a foto ou o PDF da transferência ao
+// informar; o arquivo espera numa cópia no banco (comprovantes_temporarios) até a decisão, e à noite os
+// dos avisos aprovados vão para uma pasta do Drive da conta de finanças, por um script do Google
+// (scripts/google/comprovantes.gs). O link fica no tra_comprovante do pagamento.
+//
+// Depende do financeiro.inc.php, que quem inclui este arquivo carrega antes.
+// Spec: docs/superpowers/specs/2026-11-30-pagamento-informado-design.md (seções 6 a 9).
+
+
+// O TAMANHO MÁXIMO DO ARQUIVO, já decodificado. O servidor, o Google e o banco aceitam bem mais; quem
+// limita é quem sobe pelo celular: a foto sai do navegador regravada em JPEG de até 1600 px, com algumas
+// centenas de KB, e 2 MB cobrem o PDF de comprovante de qualquer banco.
+if (!defined('LIMITE_COMPROVANTE_BYTES')) define('LIMITE_COMPROVANTE_BYTES', 2097152);
+
+
+// A ETAPA 2 LIGA pelas duas constantes do settings.php, DRIVE_SCRIPT_URL e DRIVE_SCRIPT_SEGREDO. As duas
+// preenchidas: a tela de quem informa pede o comprovante, e a passada da noite o leva ao Drive. Uma
+// vazia, ou ausente: tudo fica como na etapa 1. Assim o código vai ao ar antes de o script existir.
+//
+// CONTRATO: bool. Os parâmetros existem para o teste; null lê as constantes.
+function comprovantes_ligados($url = null, $segredo = null)
+{
+	if ($url === null)     $url     = defined('DRIVE_SCRIPT_URL')     ? DRIVE_SCRIPT_URL     : '';
+	if ($segredo === null) $segredo = defined('DRIVE_SCRIPT_SEGREDO') ? DRIVE_SCRIPT_SEGREDO : '';
+	if (!is_string($url) || !is_string($segredo)) return false;
+
+	return trim($url) !== '' && trim($segredo) !== '';
+}
+
+
+// O TIPO DO ARQUIVO PELOS PRIMEIROS BYTES, e não pelo que o navegador declara: o declarado vem de fora e
+// pode ser qualquer coisa. Só os três que um comprovante usa. SVG e HTML, que o navegador executaria
+// ao abrir, nunca passam.
+//
+// CONTRATO: 'image/jpeg' | 'image/png' | 'application/pdf'; null para o resto.
+function tipo_pelo_conteudo($bytes)
+{
+	if (!is_string($bytes)) return null;
+	if (strncmp($bytes, "\xFF\xD8\xFF", 3) === 0)           return 'image/jpeg';
+	if (strncmp($bytes, "\x89PNG\r\n\x1A\n", 8) === 0)      return 'image/png';
+	if (strncmp($bytes, "%PDF-", 5) === 0)                  return 'application/pdf';
+
+	return null;
+}
+
+
+// O ARQUIVO QUE CHEGA NO ENVIO de quem informa: o tipo declarado e o conteúdo em base64, como o navegador
+// manda.
+//
+// A LEITURA É ESTRITA. base64_decode(…, true) sozinho ainda aceita espaço, quebra de linha e o '='
+// faltando no fim; por isso o decodificado tem de voltar exatamente ao mesmo texto. O navegador sempre
+// manda essa forma exata, e qualquer outra veio de outro lugar.
+//
+// O tamanho é conferido antes de decodificar, pelo comprimento do texto, para um envio grande não
+// custar memória à toa; e de novo depois, já em bytes.
+//
+// CONTRATO: array('ok' => bool, 'erro' => string, 'tipo' => string|null, 'bytes' => string|null). Com
+// 'ok' false, 'erro' é a mensagem para a tela, e 'tipo' e 'bytes' vêm null.
+function comprovante_do_envio($tipo_declarado, $base64)
+{
+	$recusa = function ($erro) { return array('ok' => false, 'erro' => $erro, 'tipo' => null, 'bytes' => null); };
+
+	if (!is_string($base64) || $base64 === '')
+		return $recusa("Anexe o comprovante: uma foto ou o PDF da transferência.");
+	if (strlen($base64) > 4 * (int)ceil(LIMITE_COMPROVANTE_BYTES / 3)) return $recusa("O arquivo passa de 2 MB.");
+
+	$bytes = base64_decode($base64, true);
+	if ($bytes === false || $bytes === '' || base64_encode($bytes) !== $base64)
+		return $recusa("Mande uma foto ou o PDF do comprovante.");
+	if (strlen($bytes) > LIMITE_COMPROVANTE_BYTES) return $recusa("O arquivo passa de 2 MB.");
+
+	$tipo = tipo_pelo_conteudo($bytes);
+	if ($tipo === null || $tipo_declarado !== $tipo) return $recusa("Mande uma foto ou o PDF do comprovante.");
+
+	return array('ok' => true, 'erro' => '', 'tipo' => $tipo, 'bytes' => $bytes);
+}
+
+
+// A CÓPIA DO COMPROVANTE, para comprovante_ver.php. Quem informou vê a sua; quem aprova vê a de quem
+// alcança: pode_lancar_pagamento() e pode_ver_conta_de() da pessoa do aviso, lida no banco. O arquivo só
+// é lido depois da permissão — a primeira consulta traz o dono e se há cópia, sem o conteúdo.
+//
+// O tipo é conferido de novo pelo conteúdo, e é ele que vira o Content-Type: a página nunca serve um
+// tipo que não seja um dos três.
+//
+// CONTRATO: array('tipo', 'conteudo') quando pode e há cópia; false quando não pode, quando não há cópia
+// ou quando o id não serve; null quando uma consulta não roda.
+function copia_para_ver($pin_id)
+{
+	$pin = id_informado($pin_id);
+	if (!$pin) return false;
+
+	$res = executa_sql("SELECT p.pin_usr FROM pagamentos_informados p JOIN comprovantes_temporarios c ON c.cpt_pin = p.pin_id "
+	                 . "WHERE p.pin_id = " . prep_para_bd($pin));
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return false;
+
+	$dono   = (int)$r['pin_usr'];
+	$sessao = id_informado(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : null);
+	if ($sessao === null) return false;
+	if ($sessao !== $dono && !(pode_lancar_pagamento() && pode_ver_conta_de($dono))) return false;
+
+	$res = executa_sql("SELECT cpt_tipo, cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($pin));
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return false;                                    // a cópia saiu entre as duas consultas
+	if (tipo_pelo_conteudo($r['cpt_conteudo']) !== $r['cpt_tipo']) return false;
+
+	return array('tipo' => (string)$r['cpt_tipo'], 'conteudo' => (string)$r['cpt_conteudo']);
+}
+
+
+// Em quantos dias um comprovante aprovado já devia estar no Drive, mesmo sem nenhuma falha anotada.
+if (!defined('DIAS_PARA_O_ENVIO')) define('DIAS_PARA_O_ENVIO', 2);
+
+
+// OS COMPROVANTES QUE NÃO CHEGAM AO DRIVE: avisos aprovados que ainda têm a cópia e já falharam em duas
+// passadas da noite ou mais, ou que esperam há mais de DIAS_PARA_O_ENVIO dias. O segundo caso é a
+// passada que nem roda — o cron saiu do painel, o banco caiu às 02:30, o e-mail do MAILTO volta —, e
+// então nenhuma falha chega a ser anotada. É o aviso no topo do bloco de aprovação: a cópia espera no
+// banco, e quem aprova fica sabendo antes que alguém sinta falta do arquivo. O escopo é o do bloco
+// (avisos_aguardando()): o núcleo de hoje de quem pagou, ou uma pessoa só; sem os dois, todos os núcleos,
+// para a Rede antes de escolher um. O erro é o último anotado, do aviso aprovado mais recente que tem um.
+//
+// CONTRATO: array('n' => int, 'erro' => string|null); null quando a entrada não é id ou a consulta não
+// roda.
+function envios_atrasados($nuc_id, $usr_id = null)
+{
+	$sql = "SELECT p.pin_drive_erro FROM pagamentos_informados p JOIN usuarios u ON u.usr_id = p.pin_usr ";
+	$sql.= "WHERE p.pin_situacao = 'aprovado' ";
+	$sql.= "AND (p.pin_drive_tentativas >= 2 OR p.pin_dt_decisao < NOW() - INTERVAL " . (int)DIAS_PARA_O_ENVIO . " DAY) ";
+	$sql.= "AND EXISTS(SELECT 1 FROM comprovantes_temporarios c WHERE c.cpt_pin = p.pin_id) ";
+	if ($usr_id !== null)
+	{
+		$usr = id_informado($usr_id);
+		if (!$usr) return null;
+		$sql .= "AND p.pin_usr = " . prep_para_bd($usr) . " ";
+	}
+	else if ($nuc_id !== null)
+	{
+		$nuc = id_informado($nuc_id);
+		if (!$nuc) return null;
+		$sql .= "AND u.usr_nuc = " . prep_para_bd($nuc) . " ";
+	}
+	$sql.= "ORDER BY p.pin_dt_decisao DESC, p.pin_id DESC";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$n = 0;
+	$erro = null;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		if ($erro === null && $r['pin_drive_erro'] !== null && $r['pin_drive_erro'] !== '') $erro = (string)$r['pin_drive_erro'];
+		$n++;
+	}
+
+	return array('n' => $n, 'erro' => $erro);
+}
+
+
+// ============================================================================
+// A PASSADA DA NOITE: os comprovantes dos avisos aprovados vão para o Drive (cron_comprovantes.php).
+// ============================================================================
+
+// Quantos por passada, e quantas falhas seguidas a encerram. Cada envio leva alguns segundos, e 50 cabem
+// com folga entre 02:30 e 03:00. Três falhas seguidas querem dizer o Google fora do ar ou o script mal
+// configurado: insistir só seguraria o cron por até 50 prazos de 60 s, e o resto fica para a noite
+// seguinte.
+if (!defined('COMPROVANTES_POR_PASSADA'))   define('COMPROVANTES_POR_PASSADA', 50);
+if (!defined('FALHAS_SEGUIDAS_PARA_PARAR')) define('FALHAS_SEGUIDAS_PARA_PARAR', 3);
+
+
+// O NOME DO ARQUIVO NO DRIVE e as pastas onde ele fica: a do núcleo do cestante e, dentro dela, a do mês
+// do pagamento. 'AAAA-MM-DD - <núcleo> - <nome> - R$ 80,00 - aviso <pin>.<ext>', em '<núcleo>/AAAA-MM'.
+// O número do aviso faz o nome único, e é por ele que o script reconhece um arquivo que já recebeu — a
+// resposta que se perdeu na volta, a nova tentativa da noite seguinte. O núcleo segue no nome do arquivo:
+// baixado, ele ainda diz de onde veio.
+//
+// O script recusa nome e pasta com '/', '\' ou caractere de controle, o nome acima de 150 caracteres e a
+// pasta acima de 100: as barras viram '-', o controle vira espaço, e o que passa do limite do nome sai do
+// nome da pessoa, nunca do fim, que tem o valor e o número do aviso. A pasta tem o seu teto antes do corte
+// que faz o núcleo caber no nome: esse corte depende do valor e do aviso, e daria pastas diferentes a um
+// núcleo só.
+//
+// CONTRATO: array('nucleo' => a pasta do núcleo, 'mes' => 'AAAA-MM', 'nome' => string). $a traz 'dt'
+// (Y-m-d), 'nucleo', 'cestante', 'valor', 'pin_id' e 'tipo'.
+function nome_do_comprovante($a)
+{
+	$limpa = function ($t, $se_vazio) {
+		if (!is_string($t) || !mb_check_encoding($t, 'UTF-8')) $t = '';
+		$t = str_replace(array('/', '\\'), '-', $t);
+		$t = trim(preg_replace('/\s+/u', ' ', preg_replace('/\p{Cc}/u', ' ', $t)));
+		return $t === '' ? $se_vazio : $t;
+	};
+	$medida   = function ($t) { return mb_strlen($t, 'UTF-8'); };
+	$corta    = function ($t, $n) { return rtrim(mb_substr($t, 0, max(1, $n), 'UTF-8')); };
+	$extensao = array('image/jpeg' => 'jpg', 'image/png' => 'png', 'application/pdf' => 'pdf');
+
+	$dt       = (string)$a['dt'];
+	$nucleo   = $limpa($a['nucleo'], 'sem núcleo');
+	$pasta    = $corta($nucleo, 100);
+	$cestante = $limpa($a['cestante'], 'sem nome');
+	$fim      = ' - R$ ' . formata_moeda((float)$a['valor']) . ' - aviso ' . (int)$a['pin_id'] . '.'
+	          . (isset($extensao[$a['tipo']]) ? $extensao[$a['tipo']] : 'bin');
+
+	$sobra = 150 - $medida($dt . ' - ' . $nucleo . ' - ' . $fim);
+	if ($sobra < 1) { $nucleo = $corta($nucleo, $medida($nucleo) + $sobra - 1); $sobra = 1; }   // núcleo de nome absurdo
+	if ($medida($cestante) > $sobra) $cestante = $corta($cestante, $sobra);
+
+	return array('nucleo' => $pasta, 'mes' => substr($dt, 0, 7), 'nome' => $dt . ' - ' . $nucleo . ' - ' . $cestante . $fim);
+}
+
+
+// OS COMPROVANTES DESTA PASSADA: avisos aprovados, com cópia, ainda sem link, e decididos há mais de
+// MINUTOS_PARA_DESFAZER minutos — o Desfazer já passou, e o arquivo não vai para o Drive, de onde o script
+// não apaga nada, com um pagamento que ainda pode sumir. Do mais antigo para o mais novo.
+//
+// O dia e o valor são os do PAGAMENTO, que é o que fica no tra_comprovante; o núcleo e o nome são os de
+// hoje. O nome é o completo: o arquivo vive no Drive, longe da tela onde o nome curto basta.
+//
+// CONTRATO: lista de array('pin_id', 'tipo', 'bytes', 'dt', 'valor', 'nucleo', 'cestante'), sem o
+// arquivo; null quando a consulta não roda.
+function comprovantes_a_enviar($limite = COMPROVANTES_POR_PASSADA)
+{
+	$sql = "SELECT p.pin_id, c.cpt_tipo, c.cpt_bytes, COALESCE(DATE(t.tra_dt), p.pin_dt) AS dt, ";
+	$sql.= "COALESCE((SELECT ABS(l.lan_valor) FROM lancamentos l JOIN contas co ON co.con_id = l.lan_con ";
+	$sql.= "AND co.con_tipo = 'cestante' WHERE l.lan_tra = p.pin_tra LIMIT 1), p.pin_valor) AS valor, ";
+	$sql.= "u.usr_nome_completo, u.usr_nome_curto, n.nuc_nome_curto ";
+	$sql.= "FROM pagamentos_informados p JOIN comprovantes_temporarios c ON c.cpt_pin = p.pin_id ";
+	$sql.= "JOIN usuarios u ON u.usr_id = p.pin_usr LEFT JOIN nucleos n ON n.nuc_id = u.usr_nuc ";
+	$sql.= "LEFT JOIN transacoes t ON t.tra_id = p.pin_tra ";
+	$sql.= "WHERE p.pin_situacao = 'aprovado' AND p.pin_drive IS NULL ";
+	$sql.= "AND p.pin_dt_decisao < NOW() - INTERVAL " . (int)MINUTOS_PARA_DESFAZER . " MINUTE ";
+	$sql.= "ORDER BY p.pin_dt_decisao, p.pin_id LIMIT " . max(0, (int)$limite);
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$lista = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$lista[] = array(
+			'pin_id'   => (int)$r['pin_id'],
+			'tipo'     => (string)$r['cpt_tipo'],
+			'bytes'    => (int)$r['cpt_bytes'],
+			'dt'       => (string)$r['dt'],
+			'valor'    => (float)$r['valor'],
+			'nucleo'   => $r['nuc_nome_curto'],
+			'cestante' => ($r['usr_nome_completo'] !== null && trim($r['usr_nome_completo']) !== '')
+			              ? $r['usr_nome_completo'] : $r['usr_nome_curto'],
+		);
+
+	return $lista;
+}
+
+
+// O LINK QUE O SCRIPT DEVOLVEU, se é mesmo um arquivo do Drive e cabe na coluna (varchar 300). Qualquer
+// outra resposta — a página de login do Google porque a implantação mudou, uma página de erro, um link de
+// outro lugar — é falha, e nunca vai para o pagamento.
+function link_do_drive($resposta)
+{
+	if (!is_array($resposta) || !isset($resposta['ok'], $resposta['url'])) return null;
+	if ($resposta['ok'] !== true || !is_string($resposta['url'])) return null;
+	$url = $resposta['url'];
+	if (strpos($url, 'https://drive.google.com/') !== 0 || strlen($url) > 300 || preg_match('/[\s"\'<>]/', $url)) return null;
+
+	return $url;
+}
+
+
+// O QUE FICA ANOTADO quando o envio falha, até 200 caracteres (pin_drive_erro).
+function erro_do_envio($resposta)
+{
+	if (is_array($resposta) && isset($resposta['erro']) && is_string($resposta['erro']) && trim($resposta['erro']) !== '')
+		$erro = $resposta['erro'];
+	else if (is_array($resposta) && isset($resposta['ok']) && $resposta['ok'] === true)
+		$erro = 'o script devolveu um link fora do Drive';
+	else if (is_array($resposta))
+		$erro = 'o script respondeu sem ok nem erro';
+	else
+		$erro = 'sem resposta do script';
+
+	return texto_informado($erro, 200);
+}
+
+
+// DEU CERTO: o link no aviso e no pagamento — só se o pagamento ainda não tem comprovante, e com o rastro
+// de quem aprovou, porque comprovante é descrição (edita_descricao_transacao()) e não mexe em saldo — e a
+// cópia sai. Numa transação: o que falhar desfaz tudo, a cópia fica e a noite seguinte tenta de novo; o
+// script devolve o mesmo link para o mesmo nome. O aviso que voltou a esperar conferência (um Desfazer
+// pela correção, no meio do envio) guarda o link e perde a cópia, como manda o spec (seção 5).
+function grava_envio_ao_drive($pin, $url)
+{
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+
+	$res = executa_sql("SELECT pin_tra, pin_usr_decisao FROM pagamentos_informados WHERE pin_id = " . prep_para_bd($pin) . " FOR UPDATE");
+	$r   = $res ? mysqli_fetch_array($res, MYSQLI_ASSOC) : null;
+	$ok  = (bool)$r;
+	if ($ok)
+		$ok = executa_sql("UPDATE pagamentos_informados SET pin_drive = " . prep_para_bd($url) . ", pin_drive_erro = NULL "
+		                . "WHERE pin_id = " . prep_para_bd($pin)) === true;
+	if ($ok && $r['pin_tra'] !== null)
+	{
+		$quem = ($r['pin_usr_decisao'] !== null) ? prep_para_bd((int)$r['pin_usr_decisao']) : "NULL";
+		$ok = executa_sql("UPDATE transacoes SET tra_comprovante = " . prep_para_bd($url) . ", tra_usr_alteracao = $quem, "
+		                . "tra_dt_alteracao = NOW() WHERE tra_id = " . prep_para_bd((int)$r['pin_tra'])
+		                . " AND (tra_comprovante IS NULL OR tra_comprovante = '')") === true;
+	}
+	if ($ok) $ok = executa_sql("DELETE FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($pin)) === true;
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+
+	return (bool)$ok;
+}
+
+
+// A PASSADA. Cada aviso tem a sua transação: o que já foi fica gravado, e uma queda no meio deixa o resto
+// para a noite seguinte. $envia é quem fala com o Google — envia_ao_drive(), ou o transporte falso do
+// teste —, e recebe array('nucleo', 'mes', 'nome', 'tipo', 'conteudo' em base64).
+//
+// Na falha, a cópia fica, a tentativa soma 1 e o erro fica anotado: é o que o bloco de aprovação mostra
+// a partir da segunda (envios_atrasados()), e o que o cron escreve no STDERR.
+//
+// CONTRATO: array('enviados' => int, 'falhas' => lista de array('pin_id', 'erro'), 'parou' => bool —
+// três falhas seguidas encerraram a passada antes do fim da lista); null quando a lista não carrega.
+function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null)
+{
+	$lista = comprovantes_a_enviar($limite);
+	if ($lista === null) return null;
+	if ($envia === null) $envia = 'envia_ao_drive';
+
+	$enviados = 0;
+	$falhas   = array();
+	$seguidas = 0;
+	$parou    = false;
+	foreach ($lista as $a)
+	{
+		if ($seguidas >= FALHAS_SEGUIDAS_PARA_PARAR) { $parou = true; break; }
+
+		$nome = nome_do_comprovante($a);
+		$res  = executa_sql("SELECT cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = " . prep_para_bd($a['pin_id']));
+		$r    = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+		$resposta = $r
+			? call_user_func($envia, array('nucleo' => $nome['nucleo'], 'mes' => $nome['mes'], 'nome' => $nome['nome'],
+			                               'tipo' => $a['tipo'], 'conteudo' => base64_encode($r[0])))
+			: array('ok' => false, 'erro' => 'a cópia não foi lida do banco');
+		unset($r);
+
+		$url = link_do_drive($resposta);
+		if ($url !== null && grava_envio_ao_drive($a['pin_id'], $url)) { $enviados++; $seguidas = 0; continue; }
+
+		$erro = ($url !== null) ? 'o arquivo foi ao Drive, mas o link não foi gravado' : erro_do_envio($resposta);
+		executa_sql("UPDATE pagamentos_informados SET pin_drive_tentativas = LEAST(pin_drive_tentativas + 1, 255), "
+		          . "pin_drive_erro = " . prep_para_bd($erro) . " WHERE pin_id = " . prep_para_bd($a['pin_id']));
+		$falhas[] = array('pin_id' => $a['pin_id'], 'erro' => $erro);
+		$seguidas++;
+	}
+
+	return array('enviados' => $enviados, 'falhas' => $falhas, 'parou' => $parou);
+}
+
+
+// O CORPO DO POST que o script do Google recebe: o segredo sem espaços nas pontas, a pasta do núcleo, o
+// mês, o nome, o tipo e o arquivo em base64. Sem a pasta do núcleo, ela vai vazia e o script recusa: o
+// arquivo nunca cai solto na pasta dos comprovantes.
+//
+// CONTRATO: o JSON (string); false quando não vira JSON.
+function corpo_do_envio($envio, $segredo)
+{
+	return json_encode(array('segredo' => trim((string)$segredo),
+	                         'nucleo'  => isset($envio['nucleo']) ? $envio['nucleo'] : '',
+	                         'mes'     => $envio['mes'], 'nome' => $envio['nome'],
+	                         'tipo'    => $envio['tipo'], 'conteudo' => $envio['conteudo']));
+}
+
+
+// O ENVIO DE VERDADE ao script do Google: POST JSON com o segredo, prazo de 60 s. O Apps Script responde
+// 302 para outro endereço, de onde se lê a resposta com GET — o curl faz isso sozinho ao seguir o
+// redirecionamento de um POST. Só https, na ida e nos redirecionamentos.
+//
+// CONTRATO: a resposta do script decodificada (array); na falha de rede, de prazo ou de formato,
+// array('ok' => false, 'erro' => o motivo), para o motivo chegar ao e-mail do cron e ao bloco.
+function envia_ao_drive($envio, $url = null, $segredo = null)
+{
+	if ($url === null)     $url     = defined('DRIVE_SCRIPT_URL')     ? DRIVE_SCRIPT_URL     : '';
+	if ($segredo === null) $segredo = defined('DRIVE_SCRIPT_SEGREDO') ? DRIVE_SCRIPT_SEGREDO : '';
+	if (!comprovantes_ligados($url, $segredo)) return array('ok' => false, 'erro' => 'endereço ou segredo do script vazios');
+	$url = trim($url);
+	if (stripos($url, 'https://') !== 0)  return array('ok' => false, 'erro' => 'o endereço do script tem de ser https');
+	if (!function_exists('curl_init'))   return array('ok' => false, 'erro' => 'o PHP não tem curl');
+
+	$corpo = corpo_do_envio($envio, $segredo);
+	if ($corpo === false) return array('ok' => false, 'erro' => 'o envio não virou JSON');
+
+	$ch = curl_init($url);
+	$opcoes = array(
+		CURLOPT_POST           => true,
+		CURLOPT_POSTFIELDS     => $corpo,
+		CURLOPT_HTTPHEADER     => array('Content-Type: application/json'),
+		CURLOPT_RETURNTRANSFER => true,
+		CURLOPT_FOLLOWLOCATION => true,
+		CURLOPT_MAXREDIRS      => 3,
+		CURLOPT_CONNECTTIMEOUT => 15,
+		CURLOPT_TIMEOUT        => 60,
+	);
+	if (defined('CURLOPT_PROTOCOLS_STR')) { $opcoes[CURLOPT_PROTOCOLS_STR] = 'https'; $opcoes[CURLOPT_REDIR_PROTOCOLS_STR] = 'https'; }
+	else                                  { $opcoes[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS; $opcoes[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTPS; }
+	curl_setopt_array($ch, $opcoes);
+
+	$resposta = curl_exec($ch);
+	$codigo   = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+	$falha    = curl_errno($ch) ? 'curl ' . curl_errno($ch) . ': ' . curl_error($ch) : '';
+	unset($ch);
+
+	if (!is_string($resposta)) return array('ok' => false, 'erro' => $falha !== '' ? $falha : 'sem resposta do script');
+	$j = json_decode($resposta, true);
+	if (!is_array($j)) return array('ok' => false, 'erro' => 'resposta que não é JSON (HTTP ' . $codigo . ')');
+
+	return $j;
+}
+
+
+// OS COMPROVANTES QUE A PASSADA DA NOITE LEVOU AO DRIVE, dos pagamentos de uma pessoa: o Saldo de quem
+// pagou mostra "comprovante guardado" no lugar desses links, que abrem só para quem tem a pasta — para os
+// outros, levariam à página do Google que pede acesso. O link que alguém pôs à mão continua link.
+//
+// CONTRATO: array(tra_id => link); null quando o id não serve ou a consulta não roda.
+function comprovantes_guardados_de($usr_id)
+{
+	$usr = id_informado($usr_id);
+	if (!$usr) return null;
+
+	$res = executa_sql("SELECT pin_tra, pin_drive FROM pagamentos_informados WHERE pin_usr = " . prep_para_bd($usr)
+	                 . " AND pin_tra IS NOT NULL AND pin_drive IS NOT NULL");
+	if (!$res) return null;
+
+	$guardados = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC)) $guardados[(int)$r['pin_tra']] = (string)$r['pin_drive'];
+
+	return $guardados;
+}

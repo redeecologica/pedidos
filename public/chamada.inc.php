@@ -88,3 +88,21 @@ function prazo_contabil_valido($cha_dt_prazo_contabil, $cha_dt_entrega)
 
 	return date('Y-m-d', $prazo) > date('Y-m-d', $entrega);
 }
+
+
+// Se a chamada nova deste tipo leva o acréscimo do núcleo (taxa_nucleo.inc.php).
+//
+// A chamada COPIA o valor quando é criada, como já copia a taxa padrão do tipo, e guarda a
+// própria cópia: mudar o tipo depois não reescreve as chamadas que já existem, e a tela da
+// chamada pode desligar o acréscimo de uma chamada só.
+//
+// CONTRATO: 1 ou 0; null quando o tipo não existe ou a consulta não roda.
+function aplica_taxa_nucleo_do_tipo($prodt_id)
+{
+	$res = executa_sql("SELECT prodt_aplica_taxa_nucleo FROM produtotipos WHERE prodt_id = " . prep_para_bd($prodt_id));
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$r) return null;
+
+	return ((int)$r['prodt_aplica_taxa_nucleo'] === 1) ? 1 : 0;
+}
