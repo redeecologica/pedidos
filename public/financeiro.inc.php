@@ -3753,6 +3753,10 @@ function lanca_movimento_nucleo($nuc_id, $tipo, $dt, $valor, $con_contraparte, $
 	);
 	$historico = isset($extras['historico']) && (is_string($extras['historico']) || is_int($extras['historico']))
 	           ? trim((string)$extras['historico']) : '';
+	// O QUE CAI NA CONTA DE PASSAGEM PEDE DESCRIÇÃO (05/12/2026): o custo da Rede pago pelo núcleo (e o repasse feito
+	// direto para a passagem) só se casa com a despesa da Rede se disser o que foi pago — a mesma regra do pagamento de
+	// cestante, em registra_pagamento(). Antes de a descrição vazia virar o rótulo do tipo.
+	if (falta_descricao_da_despesa_da_rede($con_contraparte, $historico)) return null;
 	if ($historico === '') $historico = $rotulo_padrao[$tipo];
 
 	$campos = array(

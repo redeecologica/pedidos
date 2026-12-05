@@ -2320,7 +2320,8 @@ $espacos_fdd  = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pa
 verifica("pagamento para a conta de passagem sem descrição não é registrado",
     $tem_fdd && !$sem_desc_fdd && !$espacos_fdd && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_fdd);
 $tra_pas_c = registra_pagamento($usr_t, '2026-10-15 00:00:00', 30.00, $con_pas, '', '', 'despesa da Rede paga pelo cestante (teste)');
-$tra_pas_n = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-15', 50.00, $con_pas);
+$tra_pas_n = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-15', 50.00, $con_pas,
+    array('historico' => 'repasse para o apoio logístico (teste)'));
 $tra_pas_d = lanca_despesa_da_rede('2026-10-15', 'logistica', 80.00, $con_pas, 'apoio logístico pago por núcleo e cestante',
     sugere_rateio(80.00, 'igual'));
 $saldo_pas_depois = saldo_da_conta($con_pas);
@@ -2340,7 +2341,8 @@ verifica("conta_de_passagem() acha a conta pela chave",
     $tem_cp && conta_de_passagem() === $con_pas, $tem_cp ? var_export(conta_de_passagem(), true) : 'não existe');
 
 $pos_pas_a = posicao_da_rede();
-$tra_pas_r = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-16', 50.00, $con_pas);
+$tra_pas_r = ($nuc_pas === null) ? null : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-16', 50.00, $con_pas,
+    array('historico' => 'repasse para um custo da Rede (teste)'));
 $pos_pas_d = posicao_da_rede();
 $pas_no_caixa = false;
 foreach ((array)(is_array($pos_pas_d) ? $pos_pas_d['caixa']['contas'] : array()) as $c)
@@ -2403,17 +2405,31 @@ verifica("custo da Rede pago pelo núcleo vira repasse para a conta de passagem,
     && abs((saldo_da_conta($con_pas) - $pas_antes_cr) + 30.00) < 0.005,
     var_export(array($tra_cr, $pernas_cr), true));
 
+// CUSTO DA REDE PEDE DESCRIÇÃO (05/12/2026), como o pagamento de cestante para a passagem: a Rede só casa o custo com
+// a despesa se souber o que foi pago. Vale para todo lançamento do caixa que cai na conta de passagem.
+$tra_antes_crd = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
+$cr_sem_desc = ($nuc_pas === null) ? 'sem núcleo'
+    : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 7.00, $con_banco_pas, array('favorecido' => 'Beltrano'));
+$cr_espacos  = ($nuc_pas === null) ? 'sem núcleo'
+    : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 7.00, $con_banco_pas, array('historico' => '   '));
+$rp_sem_desc = ($nuc_pas === null) ? 'sem núcleo'
+    : lanca_movimento_nucleo($nuc_pas, 'repasse', '2026-10-18', 7.00, $con_pas);
+verifica("custo da Rede pago pelo núcleo (ou repasse para a passagem) sem descrição é recusado, e nada é gravado",
+    $cr_sem_desc === null && $cr_espacos === null && $rp_sem_desc === null
+    && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_crd,
+    var_export(array($cr_sem_desc, $cr_espacos, $rp_sem_desc), true));
+
 // Sem a conta de passagem (a chave fora do lugar), o custo da Rede é recusado, e a conta de banco
 // mandada junto não vira destino no lugar dela. Com a chave de volta, o mesmo lançamento passa: é
 // a falta da conta que recusa, e não o tipo.
 $banco_antes_sem = saldo_da_conta($con_banco_pas);
 executa_sql("UPDATE contas SET con_chave = NULL WHERE con_id = $con_pas");
 $tra_cr_sem = ($nuc_pas === null) ? 'sem núcleo'
-            : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, $con_banco_pas, array());
+            : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, $con_banco_pas, array('historico' => 'custo da Rede de teste'));
 $banco_depois_sem = saldo_da_conta($con_banco_pas);
 executa_sql("UPDATE contas SET con_chave = 'rede_passagem' WHERE con_id = $con_pas");
 $tra_cr_volta = ($nuc_pas === null) ? null
-              : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, $con_banco_pas, array());
+              : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 5.00, $con_banco_pas, array('historico' => 'custo da Rede de teste'));
 verifica("sem a conta de passagem, o custo da Rede pago pelo núcleo é recusado sem cair no banco mandado junto, e com ela de volta passa",
     $tra_cr_sem === null && abs($banco_depois_sem - $banco_antes_sem) < 0.005 && $tra_cr_volta,
     var_export(array($tra_cr_sem, $tra_cr_volta), true));
@@ -2426,7 +2442,7 @@ $pas_antes_arq   = saldo_da_conta($con_pas);
 $banco_antes_arq = saldo_da_conta($con_banco_pas);
 executa_sql("UPDATE contas SET con_archive = 1 WHERE con_id = $con_pas");
 $tra_cr_arq = ($nuc_pas === null) ? 'sem núcleo'
-            : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 6.00, $con_banco_pas, array());
+            : lanca_movimento_nucleo($nuc_pas, 'custo_rede', '2026-10-18', 6.00, $con_banco_pas, array('historico' => 'custo da Rede de teste'));
 executa_sql("UPDATE contas SET con_archive = 0 WHERE con_id = $con_pas");
 verifica("com a conta de passagem arquivada, o custo da Rede pago pelo núcleo é recusado, e nada cai no banco mandado junto",
     $tra_cr_arq === null
@@ -6347,7 +6363,8 @@ verifica("lancamento com perna em dois nucleos: nenhum dos dois apaga, so a Rede
 verifica("conta de cestante sem cadastro conta como de outro nucleo", $t_fant > 0 && !$fant_a);
 
 $con_pas_ap = conta_de_passagem();
-$t_pas4 = $con_pas_ap ? lanca_movimento_nucleo($nuc_a, 'repasse', '2026-10-15 12:00:00', 10.00, $con_pas_ap) : null;
+$t_pas4 = $con_pas_ap ? lanca_movimento_nucleo($nuc_a, 'repasse', '2026-10-15 12:00:00', 10.00, $con_pas_ap,
+    array('historico' => 'repasse para um custo da Rede (teste)')) : null;
 if ($t_pas4)   // o mesmo repasse para a conta de passagem que a suíte faz na linha ~2256
     verifica("perna na conta de passagem marca o par",
         $tem_ap && apagaveis(array($t_pas4), '2026-12-01')[$t_pas4]['par_de_passagem'] === true

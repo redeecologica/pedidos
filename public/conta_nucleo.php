@@ -160,14 +160,21 @@
       // quando não há produtor com conta aberta — e aí a recusa parece defeito.
       $sem_produtor = ($tipo === 'pagamento_produtor')
                    && !count((array)contas_de_destino_do_tipo('produtor'));
+      // O custo da Rede sem descrição tem recusa própria (05/12/2026): a Rede só o casa com a despesa se souber o que
+      // foi pago, e lanca_movimento_nucleo() recusa sem ela.
+      $hist_mv = request_get("mv_historico", "");
+      $sem_descricao_cr = ($tipo === 'custo_rede')
+                       && trim((is_string($hist_mv) || is_int($hist_mv)) ? (string)$hist_mv : '') === '';
 
       adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
           $tra ? "Lançamento registrado."
                : ($sem_produtor
                    ? "Nenhum produtor tem conta aberta, então não há como registrar pagamento"
                    . " a produtor. Quem abre essas contas é a administração, na tela de Contas."
-                   : "Não foi possível registrar. Confira a data, o valor, a conta de destino"
-                   . " e — se for despesa — a categoria."));
+                   : ($sem_descricao_cr
+                       ? "Não registrado. Custo da Rede pago pelo núcleo: escreva na descrição o que foi pago."
+                       : "Não foi possível registrar. Confira a data, o valor, a conta de destino"
+                       . " e — se for despesa — a categoria.")));
 
       // O POST-redirect-GET existe para um F5 não relançar — numa tela de dinheiro
       // isso não é incômodo, é dano. Mas RECUSA não gravou nada, então não há reenvio
@@ -452,7 +459,7 @@
 
       <div class="row" style="margin-top:10px;">
         <div class="col-sm-6">
-          <label for="mv_historico">Descrição <small class="text-muted">(opcional)</small></label>
+          <label for="mv_historico">Descrição <small class="text-muted" id="mv_historico_nota">(opcional)</small></label>
           <input type="text" id="mv_historico" class="form-control" name="mv_historico" maxlength="200" value="<?php echo(h(rasc($rascunho, 'historico'))); ?>" />
         </div>
         <div class="col-sm-6">
@@ -498,6 +505,13 @@
     mostra('bloco_produtor',    v === 'pagamento_produtor');
 
     if (rotulo) rotulo.innerHTML = (v === 'receita') ? 'De quem veio' : 'Quem recebeu';
+
+    // NO CUSTO DA REDE A DESCRIÇÃO É OBRIGATÓRIA (05/12/2026): o rótulo diz, e o exemplo pede o que foi pago. Quem
+    // exige é o servidor, que recusa com o pedido; o campo não leva "required", como em Pagamentos Cestantes.
+    var nota = document.getElementById('mv_historico_nota');
+    var hist = document.getElementById('mv_historico');
+    if (nota) nota.textContent = (v === 'custo_rede') ? '(obrigatória: o que foi pago)' : '(opcional)';
+    if (hist) hist.placeholder = (v === 'custo_rede') ? 'ex.: táxi da logística de 28/11' : '';
 
     // O EXEMPLO DO CAMPO ACOMPANHA O RÓTULO. "Motorista, loja" é de quem recebe numa
     // despesa; numa receita o campo pergunta de onde o dinheiro veio, e um exemplo de
