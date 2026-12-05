@@ -69,7 +69,8 @@
               $lido = is_array($anexo)
                   ? comprovante_do_envio(isset($anexo['tipo']) ? $anexo['tipo'] : null, isset($anexo['conteudo']) ? $anexo['conteudo'] : null)
                   : comprovante_do_envio(null, null);
-          $r = informa_pagamento($campo('valor'), $campo('dia'), $campo('obs'), null, null, $lido);
+          $r = informa_pagamento($campo('valor'), $campo('dia'), $campo('obs'), null, null, $lido, null,
+                                $campo('destino'), $campo('despesa'));
           if ($r['ok']) adiciona_mensagem_status(MSG_TIPO_SUCESSO, $r['mensagem']);
           responde_informar(200, array('ok' => (bool)$r['ok'], 'mensagem' => $r['mensagem']));
       }

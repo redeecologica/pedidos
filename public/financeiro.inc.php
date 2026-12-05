@@ -2318,6 +2318,23 @@ if (!defined('LIMITE_AVISOS_AGUARDANDO'))  define('LIMITE_AVISOS_AGUARDANDO', 5)
 if (!defined('AVISOS_DECIDIDOS_NA_LISTA')) define('AVISOS_DECIDIDOS_NA_LISTA', 10);
 
 
+// O DESTINO DE QUEM INFORMA (05/12/2026): a lista de contas_de_destino_por_grupo() com o núcleo do cadastro da
+// pessoa em foco, sem os outros núcleos — o cestante paga ao núcleo dele, à Rede, a um produtor, ou paga uma
+// despesa da Rede (a conta de passagem). Mesma ordem da lista de quem aprova.
+//
+// CONTRATO: array de grupos ('titulo', 'chave', 'contas' => con_id => rótulo), ou null quando a pessoa não existe
+// ou uma consulta não roda.
+function destinos_do_informe($usr_id)
+{
+	if (!is_numeric($usr_id) || (int)$usr_id <= 0) return null;
+	$res = executa_sql("SELECT usr_nuc FROM usuarios WHERE usr_id = " . prep_para_bd((int)$usr_id));
+	$row = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+	if (!$row) return null;
+	$grupos = contas_de_destino_por_grupo((int)$row[0]);
+	if ($grupos === null) return null;
+	return array_values(array_filter($grupos, function ($g) { return $g['chave'] !== 'nucleos'; }));
+}
+
 // QUEM PAGOU INFORMA O PAGAMENTO. A pessoa é a da sessão. Cada conferência que falha devolve a sua
 // mensagem e não grava nada, na ordem da tela: primeiro se a pessoa pode, depois o que ela digitou.
 //
@@ -2333,7 +2350,8 @@ if (!defined('AVISOS_DECIDIDOS_NA_LISTA')) define('AVISOS_DECIDIDOS_NA_LISTA', 1
 // transação de outro, que não é nossa para desfazer, o aviso sai por DELETE.
 //
 // CONTRATO: array('ok' => bool, 'mensagem' => string, 'pin_id' => int|null).
-function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos = null, $comprovante = null, $exige = null)
+function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos = null, $comprovante = null, $exige = null,
+                           $destino_txt = null, $despesa_txt = null)
 {
 	$saida = function ($ok, $mensagem, $pin_id = null) {
 		return array('ok' => $ok, 'mensagem' => $mensagem, 'pin_id' => $pin_id);
@@ -2352,6 +2370,23 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 		return $saida(false, "Confira o dia: use dd/mm/aaaa, de "
 			. date('d/m/Y', strtotime(substr(DATA_CORTE_FINANCEIRO, 0, 10))) . " até hoje.");
 
+	// O DESTINO (05/12/2026): para onde foi o dinheiro, obrigatório e na lista de quem informa
+	// (destinos_do_informe()): o caixa do núcleo dele, as contas da Rede, a despesa da Rede e os produtores. A
+	// despesa da Rede é a conta de passagem, e aí a pessoa diz o que pagou; com outro destino, o texto é ignorado.
+	$destinos = destinos_do_informe($usr);
+	if ($destinos === null) return $saida(false, $nao_guardou);
+	$chave_do = array();
+	foreach ($destinos as $g) foreach ($g['contas'] as $con_id => $rotulo) $chave_do[(string)$con_id] = $g['chave'];
+	$destino = (is_string($destino_txt) || is_int($destino_txt)) ? trim((string)$destino_txt) : '';
+	if ($destino === '' || !ctype_digit($destino) || !isset($chave_do[$destino]))
+		return $saida(false, "Escolha para onde foi o dinheiro.");
+	$despesa = '';
+	if ($chave_do[$destino] === 'passagem')
+	{
+		$despesa = texto_informado($despesa_txt, 200);
+		if ($despesa === '') return $saida(false, "Diga o que você pagou pela Rede.");
+	}
+
 	if ($exige === null) $exige = comprovantes_ligados();
 	$anexo = (is_array($comprovante) && !empty($comprovante['ok']) && isset($comprovante['tipo'], $comprovante['bytes'])
 	          && is_string($comprovante['tipo']) && is_string($comprovante['bytes'])) ? $comprovante : null;
@@ -2368,9 +2403,10 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 			. "Espere a conferência ou cancele um deles.");
 
 	$obs = texto_informado($obs, 400);
-	$sql = "INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_obs) VALUES (";
+	$sql = "INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_obs, pin_destino, pin_despesa) VALUES (";
 	$sql.= prep_para_bd($usr) . ", " . prep_para_bd(number_format($valor, 2, '.', '')) . ", " . prep_para_bd($dia) . ", ";
-	$sql.= ($obs === '' ? "NULL" : prep_para_bd($obs)) . ")";
+	$sql.= ($obs === '' ? "NULL" : prep_para_bd($obs)) . ", " . prep_para_bd((int)$destino) . ", ";
+	$sql.= ($despesa === '' ? "NULL" : prep_para_bd($despesa)) . ")";
 
 	global $conn_link, $financeiro_em_transacao;
 	$nossa = empty($financeiro_em_transacao);
@@ -2455,8 +2491,19 @@ function avisos_do_cestante($usr_id)
 	        . "p.pin_dt_decisao, (SELECT l.lan_valor FROM lancamentos l JOIN contas c ON c.con_id = l.lan_con "
 	        . "AND c.con_tipo = 'cestante' WHERE l.lan_tra = p.pin_tra LIMIT 1) AS tra_valor, "
 	        . "(SELECT DATE(t.tra_dt) FROM transacoes t WHERE t.tra_id = p.pin_tra) AS tra_dt, "
-	        . "EXISTS(SELECT 1 FROM comprovantes_temporarios ct WHERE ct.cpt_pin = p.pin_id) AS tem_copia, p.pin_drive";
+	        . "EXISTS(SELECT 1 FROM comprovantes_temporarios ct WHERE ct.cpt_pin = p.pin_id) AS tem_copia, p.pin_drive, "
+	        . "p.pin_destino, p.pin_despesa";
 	$de = "FROM pagamentos_informados p WHERE p.pin_usr = " . prep_para_bd($usr);
+
+	// O rótulo do destino informado, pela lista plana (uma consulta por chamada). A conta de passagem é "despesa da
+	// Rede"; destino que saiu da lista (conta arquivada) ou lista que não carregou fica sem rótulo.
+	$plana = contas_de_destino();
+	$passagem = conta_de_passagem();
+	$rotulo_do_destino = function ($con) use ($plana, $passagem) {
+		if ($con === null) return null;
+		if ($passagem && (int)$con === (int)$passagem) return 'despesa da Rede';
+		return (is_array($plana) && isset($plana[(int)$con])) ? (string)$plana[(int)$con] : null;
+	};
 
 	$lista = array();
 	foreach (array(
@@ -2481,6 +2528,11 @@ function avisos_do_cestante($usr_id)
 				'tra_dt'      => $r['tra_dt'],
 				'tem_copia'   => (int)$r['tem_copia'] === 1,
 				'drive'       => ($r['pin_drive'] === null || $r['pin_drive'] === '') ? null : (string)$r['pin_drive'],
+				// o destino que a pessoa informou (05/12/2026), o que pagou e o rótulo da lista plana; a conta de
+				// passagem aparece como "despesa da Rede". Avisos de antes não têm destino (null).
+				'destino'     => $r['pin_destino'] === null ? null : (int)$r['pin_destino'],
+				'despesa'     => ($r['pin_despesa'] === null || $r['pin_despesa'] === '') ? null : (string)$r['pin_despesa'],
+				'destino_rotulo' => $rotulo_do_destino($r['pin_destino']),
 			);
 	}
 
@@ -2869,6 +2921,7 @@ function avisos_aguardando_por_nucleo()
 function avisos_aguardando($nuc_id, $usr_id = null)
 {
 	$sql = "SELECT p.pin_id, p.pin_usr, u.usr_nome_curto, p.pin_valor, p.pin_dt, p.pin_obs, p.pin_dt_registro, p.pin_drive, ";
+	$sql.= "p.pin_destino, p.pin_despesa, ";
 	$sql.= "EXISTS(SELECT 1 FROM comprovantes_temporarios ct WHERE ct.cpt_pin = p.pin_id) AS tem_copia ";
 	$sql.= "FROM pagamentos_informados p JOIN usuarios u ON u.usr_id = p.pin_usr ";
 	$sql.= "WHERE p.pin_situacao = 'aguardando' ";
@@ -2901,6 +2954,9 @@ function avisos_aguardando($nuc_id, $usr_id = null)
 			'dt_registro'    => $r['pin_dt_registro'],
 			'tem_copia'      => (int)$r['tem_copia'] === 1,
 			'drive'          => ($r['pin_drive'] === null || $r['pin_drive'] === '') ? null : (string)$r['pin_drive'],
+			// o destino que quem pagou informou (05/12/2026) e o que pagou; avisos de antes não têm (null)
+			'destino'        => $r['pin_destino'] === null ? null : (int)$r['pin_destino'],
+			'despesa'        => ($r['pin_despesa'] === null || $r['pin_despesa'] === '') ? null : (string)$r['pin_despesa'],
 		);
 
 	return $lista;

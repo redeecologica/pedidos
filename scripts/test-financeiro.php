@@ -6633,9 +6633,15 @@ verifica("saldo que nao se calculou nao vira em dia", texto_do_saldo(null) === "
 // ---- pagamento informado (etapa 1): o aviso de quem pagou, fora do razão até ser aprovado ----
 // Spec: docs/superpowers/specs/2026-11-30-pagamento-informado-design.md
 echo "\npagamento informado: esquema\n";
-verifica("pagamentos_informados existe com as 14 colunas",
+verifica("pagamentos_informados existe com as 16 colunas",
     (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
-                        AND table_name = 'pagamentos_informados'") === 14);
+                        AND table_name = 'pagamentos_informados'") === 16);
+// O DESTINO INFORMADO (05/12/2026, bd/migracao-destino-no-informe.sql): o con_id que a pessoa escolheu e o que ela
+// pagou, quando é despesa da Rede. As duas aceitam NULL: os avisos de antes não têm.
+verifica("o destino e o que pagou: pin_destino como contas.con_id e pin_despesa até 200, os dois aceitando NULL",
+    valor_escalar("SELECT GROUP_CONCAT(CONCAT(column_name, ' ', column_type, ' ', is_nullable) ORDER BY ordinal_position SEPARATOR '|')
+                   FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'pagamentos_informados'
+                   AND column_name IN ('pin_destino', 'pin_despesa')") === 'pin_destino mediumint(6) unsigned YES|pin_despesa varchar(200) YES');
 verifica("o aviso nasce aguardando",
     valor_escalar("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE()
                    AND table_name = 'pagamentos_informados' AND column_name = 'pin_situacao'") === 'aguardando');
@@ -6737,7 +6743,21 @@ echo "\npagamento informado: informar, cancelar e a lista\n";
 $tem_inf = function_exists('informa_pagamento') && function_exists('cancela_aviso') && function_exists('avisos_do_cestante');
 // A etapa 2 desligada de propósito (null, false): o settings.php local pode ter o script do Drive, e estes
 // testes são os do aviso sem arquivo. O comprovante tem a seção dele, mais abaixo.
-$inf = function ($v, $d, $o = '') use ($tem_inf, $lista_pi) { return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', $lista_pi, null, false) : array('ok' => null, 'mensagem' => ''); };
+// O DESTINO (05/12/2026): quem informa diz para onde foi o dinheiro, numa lista dele — o caixa do núcleo dele, as
+// contas da Rede, a despesa da Rede (a conta de passagem) e os produtores; os outros núcleos não. É obrigatório: os
+// testes que não são do destino informam uma conta da Rede ($dest_ok); $dest = false quer dizer "o de sempre".
+$tem_dest = function_exists('destinos_do_informe');
+$grupos_pa = $tem_dest ? destinos_do_informe($ces_pa) : null;
+$primeira_de = function ($grupos, $chave) {
+    foreach ((array)$grupos as $g) if ($g['chave'] === $chave) foreach ($g['contas'] as $id => $r) return (string)$id;
+    return null;
+};
+$dest_ok  = $primeira_de($grupos_pa, 'rede');
+$dest_pas = $primeira_de($grupos_pa, 'passagem');
+$inf = function ($v, $d, $o = '', $dest = false, $desp = null) use ($tem_inf, $lista_pi, &$dest_ok) {
+    return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', $lista_pi, null, false, $dest === false ? $dest_ok : $dest, $desp)
+                    : array('ok' => null, 'mensagem' => '');
+};
 $hoje_br = date('d/m/Y');
 $como_pi($ces_pa, $nuc_pa);
 $tra_antes_pi = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
@@ -6824,6 +6844,65 @@ verifica("o confirmado diferente usa a mesma regra da linha do aviso",
     function_exists('aviso_confirmado_diferente') && aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 40.0, 'tra_dt' => '2026-11-28')))
     && !aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 50.004, 'tra_dt' => '2026-11-28'))));
 $_SESSION = $sessao_pi;
+
+echo "\npagamento informado: o destino\n";
+$chaves_de = function ($grupos) { return array_map(function ($g) { return $g['chave']; }, (array)$grupos); };
+$pos_de = function ($chaves, $c) { $i = array_search($c, $chaves, true); return $i === false ? -1 : $i; };
+$ch_pa = $chaves_de($grupos_pa);
+verifica("o destino do informe: o caixa do núcleo, as contas da Rede, a despesa da Rede e os produtores, sem os outros núcleos",
+    is_array($grupos_pa) && !in_array('nucleos', $ch_pa, true) && $pos_de($ch_pa, 'nucleo_em_foco') === 0
+    && $pos_de($ch_pa, 'rede') > 0 && $pos_de($ch_pa, 'passagem') > $pos_de($ch_pa, 'rede')
+    && $pos_de($ch_pa, 'produtores') > $pos_de($ch_pa, 'passagem') && $dest_ok !== null && $dest_pas !== null,
+    json_encode($ch_pa));
+$grupos_pb = $tem_dest ? destinos_do_informe($ces_pb) : null;
+verifica("cestante de núcleo sem caixa: a lista começa nas contas da Rede",
+    is_array($grupos_pb) && count($grupos_pb) && $grupos_pb[0]['chave'] === 'rede', json_encode($chaves_de($grupos_pb)));
+verifica("pessoa que não existe não tem lista", $tem_dest && destinos_do_informe(999999999) === null);
+
+// Uma pessoa só deste bloco, no núcleo A: os avisos daqui não entram no limite nem nas contas das seções seguintes
+// (e saem cancelados no fim).
+$ces_pd = $pessoa_pi('picesd', $nuc_pa);
+$como_pi($ces_pd, $nuc_pa);
+$cx_pb  = conta_do_nucleo($nuc_pb) ?: cria_conta('nucleo', array('con_nuc' => $nuc_pb, 'con_nome' => 'Caixa informado B'));
+$avisos_pd = function () use ($ces_pd) { return (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pd); };
+$pin_de = function ($r) { return !empty($r['ok']) ? (int)$r['pin_id'] : 0; };
+$coluna = function ($pin, $c) { return valor_escalar("SELECT $c FROM pagamentos_informados WHERE pin_id = " . (int)$pin); };
+$d1 = $inf('10,00', $hoje_br, '', $dest_ok);
+verifica("informar com uma conta da Rede grava o destino, e o que pagou fica vazio",
+    $dest_ok !== null && $pin_de($d1) > 0 && (string)$coluna($pin_de($d1), 'pin_destino') === (string)$dest_ok
+    && $coluna($pin_de($d1), 'pin_despesa') === null, json_encode($d1));
+$d2 = $inf('11,00', $hoje_br, '', $dest_pas, '  táxi da   logística ');
+verifica("a despesa da Rede grava o destino e o que pagou, limpo",
+    $pin_de($d2) > 0 && (string)$coluna($pin_de($d2), 'pin_destino') === (string)$dest_pas
+    && $coluna($pin_de($d2), 'pin_despesa') === 'táxi da logística', json_encode($d2));
+$d3 = $inf('12,00', $hoje_br, '', $dest_ok, 'não é despesa');
+verifica("o que pagou, com destino que não é a despesa da Rede, é ignorado",
+    $dest_ok !== null && $pin_de($d3) > 0 && (string)$coluna($pin_de($d3), 'pin_destino') === (string)$dest_ok && $coluna($pin_de($d3), 'pin_despesa') === null, json_encode($d3));
+$n_pd = $avisos_pd();
+$d4 = $inf('13,00', $hoje_br, '', $dest_pas, '   ');
+verifica("despesa da Rede sem dizer o que pagou é recusada, e nada é gravado",
+    empty($d4['ok']) && $d4['mensagem'] === 'Diga o que você pagou pela Rede.' && $avisos_pd() === $n_pd, json_encode($d4));
+$recusas = array();
+foreach (array('outro núcleo' => (string)$cx_pb, 'inventado' => '999999', 'vazio' => '', 'nulo' => null, 'texto' => 'abc') as $k => $dest)
+{
+    $r = $inf('14,00', $hoje_br, '', $dest);
+    if (!empty($r['ok']) || $r['mensagem'] !== 'Escolha para onde foi o dinheiro.') $recusas[$k] = $r;
+}
+verifica("destino de outro núcleo, inventado, vazio, nulo ou texto é recusado, e nada é gravado",
+    $tem_dest && !count($recusas) && $avisos_pd() === $n_pd, json_encode($recusas));
+$do_pin = function ($lista, $pin) { foreach ((array)$lista as $a) if ((int)$a['pin_id'] === (int)$pin) return $a; return null; };
+$plana = contas_de_destino();
+$l1 = $do_pin(avisos_do_cestante($ces_pd), $pin_de($d1));
+$l2 = $do_pin(avisos_do_cestante($ces_pd), $pin_de($d2));
+verifica("Seus avisos trazem o destino, o que pagou e o rótulo (a despesa da Rede como 'despesa da Rede')",
+    $l1 && $l2 && $l1['destino'] === (int)$dest_ok && $l1['despesa'] === null && $l1['destino_rotulo'] === $plana[(int)$dest_ok]
+    && $l2['destino'] === (int)$dest_pas && $l2['despesa'] === 'táxi da logística' && $l2['destino_rotulo'] === 'despesa da Rede',
+    json_encode(array($l1, $l2)));
+$a2 = $do_pin(avisos_aguardando($nuc_pa), $pin_de($d2));
+verifica("o bloco de aprovação recebe o destino e o que pagou",
+    $a2 && $a2['destino'] === (int)$dest_pas && $a2['despesa'] === 'táxi da logística', json_encode($a2));
+foreach (array($d1, $d2, $d3) as $r) if ($pin_de($r)) cancela_aviso($pin_de($r));
+$como_pi($ces_pa, $nuc_pa);
 
 echo "\npagamento informado: aprovar e recusar\n";
 $tem_ap = function_exists('aprova_aviso') && function_exists('recusa_aviso');
@@ -7122,22 +7201,22 @@ verifica("o que não é texto não derruba", $ce(array('x'), array('y'))['ok'] =
 echo "\ncomprovante: informar e aprovar\n";
 $como_pi($ces_pa2, $nuc_pa);                                     // 0 aguardando: cabe aviso novo
 $c_ok = $tem_cp ? comprovante_do_envio('image/png', base64_encode($png)) : null;
-$i1 = informa_pagamento('12,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true);
+$i1 = informa_pagamento('12,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true, $dest_ok);
 $p_i1 = !empty($i1['ok']) ? (int)$i1['pin_id'] : 0;
 verifica("ligado: o aviso nasce com a cópia, na mesma transação", $p_i1 > 0
     && valor_escalar("SELECT CONCAT(cpt_tipo,'|',cpt_bytes) FROM comprovantes_temporarios WHERE cpt_pin = $p_i1") === 'image/png|' . strlen($png)
     && valor_escalar("SELECT cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = $p_i1") === $png, json_encode($i1));
-$i2 = informa_pagamento('13,00', date('d/m/Y'), '', 'todos', $lista_pi, null, true);
+$i2 = informa_pagamento('13,00', date('d/m/Y'), '', 'todos', $lista_pi, null, true, $dest_ok);
 verifica("ligado: sem comprovante não informa", $i2['ok'] === false && strpos($i2['mensagem'], 'Anexe o comprovante') === 0, json_encode($i2));
 $i5 = informa_pagamento('16,00', date('d/m/Y'), '', 'todos', $lista_pi,
-    $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152))), true);
+    $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152))), true, $dest_ok);
 verifica("ligado: comprovante recusado devolve a mensagem dele", $i5['ok'] === false && $i5['mensagem'] === "O arquivo passa de 2 MB.", json_encode($i5));
-$i3 = informa_pagamento('14,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, false);
+$i3 = informa_pagamento('14,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, false, $dest_ok);
 verifica("desligado: informa sem guardar arquivo", !empty($i3['ok'])
     && (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = " . (int)$i3['pin_id']) === 0);
 executa_sql("CREATE TEMPORARY TABLE comprovantes_temporarios (x int) ENGINE=InnoDB");
 $antes_q = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pa2);
-$i4 = informa_pagamento('15,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true);
+$i4 = informa_pagamento('15,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true, $dest_ok);
 $depois_q = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pa2);
 executa_sql("DROP TEMPORARY TABLE comprovantes_temporarios");
 verifica("se a cópia não grava, o aviso também não fica", $i4['ok'] === false && $depois_q === $antes_q, json_encode($i4));
