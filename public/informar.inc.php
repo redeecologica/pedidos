@@ -19,6 +19,13 @@
 function formulario_de_informar($anexa, $destinos = null)
 {
 	$sem_destinos = !is_array($destinos);
+	// PRODUTOR EM DOIS PASSOS (05/12/2026): os ~85 produtores não entram na lista principal, que fica com o núcleo, a
+	// Rede e a despesa da Rede; ela ganha "Diretamente a um produtor", e escolhê-la abre "Qual produtor?", por tipo.
+	$principais = array(); $produtores = array();
+	foreach ($sem_destinos ? array() : $destinos as $grupo)
+	{
+		if ($grupo['chave'] === 'produtores') $produtores[] = $grupo; else $principais[] = $grupo;
+	}
 ?>
 	<form id="ip-form" class="form-horizontal" autocomplete="off" style="margin-top:15px;">
 	  <div class="form-group">
@@ -44,7 +51,7 @@ function formulario_de_informar($anexa, $destinos = null)
 <?php   } else { ?>
 	      <select id="ip-destino" name="destino" class="form-control" required>
 	        <option value="">-- escolha --</option>
-<?php     foreach ($destinos as $grupo) { ?>
+<?php     foreach ($principais as $grupo) { ?>
 	        <optgroup label="<?php echo(h($grupo['chave'] === 'nucleo_em_foco' ? 'Seu núcleo' : $grupo['titulo'])); ?>">
 <?php       foreach ($grupo['contas'] as $con_id => $rotulo) {
               $despesa = ($grupo['chave'] === 'passagem'); ?>
@@ -52,10 +59,32 @@ function formulario_de_informar($anexa, $destinos = null)
 <?php       } ?>
 	        </optgroup>
 <?php     } ?>
+<?php     if (count($produtores)) { ?>
+	        <optgroup label="Produtores">
+	          <option value="produtor" data-produtor="1">Diretamente a um produtor</option>
+	        </optgroup>
+<?php     } ?>
 	      </select>
 <?php   } ?>
 	    </div>
 	  </div>
+<?php   if (count($produtores)) { ?>
+	  <div class="form-group" id="ip-produtor-linha" style="display:none;">
+	    <label for="ip-produtor" class="col-sm-2 control-label">Qual produtor?</label>
+	    <div class="col-sm-6">
+	      <select id="ip-produtor" class="form-control">
+	        <option value="">-- escolha --</option>
+<?php     foreach ($produtores as $grupo) { ?>
+	        <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
+<?php       foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
+	          <option value="<?php echo((int)$con_id); ?>"><?php echo(h($rotulo)); ?></option>
+<?php       } ?>
+	        </optgroup>
+<?php     } ?>
+	      </select>
+	    </div>
+	  </div>
+<?php   } ?>
 	  <div class="form-group" id="ip-despesa-linha" style="display:none;">
 	    <label for="ip-despesa" class="col-sm-2 control-label">O que você pagou?</label>
 	    <div class="col-sm-6">
@@ -292,8 +321,17 @@ function script_do_informar()
       $("#ip-despesa-linha").toggle(v);
       $("#ip-despesa").prop("required", v);
     }
-    $("#ip-destino").on("change", mostra_despesa);
+    // "Qual produtor?" do mesmo jeito: só aparece, e só é obrigatório, com "Diretamente a um produtor" escolhido; o
+    // destino que vai no envio é então o produtor escolhido.
+    function produtor_visivel() { return $("#ip-destino option:selected").attr("data-produtor") === "1"; }
+    function mostra_produtor() {
+      var v = produtor_visivel();
+      $("#ip-produtor-linha").toggle(v);
+      $("#ip-produtor").prop("required", v);
+    }
+    $("#ip-destino").on("change", function () { mostra_despesa(); mostra_produtor(); });
     mostra_despesa();
+    mostra_produtor();
 
     $("#ip-form").on("submit", function (ev) {
       ev.preventDefault();
@@ -301,7 +339,8 @@ function script_do_informar()
       if (!trava(botao)) return;
       retorno.text("");
       var dados = { o_que: "informar", valor: $("#ip-valor").val(), dia: $("#ip-dia").val(), obs: $("#ip-obs").val(),
-                    destino: $("#ip-destino").val() || "", despesa: despesa_visivel() ? $("#ip-despesa").val() : "" };
+                    destino: (produtor_visivel() ? $("#ip-produtor").val() : $("#ip-destino").val()) || "",
+                    despesa: despesa_visivel() ? $("#ip-despesa").val() : "" };
       // Sem arquivo também vai: com a etapa 2 ligada, quem diz que falta o comprovante é o servidor,
       // depois de conferir o valor e o dia, na ordem da tela.
       var campo = document.getElementById("ip-arquivo");
