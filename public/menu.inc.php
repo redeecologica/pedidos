@@ -45,7 +45,7 @@
 
 		  <?php
 		   // O Saldo (o próprio extrato): quem tem Beta Tester e os cestantes dos núcleos com o
-		   // Saldo aberto (SALDO_NUCLEOS, no settings.php). O resto do módulo segue atrás do Beta.
+		   // Saldo aberto (SALDO_NUCLEOS, no settings.php). O resto do módulo é dos papéis de finanças.
 		   //
 		   // Esconder o item não tranca nada: quem tranca é a MESMA pergunta refeita
 		   // dentro do conta_cestante.php, antes de qualquer saída. Aqui não há segunda

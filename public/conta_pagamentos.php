@@ -14,7 +14,7 @@
   // A trava do módulo NÃO passa por verifica_seguranca(). Aquela função valida qualquer
   // chamada vinda de PAP_ADM sem sequer olhar o parâmetro (common.inc.php:103-110),
   // então `verifica_seguranca(pode_lancar_pagamento())` deixaria ESTA tela, que grava
-  // dinheiro, aberta para todo administrador, com ou sem o papel Beta Tester. É a mesma
+  // dinheiro, aberta para todo administrador sem a regra ser lida de verdade. É a mesma
   // recusa explícita do conta_cestante.php:27, e fica antes de qualquer saída.
   if (!pode_lancar_pagamento())
   {
@@ -42,9 +42,10 @@
   $usr_id = $um_so ? (int)$usr_url : 0;
 
   // Núcleo da lista. Quem cuida das finanças de um núcleo NÃO escolhe: é sempre o dele. Escolhe
-  // só quem alcança todo núcleo, e quem diz isso é alcanca_todo_nucleo() (a Rede, com Beta
-  // Tester), e não os papéis lidos soltos: Finanças ou Administrador SEM Beta, com o papel do
-  // núcleo, abririam a lista de saldos de outro núcleo trocando nuc_id na URL — e esta lista
+  // só quem alcança todo núcleo, e quem diz isso é alcanca_todo_nucleo() (a Rede: Finanças ou
+  // Administrador), e não os papéis lidos soltos: uma cópia da regra aqui divergiria das outras
+  // na primeira mudança (o Beta Tester saiu dela em 05/12/2026), e abriria a lista de saldos de
+  // outro núcleo a quem não alcança todos, trocando nuc_id na URL — e esta lista
   // mostra quanto cada pessoa deve.
   //
   // Ela protege a LISTAGEM. Quem protege a gravação é pode_ver_conta_de(), chamada linha

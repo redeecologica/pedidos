@@ -3063,7 +3063,7 @@ function grava_historico($tra_id, $acao, $retrato, $motivo = null)
 //
 //   nunca              debito_entrega, estoque e estoque_abertura: vêm do fechamento da chamada,
 //                      que continua sendo o único jeito de mexer neles
-//   a Rede             Finanças ou Administrador com Beta Tester: todo o resto
+//   a Rede             Finanças ou Administrador: todo o resto
 //   o núcleo N         quem tem o papel do núcleo N, nos tipos que o núcleo lança (pagamento,
 //                      despesa, repasse, pagamento a produtor, receita, ajuste), quando o
 //                      lançamento toca o caixa de N ou um cestante de N e não toca caixa nem
@@ -3911,8 +3911,8 @@ function nucleo_do_caixa_em_foco($nuc_pedido)
 
 	if ($nuc === "") return "";
 
-	// A escolha ainda passa pela regra de acesso, pode_lancar_no_caixa(): a Rede com Beta
-	// Tester, ou o papel Responsável Finanças do Núcleo no próprio núcleo.
+	// A escolha ainda passa pela regra de acesso, pode_lancar_no_caixa(): a Rede (Finanças ou
+	// Administrador), ou o papel Responsável Finanças do Núcleo no próprio núcleo.
 	if (!pode_lancar_no_caixa($nuc)) return "";
 
 	// o núcleo em foco passa a ser o lembrado das outras abas (só de quem escolhe núcleo)

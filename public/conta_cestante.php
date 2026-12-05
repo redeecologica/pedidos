@@ -19,8 +19,9 @@
   // qualquer chamada vinda de PAP_ADM sem sequer olhar o parâmetro
   // (common.inc.php:103-110), então `verifica_seguranca(pode_ver_conta_de($usr_id))`
   // — a forma que o brief propõe — deixaria a tela aberta para todo administrador,
-  // com ou sem o papel Beta Tester, que é justo o contrário de "o módulo fica
-  // invisível até estar pronto".
+  // com ou sem o papel Beta Tester, que era justo o contrário de "o módulo fica
+  // invisível até estar pronto". (Desde 05/12/2026 o administrador alcança o módulo sem o
+  // Beta; a recusa explícita continua sendo a forma certa, porque é ela que lê a regra.)
   //
   // Medido por curl nesta cópia, com o mesmo administrador SEM o papel Beta Tester:
   // pela forma do brief a página respondeu HTTP 200 com a legenda "Conta de" e a

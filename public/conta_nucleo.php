@@ -27,7 +27,7 @@
   //
   // A trava do módulo tampouco passa por verifica_seguranca(): aquela função valida
   // qualquer chamada de PAP_ADM sem olhar o parâmetro (common.inc.php:103-110). Quem
-  // recusa é pode_lancar_no_caixa(), lá dentro: a Rede com Beta Tester, ou o papel do núcleo.
+  // recusa é pode_lancar_no_caixa(), lá dentro: a Rede (Finanças ou Administrador), ou o papel do núcleo.
   //
   // Antes de top(), para a recusa sair com o cabeçalho ainda não enviado.
   $manda_em_todos = alcanca_todo_nucleo();
