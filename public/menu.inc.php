@@ -171,9 +171,9 @@
                       ?> 
 
 					  <?php 
-                            // A tela de Finanças existia antes do módulo, com duas abas.
-                            // Quem não tem o papel Beta Tester continua vendo aquelas duas
-                            // e mais nada — o módulo segue invisível até estar pronto.
+                            // Finanças da Rede: Administrador e Responsável Finanças, com ou
+                            // sem Beta Tester desde 05/12/2026 — a versão antiga, de duas
+                            // abas, saiu. A tela refaz a pergunta por dentro.
                             if( $_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_FINANCAS] )			  
                             {
                        ?>

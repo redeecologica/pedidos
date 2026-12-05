@@ -6022,34 +6022,22 @@ function abas_financeiras_do_grupo($grupo)
 			'resultado'  => array('equilibrio.php',      'Equilíbrio',         'glyphicon-dashboard'),
 		);
 
-	// AS TRÊS PRIMEIRAS SÃO ANTERIORES AO MÓDULO, e quem tem RESP_FINANÇAS as alcança
-	// mesmo sem Beta Tester. Por isso a barra se divide: as antigas sempre, as novas só
-	// para quem chega nelas. Oferecer link que a tela vai recusar é pior do que não
-	// oferecer — a pessoa clica, leva "sem permissão" e volta para a página inicial.
-	// ROLLOUT INVISÍVEL. Quem não tem Beta Tester tem de ver a tela de Finanças
-	// EXATAMENTE como ela está hoje em produção: os mesmos dois destinos, com os
-	// mesmos nomes. Renomear a aba de quem não recebeu nada de novo faz a pessoa
-	// procurar o que mudou — e para ela não mudou nada. Os nomes novos entram junto
-	// com as telas que os justificam.
-	$novo = pode_ver_financas_da_rede();
-
+	// UMA BARRA SÓ DESDE 05/12/2026. Até ali, quem não tinha Beta Tester via a barra de antes
+	// do módulo (Finanças, "Confirmação Entrega dos Produtores" e Configuração Prazos), e a
+	// barra se dividia em duas. A versão antiga saiu: o prazo de registro de entrega mora no
+	// Fechamento contábil, e quem tem o papel de finanças da Rede vê tudo, com ou sem o Beta.
+	//
+	// As duas primeiras são as abas de sempre, para quem chega a uma tela do grupo (a
+	// Confirmação de recebimento aceita também Mutirão e Entrega, pelo endereço); as outras, só
+	// para quem as alcança. Oferecer link que a tela vai recusar é pior do que não oferecer — a
+	// pessoa clica, leva "sem permissão" e volta para a página inicial.
 	$abas = array(
 		'hub'        => array('financas.php',            'Finanças',           ''),
 		'recebimento'=> array('recebimento.php?action=0&recebimento=final',
-		                      $novo ? 'Confirmação Recebido dos Produtores'
-		                            : 'Confirmação Entrega dos Produtores', 'glyphicon-road'),
+		                      'Confirmação Recebido dos Produtores', 'glyphicon-road'),
 	);
 
-	// PRAZOS SÓ PARA QUEM AINDA NÃO TEM O FECHAMENTO. O prazo de registro de entrega
-	// passou a ser editado dentro do Fechamento contábil, junto da decisão que ele
-	// autoriza — mas o Fechamento é invisível para quem não alcança o módulo, e para
-	// essa pessoa a tela antiga continua sendo a única forma de definir o prazo.
-	// Tirá-la da barra dos dois lados deixaria RESP_FINANÇAS sem Beta Tester sem
-	// caminho nenhum até ela.
-	if (!$novo)
-		$abas['prazos'] = array('financas_prazos.php', 'Configuração Prazos', 'glyphicon-calendar');
-
-	if ($novo)
+	if (pode_ver_financas_da_rede())
 	{
 		// A ORDEM É A DO TRABALHO, não a da construção das telas: fecha-se a chamada,
 		// paga-se quem entregou, lançam-se os custos do mês, confere-se a divisão — e só

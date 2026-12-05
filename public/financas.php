@@ -7,39 +7,16 @@
   // A barra sai de abas_financeiras(), e não escrita aqui: são sete telas, e sete cópias
   // da mesma barra divergem na primeira que alguém esquecer de atualizar.
   //
-  // Quem não tem o papel Beta Tester continua vendo a barra ANTIGA — as duas telas que
-  // esta página sempre teve. O módulo novo fica invisível até estar pronto, e esta é a
-  // única página do grupo que existia antes dele.
-  if (pode_ver_financas_da_rede()) abas_financeiras('rede', 'hub');
-  else {
+  // UMA VERSÃO SÓ DESDE 05/12/2026. Quem não tinha Beta Tester via aqui a barra antiga, de
+  // duas abas, e as instruções de antes do módulo; a versão antiga saiu, e quem chega a esta
+  // tela (Responsável Finanças ou Administrador) vê a nova.
+  abas_financeiras('rede', 'hub');
 ?>
-<ul class="nav nav-tabs">
-  <li class="active"><a href="#">Finanças</a></li>
-  <li><a href="recebimento.php?action=0&recebimento=final"><i class="glyphicon glyphicon-road"></i> Confirmação Entrega dos Produtores</a></li>
-  <li><a href="financas_prazos.php"><i class="glyphicon glyphicon-calendar"></i> Configuração Prazos</a></li>  
-</ul>
-<br>
-<?php } ?>
-  
+
     <div class="panel panel-primary">
       <div class="panel-heading">Instruções para Finanças</div>
       <div class="panel-body">
          <ul>
-          <?php if (!pode_ver_financas_da_rede()) { ?>
-          <?php
-            // O TEXTO DE PRODUÇÃO, PALAVRA POR PALAVRA. Quem não entrou no piloto abre
-            // esta tela e encontra o que sempre encontrou — inclusive a instrução do
-            // prazo, cuja aba continua na barra para ela. Uma aba sem explicação ao lado
-            // de outra explicada se lê como coisa pela metade.
-          ?>
-          <li>
-          Acesse a aba "Confirmação Entrega Produtores" para registrar o total que foi entregue pelos produtores. Esta informação será a base para os relatórios de previsão de pagamento aos produtores.
-          </li>
-          <br>
-          <li>
-          Acesse a aba "Configuração Prazos" para configurar o prazo final para edição das informações de entrega de cada chamada.
-          </li>
-          <?php } else { ?>
           <li>
           <strong>Confirmação Recebido dos Produtores</strong> — registre o total que os
           produtores entregaram. É a base do pagamento a eles, e o número que Finanças
@@ -77,7 +54,6 @@
           saiu, e o desempenho mês a mês do ano. É consulta, não tarefa: nada se lança
           daqui. Por isso fica no fim da barra, depois do trabalho que a alimenta.
           </li>
-          <?php } ?>
          </ul>     
           
         

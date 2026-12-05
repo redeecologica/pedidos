@@ -7587,6 +7587,31 @@ verifica("descricao propria dos outros tipos aparece, e o que nao e texto nao de
     && historico_so_repete_o_rotulo('despesa', array('x'), 'motorista'));
 
 
+// ---------------------------------------------------------------------------
+echo "\nFinancas da Rede: so a versao nova (05/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A versão antiga — a barra de antes do módulo, com "Configuração Prazos" — saiu. Quem tem o papel
+// de finanças da Rede vê a barra nova inteira, com ou sem Beta Tester. Quem chega a uma tela do
+// grupo sem o papel (a Confirmação de recebimento aceita Mutirão e Entrega pelo endereço) vê só as
+// duas abas de sempre, com o nome novo, e nenhuma aba de tela que a recusaria.
+$sessao_abas = $_SESSION;
+sessao_de_teste(array(PAP_RESP_FINANCAS), 1);
+$abas_fin = abas_financeiras_do_grupo('rede');
+verifica("financas, sem Beta, ve a barra nova inteira, sem Configuracao Prazos",
+    isset($abas_fin['fechamento'], $abas_fin['produtores'], $abas_fin['despesas'], $abas_fin['quotas'],
+          $abas_fin['contas'], $abas_fin['caixa'])
+    && !isset($abas_fin['prazos'])
+    && $abas_fin['recebimento'][1] === 'Confirmação Recebido dos Produtores',
+    implode(',', array_keys($abas_fin)));
+sessao_de_teste(array(PAP_RESP_ENTREGA), 1);
+$abas_ent = abas_financeiras_do_grupo('rede');
+verifica("sem o papel de financas, so as duas abas de sempre, com o nome novo e sem Configuracao Prazos",
+    array_keys($abas_ent) === array('hub', 'recebimento')
+    && $abas_ent['recebimento'][1] === 'Confirmação Recebido dos Produtores',
+    implode(',', array_keys($abas_ent)) . ' / ' . $abas_ent['recebimento'][1]);
+$_SESSION = $sessao_abas;
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
