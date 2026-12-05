@@ -6686,9 +6686,15 @@ verifica("saldo que nao se calculou nao vira em dia", texto_do_saldo(null) === "
 // ---- pagamento informado (etapa 1): o aviso de quem pagou, fora do razão até ser aprovado ----
 // Spec: docs/superpowers/specs/2026-11-30-pagamento-informado-design.md
 echo "\npagamento informado: esquema\n";
-verifica("pagamentos_informados existe com as 16 colunas",
+verifica("pagamentos_informados existe com as 17 colunas",
     (int)valor_escalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
-                        AND table_name = 'pagamentos_informados'") === 16);
+                        AND table_name = 'pagamentos_informados'") === 17);
+// A ORIGEM DO AVISO (05/12/2026, bd/migracao-origem-do-aviso.sql): 'cestante', quem pagou informou; 'nucleo', quem
+// registrou o pagamento anexou o comprovante, e o aviso já nasceu aprovado.
+verifica("a origem do aviso: pin_origem varchar(8), obrigatória, 'cestante' por padrão",
+    valor_escalar("SELECT CONCAT(column_type, ' ', is_nullable, ' ', IFNULL(column_default, 'null')) FROM information_schema.columns
+                   WHERE table_schema = DATABASE() AND table_name = 'pagamentos_informados' AND column_name = 'pin_origem'")
+    === 'varchar(8) NO cestante');
 // O DESTINO INFORMADO (05/12/2026, bd/migracao-destino-no-informe.sql): o con_id que a pessoa escolheu e o que ela
 // pagou, quando é despesa da Rede. As duas aceitam NULL: os avisos de antes não têm.
 verifica("o destino e o que pagou: pin_destino como contas.con_id e pin_despesa até 200, os dois aceitando NULL",

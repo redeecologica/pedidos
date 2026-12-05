@@ -349,6 +349,7 @@ CREATE TABLE IF NOT EXISTS `pagamentos_informados` (
   `pin_obs`              varchar(400) DEFAULT NULL,
   `pin_destino`          mediumint(6) unsigned DEFAULT NULL COMMENT 'para onde foi o dinheiro, como a pessoa informou (con_id)',
   `pin_despesa`          varchar(200) DEFAULT NULL COMMENT 'o que a pessoa pagou, quando o destino e a conta de passagem',
+  `pin_origem`           varchar(8) NOT NULL DEFAULT 'cestante' COMMENT 'cestante (informou) ou nucleo (anexado ao registrar)',
   `pin_situacao`         varchar(12) NOT NULL DEFAULT 'aguardando' COMMENT 'aguardando | aprovado | recusado | cancelado',
   `pin_motivo`           varchar(200) DEFAULT NULL COMMENT 'motivo da recusa',
   `pin_tra`              int(10) unsigned DEFAULT NULL COMMENT 'pagamento criado na aprovacao',
