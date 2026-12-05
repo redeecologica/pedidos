@@ -2208,6 +2208,24 @@ $con_pt_a = (int)cria_conta('produtor', array('con_forn' => $forn_pt_a));
 $con_pt_b = (int)cria_conta('produtor', array('con_forn' => $forn_pt_b));
 $con_pt_s = (int)cria_conta('produtor', array('con_forn' => $forn_pt_s));
 
+// A ASSOCIAÇÃO NÃO É DESTINO (05/12/2026, pedido da coordenação): o tipo de produto "Associação" é a cota de
+// associação, e não produtor a quem se paga. Sai de todas as listas de destino — a do cestante, a de Pagamentos e a
+// do caixa do núcleo, que nascem da mesma consulta — e o servidor recusa o pagamento para ela.
+$tipo_assoc = valor_escalar("SELECT prodt_id FROM produtotipos WHERE TRIM(prodt_nome) = 'Associação' LIMIT 1");
+if (!$tipo_assoc) $tipo_assoc = insere("INSERT INTO produtotipos (prodt_nome) VALUES ('Associação')");
+$forn_assoc = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (" . (int)$tipo_assoc . ", 'zz teste associacao', 'Teste Associacao', 0)");
+$con_assoc = (int)cria_conta('produtor', array('con_forn' => $forn_assoc));
+$plana_assoc = contas_de_destino();
+$tit_assoc = array_map(function ($g) { return $g['titulo']; }, (array)contas_de_destino_por_grupo());
+$prod_assoc = contas_de_destino_do_tipo('produtor');
+$pg_assoc = $con_assoc ? registra_pagamento($usr_t, '2026-10-15 00:00:00', 5.00, $con_assoc, '', '', 'cota de teste') : 'sem conta';
+verifica("a Associação não é destino: fora da lista plana, dos blocos e da lista de produtores, e o pagamento para ela é recusado",
+    $con_assoc > 0 && is_array($plana_assoc) && !isset($plana_assoc[$con_assoc])
+    && !in_array('Produtores · Associação', $tit_assoc, true)
+    && is_array($prod_assoc) && !isset($prod_assoc[$con_assoc]) && isset($prod_assoc[$con_pt_a]) && !$pg_assoc,
+    json_encode(array($tit_assoc, $pg_assoc)));
+
 $g_pt = (array)contas_de_destino_por_grupo();
 $bloco_de = array(); $tit_todos = array(); $tit_prod = array(); $grupos_prod = array();
 foreach ($g_pt as $grupo)
@@ -2231,7 +2249,8 @@ $esperado = array();
 $res_tp = executa_sql("SELECT DISTINCT pt.prodt_nome FROM contas c JOIN fornecedores f ON f.forn_id = c.con_forn
                          JOIN produtotipos pt ON pt.prodt_id = f.forn_prodt
                         WHERE c.con_tipo = 'produtor' AND c.con_archive = 0 AND f.forn_archive = 0
-                        ORDER BY pt.prodt_nome");
+                          AND TRIM(pt.prodt_nome) <> 'Associação'
+                        ORDER BY pt.prodt_nome");   // a cota de associação não é destino (05/12/2026)
 while ($res_tp && ($l = mysqli_fetch_row($res_tp))) $esperado[] = 'Produtores · ' . trim($l[0]);
 $esperado[] = 'Produtores · sem tipo';
 verifica("os blocos de produtor vêm em ordem alfabética do tipo, e o sem tipo por último",

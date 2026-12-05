@@ -368,6 +368,11 @@ if (!defined('CONTA_CHAVE_PASSAGEM')) define('CONTA_CHAVE_PASSAGEM', 'rede_passa
 // cestante pagou. O nome da conta cita também o núcleo, e fica para as telas da Rede.
 if (!defined('ROTULO_PASSAGEM_CESTANTE')) define('ROTULO_PASSAGEM_CESTANTE', 'Custo da Rede pago pelo cestante');
 
+// O TIPO DE PRODUTO DA COTA DE ASSOCIAÇÃO (05/12/2026). O fornecedor desse tipo ("A Associação") é por onde a cota
+// entra nos pedidos, e não um produtor a quem se paga: ele fica fora de toda lista de destino de pagamento
+// (contas_de_destino_por_grupo()).
+if (!defined('TIPO_PRODUTO_ASSOCIACAO')) define('TIPO_PRODUTO_ASSOCIACAO', 'Associação');
+
 // Data em que o módulo entra em operação. Entrega anterior a ela NÃO vira débito
 // derivado: fica na planilha e entra depois como uma linha de reconciliação por
 // cestante, com o saldo que o núcleo informar.
@@ -1513,6 +1518,10 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	$sql.= "AND (c.con_chave IS NULL OR c.con_chave <> " . prep_para_bd(CONTA_CHAVE_REDE) . ") ";
 	$sql.= "AND (c.con_tipo <> 'nucleo' OR n.nuc_archive = 0) ";
 	$sql.= "AND (c.con_tipo <> 'produtor' OR f.forn_archive = 0) ";
+	// A cota de associação não é destino (05/12/2026): o fornecedor do tipo "Associação" sai das listas do
+	// cestante, de Pagamentos e do caixa — e, por elas, também da conferência do servidor.
+	$sql.= "AND (c.con_tipo <> 'produtor' OR pt.prodt_nome IS NULL OR TRIM(pt.prodt_nome) <> "
+	     . prep_para_bd(TIPO_PRODUTO_ASSOCIACAO) . ") ";
 	// Produtores por tipo (o sem tipo por último) e depois pelo nome: a ordem alfabética do
 	// tipo é a do banco, que sabe ordenar com acento. Nas outras contas o tipo é sempre nulo,
 	// e a ordem delas não muda.
