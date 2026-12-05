@@ -537,8 +537,11 @@
   .pg-saldo, .pg-valor, .pg-total { font-variant-numeric: tabular-nums; }
   .pg-saldo { white-space: nowrap; }
   .pg-valor { text-align: right; }
-  .pg-detalhes { margin-top: 6px; }
+  .pg-detalhes { margin-top: 4px; }
   .pg-detalhes label { font-weight: normal; margin-bottom: 2px; }
+  .pg-detalhes .pg-anexar { margin-bottom: 0; max-width: calc(100% - 60px); overflow: hidden; text-overflow: ellipsis; }
+  .pg-anexo:focus + .pg-anexar { outline: thin dotted; outline: 5px auto -webkit-focus-ring-color; outline-offset: -2px; }
+  .pg-anexo:disabled + .pg-anexar { opacity: .65; cursor: not-allowed; }
   .pg-retorno { padding: 4px 0 0; }
   .pg-retorno:empty { display: none; }
   .pg-linha.pg-feito { background-color: #dff0d8; }
@@ -995,29 +998,33 @@
         </div>
         <div class="col-sm-2 col-xs-5 text-right pg-acoes">
           <button type="submit" class="btn btn-success btn-sm pg-registrar">Registrar</button>
-          <button type="button" class="btn btn-default btn-sm pg-mais" aria-expanded="false"
-                  aria-controls="det-<?php echo(h($u)); ?>" title="comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-chevron-down" aria-hidden="true"></i><span class="sr-only">comprovante e descrição</span></button>
         </div>
       </div>
 
       <?php
-        // Comprovante e descrição ficam fechados até a seta, mas vão no envio mesmo assim.
+        // O COMPROVANTE E A DESCRIÇÃO, SEMPRE À VISTA (05/12/2026): atrás da seta, o anexo passava despercebido, e
+        // quem testou registrou antes de achá-lo. Na segunda linha da pessoa, alinhados às colunas de cima: "anexar
+        // comprovante" — o rótulo abre a janela do arquivo; o campo de arquivo fica escondido só da vista (sr-only),
+        // porque com display:none alguns navegadores não o abrem pelo rótulo —, o link e a descrição, esta embaixo do
+        // destino, que é quem a pede (a despesa da Rede).
       ?>
-      <div class="row pg-detalhes" id="det-<?php echo(h($u)); ?>" hidden>
-        <div class="col-sm-6">
-          <label for="pg-comp-<?php echo(h($u)); ?>" class="small">Comprovante</label>
-          <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300" placeholder="link do comprovante, ou como identificá-lo" />
+      <div class="row pg-detalhes" id="det-<?php echo(h($u)); ?>">
+        <div class="col-sm-4 col-xs-12 pg-anexo-linha">
 <?php     if ($anexa_registro) {   // sem nome: o script lê o arquivo e o manda em base64, nunca multipart ?>
-          <div class="small pg-anexo-linha" style="margin-top:4px;">
-            <span class="text-muted">ou anexe</span>
-            <input type="file" class="pg-anexo" accept="image/*,application/pdf" style="display:inline-block;max-width:100%;" aria-label="anexar o comprovante: foto ou PDF">
-            <span class="text-muted">foto ou PDF</span>
-          </div>
+          <input type="file" id="pg-arq-<?php echo(h($u)); ?>" class="pg-anexo sr-only" accept="image/*,application/pdf" aria-label="anexar o comprovante: foto ou PDF">
+          <label for="pg-arq-<?php echo(h($u)); ?>" class="btn btn-default btn-sm pg-anexar" title="foto ou PDF, até 2 MB"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <span class="pg-anexar-texto">anexar comprovante</span></label>
+          <button type="button" class="btn btn-link btn-sm pg-anexo-tirar hidden">tirar</button>
 <?php     } ?>
         </div>
-        <div class="col-sm-6">
-          <label for="pg-desc-<?php echo(h($u)); ?>" class="small">Descrição no extrato</label>
-          <input type="text" id="pg-desc-<?php echo(h($u)); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento" />
+        <div class="col-sm-3 col-xs-6">
+          <label for="pg-comp-<?php echo(h($u)); ?>" class="sr-only">Comprovante: link, ou como identificá-lo</label>
+          <input type="text" id="pg-comp-<?php echo(h($u)); ?>" name="pg_comprovante[]" class="form-control input-sm" maxlength="300"
+                 placeholder="<?php echo($anexa_registro ? 'ou o link do comprovante' : 'link do comprovante, ou como identificá-lo'); ?>" title="link do comprovante, ou como identificá-lo" />
+        </div>
+        <div class="col-sm-3 col-xs-6">
+          <label for="pg-desc-<?php echo(h($u)); ?>" class="sr-only">Descrição no extrato</label>
+          <input type="text" id="pg-desc-<?php echo(h($u)); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200"
+                 placeholder="descrição no extrato: pagamento" data-padrao="descrição no extrato: pagamento" title="descrição no extrato" />
         </div>
       </div>
 
@@ -1107,7 +1114,7 @@
       var det = linha.find(".pg-detalhes, .pa-detalhes");
       if (det.prop("hidden")) {
         det.prop("hidden", false);
-        linha.find(".pg-mais, .pa-mais").attr("aria-expanded", "true")
+        linha.find(".pa-mais").attr("aria-expanded", "true")   // a do Registrar não tem seta: fica sempre aberta
              .find(".glyphicon").removeClass("glyphicon-chevron-down").addClass("glyphicon-chevron-up");
       }
       if (foca) det.find("input[name='pg_descricao[]']").focus();
@@ -1117,7 +1124,7 @@
       var despesa = $(sel).find("option:selected").attr("data-despesa") === "1";
       var det = linha.find(".pg-detalhes, .pa-detalhes");
       var campo = det.find("input[name='pg_descricao[]']");
-      campo.attr("placeholder", despesa ? "o que foi pago (obrigatório)" : "pagamento");
+      campo.attr("placeholder", despesa ? "o que foi pago (obrigatório)" : (campo.attr("data-padrao") || "pagamento"));
       // A descrição que veio do cestante acompanha o destino enquanto ninguém a edita: sai ao trocar a despesa da Rede
       // por outro destino (senão "Despesa da Rede: ..." iria parar no extrato de um pagamento ao caixa), e volta ao
       // escolher a despesa da Rede de novo.
@@ -1134,15 +1141,6 @@
     $(document).on("focus", ".pg-valor, .pg-quando", function () {
       var campo = this;
       setTimeout(function () { campo.select(); }, 0);
-    });
-
-    // A seta: comprovante e descrição, só para quem precisa. Para baixo abre, para cima fecha.
-    $(document).on("click", ".pg-mais", function () {
-      var f = $(this).closest(".pg-linha"), det = f.find(".pg-detalhes"), abrir = det.prop("hidden");
-      det.prop("hidden", !abrir);
-      $(this).attr("aria-expanded", abrir ? "true" : "false")
-             .find(".glyphicon").toggleClass("glyphicon-chevron-down", !abrir).toggleClass("glyphicon-chevron-up", abrir);
-      if (abrir) det.find("input").first().focus();
     });
 
     // O filtro das contas com débito. A busca pelo nome saiu em 03/12/2026: a lista de um
@@ -1266,11 +1264,16 @@
     });
 
     // ESCOLHIDO UM ARQUIVO, o link fica de lado (o do Drive entra sozinho de madrugada); trocar o arquivo faz ler de novo.
+    // O rótulo "anexar comprovante" passa a mostrar o nome do arquivo (clicar nele troca), e "tirar" o solta.
     $(document).on("change", ".pg-anexo", function () {
-      var f = $(this).closest(".pg-linha");
+      var f = $(this).closest(".pg-linha"), arq = this.files.length ? this.files[0] : null;
       f.removeData("anexo");
-      f.find("input[name='pg_comprovante[]']").prop("disabled", this.files.length > 0);
+      f.find("input[name='pg_comprovante[]']").prop("disabled", !!arq);
+      f.find(".pg-anexar-texto").text(arq ? arq.name : "anexar comprovante");   // .text(): nome de arquivo é texto qualquer
+      f.find(".pg-anexar").attr("title", arq ? arq.name : "foto ou PDF, até 2 MB");
+      f.find(".pg-anexo-tirar").toggleClass("hidden", !arq);
     });
+    $(document).on("click", ".pg-anexo-tirar", function () { soltaAnexo($(this).closest(".pg-linha")); });
 
     // O ARQUIVO RECUSADO, pelo leitor ou pelo servidor, sai da linha: o campo de link volta, e o próximo Enter não manda
     // o mesmo arquivo de novo. A mensagem do porquê fica na linha. (Firefox e Safari guardam a escolha quando se cancela
@@ -1380,9 +1383,7 @@
           f.removeClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
           f.find(".pg-saldo").text(r.saldo_txt).toggleClass("text-danger", !!r.deve);
           trava(f, false);
-          f.children(".row").first().prop("hidden", false);
-          f.find(".pg-mais").attr("aria-expanded", "false")
-           .find(".glyphicon").addClass("glyphicon-chevron-down").removeClass("glyphicon-chevron-up");
+          f.children(".row").prop("hidden", false);   // as duas linhas: a do valor e a do comprovante
           retorno(f, "Pagamento desfeito: nada ficou registrado nesta linha.", "text-muted");
           guardaSaldo(f, r);
           conta(-1, -parseFloat(b.attr("data-valor")));
