@@ -5011,8 +5011,9 @@ function despesa_paga_pelo_fundo($d)
 }
 
 // AS DESPESAS DO MÊS PAGAS PELO FUNDO DE RESERVA, para a tabela própria do Equilíbrio do núcleo: as
-// mesmas linhas de despesas_da_rede(), na mesma ordem (área e descrição, como "De onde vem o rateio"),
-// só as que nenhum núcleo paga. O mês vai do dia 1 ao dia 1 seguinte, como em resultado_do_nucleo().
+// mesmas linhas de despesas_da_rede(), na ordem dela (área e descrição), só as que nenhum núcleo paga; a
+// tela as reordena com despesas_mais_recentes_primeiro(), como "De onde vem o rateio". O mês vai do dia 1
+// ao dia 1 seguinte, como em resultado_do_nucleo().
 //
 // CONTRATO: array (vazio quando o mês não tem nenhuma), ou null quando o mês ou o ano não valem, ou a
 // consulta não roda — lista que não carregou não pode parecer "o fundo não pagou nada".
@@ -5039,8 +5040,10 @@ function despesas_pagas_pelo_fundo($ano, $mes)
 // da Rede. Conta só o dia, para uma hora gravada junto não passar uma despesa na frente das outras
 // do mesmo dia; e o desempate pela posição de chegada é explícito, sem depender de a ordenação do
 // PHP ser estável. null (consulta que não rodou) volta null.
-// As duas tabelas do Equilíbrio (o rateio aberto e as pagas pelo fundo de reserva) passam pela mesma
-// função desde 05/12/2026: são as mesmas despesas, e as telas se conferem uma contra a outra.
+// As duas tabelas do Equilíbrio passam pela mesma função desde 05/12/2026 — o rateio aberto, com as
+// linhas de rateios_do_nucleo(), e as pagas pelo fundo de reserva, com as de despesas_pagas_pelo_fundo(),
+// as duas na mesma ordem por área e descrição: são as mesmas despesas, e as telas se conferem uma contra
+// a outra. Basta que cada linha tenha a data, em 'dt'.
 function despesas_mais_recentes_primeiro($despesas)
 {
 	if (!is_array($despesas) || count($despesas) < 2) return $despesas;
