@@ -6568,6 +6568,32 @@ verifica("a linha de quem pagou diz o estado", function_exists('linha_do_aviso_d
            'dt' => '2026-11-15', 'tra_valor' => 120.0, 'tra_dt' => '2026-11-15')) === 'confirmado em 16/11'
     && linha_do_aviso_do_cestante(array('situacao' => 'aprovado', 'dt_decisao' => '2026-11-16 09:00:00', 'valor' => 120.0,
            'dt' => '2026-11-15', 'tra_valor' => 110.0, 'tra_dt' => '2026-11-15')) === 'confirmado em 16/11, registrado como R$ 110,00 em 15/11');
+
+// A FAIXA DO SALDO (05/12/2026): os avisos que pedem atenção — aguardando sempre; recusado e confirmado diferente do
+// informado até 30 dias; confirmado igual e cancelado nunca.
+$aav = function ($s, $dec = null, $extra = array()) {
+    return array_merge(array('pin_id' => 1, 'valor' => 50.0, 'dt' => '2026-11-28', 'obs' => null, 'situacao' => $s,
+        'motivo' => null, 'dt_registro' => '2026-11-28 10:00:00', 'dt_decisao' => $dec, 'tra_valor' => null, 'tra_dt' => null,
+        'tem_copia' => false, 'drive' => null), $extra);
+};
+$h_aav = '2026-12-05';
+$tem_aav = function_exists('avisos_que_pedem_atencao');
+$sel = function ($l) use ($tem_aav, $h_aav) { return $tem_aav ? avisos_que_pedem_atencao($l, $h_aav) : 'sem a função'; };
+verifica("faixa: aguardando entra sempre, mesmo de meses atrás", count((array)$sel(array($aav('aguardando', null, array('dt' => '2026-01-10'))))) === 1 && $tem_aav);
+verifica("faixa: recusado há 30 dias entra; há 31, não",
+    count((array)$sel(array($aav('recusado', '2026-11-05 09:00:00')))) === 1 && count((array)$sel(array($aav('recusado', '2026-11-04 09:00:00')))) === 0 && $tem_aav);
+verifica("faixa: confirmado com outro valor ou outro dia, até 30 dias, entra",
+    count((array)$sel(array($aav('aprovado', '2026-12-01 09:00:00', array('tra_valor' => 40.0, 'tra_dt' => '2026-11-28')),
+                            $aav('aprovado', '2026-12-01 09:00:00', array('tra_valor' => 50.0, 'tra_dt' => '2026-11-27'))))) === 2 && $tem_aav);
+verifica("faixa: confirmado igual ao informado não entra",
+    $tem_aav && count((array)$sel(array($aav('aprovado', '2026-12-01 09:00:00', array('tra_valor' => 50.0, 'tra_dt' => '2026-11-28'))))) === 0);
+verifica("faixa: cancelado não entra; vazio, null e o que não é lista dão array()",
+    $tem_aav && count((array)$sel(array($aav('cancelado', '2026-12-04 09:00:00')))) === 0 && $sel(array()) === array() && $sel(null) === array() && $sel('x') === array());
+$ordem_aav = $sel(array($aav('recusado', '2026-12-02 09:00:00', array('pin_id' => 7)), $aav('aguardando', null, array('pin_id' => 9))));
+verifica("faixa: a ordem da lista se mantém", is_array($ordem_aav) && count($ordem_aav) === 2 && $ordem_aav[0]['pin_id'] === 7 && $ordem_aav[1]['pin_id'] === 9);
+verifica("o confirmado diferente usa a mesma regra da linha do aviso",
+    function_exists('aviso_confirmado_diferente') && aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 40.0, 'tra_dt' => '2026-11-28')))
+    && !aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 50.004, 'tra_dt' => '2026-11-28'))));
 $_SESSION = $sessao_pi;
 
 echo "\npagamento informado: aprovar e recusar\n";

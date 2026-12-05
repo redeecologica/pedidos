@@ -2542,14 +2542,54 @@ function linha_do_aviso_do_cestante($aviso)
 		$txt = 'confirmado' . $em($campo('dt_decisao'));
 		$tv  = $campo('tra_valor');
 		$td  = $campo('tra_dt');
-		if ($tv !== null && $td !== null
-		    && (abs((float)$tv - (float)$campo('valor')) >= 0.005
-		        || substr((string)$td, 0, 10) !== substr((string)$campo('dt'), 0, 10)))
+		if (aviso_confirmado_diferente($aviso))
 			$txt .= ', registrado como R$ ' . formata_moeda((float)$tv) . $em($td);
 		return $txt;
 	}
 
 	return $situacao;
+}
+
+
+// O AVISO CONFIRMADO COM OUTRO VALOR OU OUTRO DIA do que foi informado: quem aprovou corrigiu. É a regra do
+// "registrado como" da linha do aviso e da faixa do Saldo, num lugar só para as duas não divergirem.
+//
+// CONTRATO: bool; false para o que não é aviso aprovado com o valor e o dia do pagamento lidos.
+function aviso_confirmado_diferente($aviso)
+{
+	if (!is_array($aviso) || !isset($aviso['situacao']) || $aviso['situacao'] !== 'aprovado') return false;
+	$tv = isset($aviso['tra_valor']) ? $aviso['tra_valor'] : null;
+	$td = isset($aviso['tra_dt']) ? $aviso['tra_dt'] : null;
+	if ($tv === null || $td === null) return false;
+
+	return abs((float)$tv - (float)(isset($aviso['valor']) ? $aviso['valor'] : 0)) >= 0.005
+	    || substr((string)$td, 0, 10) !== substr((string)(isset($aviso['dt']) ? $aviso['dt'] : ''), 0, 10);
+}
+
+
+// A FAIXA DO SALDO: os avisos que pedem atenção de quem pagou. O que espera conferência, sempre; o recusado e o
+// confirmado com outro valor ou outro dia, até DIAS_DE_AVISO_NA_FAIXA dias depois da decisão. O confirmado igual ao
+// informado já é a linha de pagamento do extrato, e o cancelado foi a própria pessoa que fez.
+//
+// CONTRATO: array (os que entram, na ordem da lista); array() para vazio, null ou o que não é lista. $hoje 'Y-m-d'
+// (null: hoje) existe para a suíte.
+if (!defined('DIAS_DE_AVISO_NA_FAIXA')) define('DIAS_DE_AVISO_NA_FAIXA', 30);
+function avisos_que_pedem_atencao($avisos, $hoje = null)
+{
+	if (!is_array($avisos)) return array();
+	if ($hoje === null) $hoje = date('Y-m-d');
+	$corte = date('Y-m-d', strtotime($hoje . ' -' . (int)DIAS_DE_AVISO_NA_FAIXA . ' days'));
+
+	$saida = array();
+	foreach ($avisos as $a)
+	{
+		if (!is_array($a) || !isset($a['situacao'])) continue;
+		if ($a['situacao'] === 'aguardando') { $saida[] = $a; continue; }
+		$decidido = isset($a['dt_decisao']) ? substr((string)$a['dt_decisao'], 0, 10) : '';
+		if ($decidido === '' || $decidido < $corte) continue;
+		if ($a['situacao'] === 'recusado' || aviso_confirmado_diferente($a)) $saida[] = $a;
+	}
+	return $saida;
 }
 
 
