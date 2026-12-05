@@ -5778,6 +5778,24 @@ function chamadas_a_fechar($de, $ate)
 }
 
 
+// O FECHAMENTO CONTÁBIL DE UMA CHAMADA, para o link dos Relatórios: o mês da entrega dela, que é
+// o mês em que a tela a lista e onde o prazo de registro se edita. Vazio quando a entrega é
+// anterior à data de corte (antes dela não há o que fechar, e a tela não mostra) ou quando a data
+// não se lê. O mês sai sem zero à esquerda, como no seletor da tela. $corte é injetável para a
+// suíte, que roda com outra data de corte.
+//
+// CONTRATO: 'fechamento_chamada.php?ano=AAAA&mes=M', ou ''.
+function link_do_fechamento($dt_entrega, $corte = null)
+{
+	if ($corte === null) $corte = DATA_CORTE_FINANCEIRO;
+	if (!is_string($dt_entrega) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $dt_entrega, $m)) return '';
+	if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return '';
+	if (substr($dt_entrega, 0, 10) < substr((string)$corte, 0, 10)) return '';
+
+	return 'fechamento_chamada.php?ano=' . $m[1] . '&mes=' . (int)$m[2];
+}
+
+
 // Lança no razão o que o estoque desta chamada mudou.
 //
 // IDEMPOTENTE POR DIFERENÇA, e não por "já rodou": olha quanto já foi lançado para esta

@@ -7611,6 +7611,26 @@ verifica("sem o papel de financas, so as duas abas de sempre, com o nome novo e 
     implode(',', array_keys($abas_ent)) . ' / ' . $abas_ent['recebimento'][1]);
 $_SESSION = $sessao_abas;
 
+// Nos Relatórios, a coluna Funcionalidades tinha "prazo finanças", que abria a tela antiga de prazo.
+// O link agora leva ao Fechamento contábil do mês da entrega da chamada, onde o prazo mora. Antes
+// da data de corte não há o que fechar, e a tela não lista: sem link. O corte é injetável, porque
+// a suíte roda com outro.
+$tem_lf = function_exists('link_do_fechamento');
+$lf = function ($dt, $corte = '2026-09-01 00:00:00') use ($tem_lf) {
+    return $tem_lf ? link_do_fechamento($dt, $corte) : null;
+};
+verifica("a chamada de novembro leva ao Fechamento de novembro",
+    $lf('2026-11-07 23:59:59') === 'fechamento_chamada.php?ano=2026&mes=11', var_export($lf('2026-11-07 23:59:59'), true));
+verifica("o dia do corte ja entra, e o mes sai sem zero a esquerda, como no seletor da tela",
+    $lf('2026-09-01 10:00:00') === 'fechamento_chamada.php?ano=2026&mes=9', var_export($lf('2026-09-01 10:00:00'), true));
+verifica("antes do corte nao ha o que fechar: sem link",
+    $lf('2026-08-31 23:59:59') === '' && $lf('2013-05-02 00:00:00') === '');
+verifica("data que nao se le nao vira link",
+    $lf('') === '' && $lf(null) === '' && $lf('ontem') === '' && $lf('2026-13-01 00:00:00') === ''
+    && $lf('2026-02-31 00:00:00') === '' && $lf(array('2026-11-07')) === '');
+verifica("sem corte informado, vale a data de corte do sistema",
+    $tem_lf && link_do_fechamento('2027-01-15 00:00:00') === 'fechamento_chamada.php?ano=2027&mes=1');
+
 
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
