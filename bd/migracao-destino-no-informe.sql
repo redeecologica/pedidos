@@ -10,6 +10,9 @@
 --   pin_destino  o con_id que a pessoa escolheu (o tipo é o de contas.con_id); NULL nos avisos de antes
 --   pin_despesa  o que ela pagou, quando o destino é a conta de passagem; NULL nos outros casos
 --
+-- Os comentários das colunas são sem acento, como em bd_estrutura.sql (que já traz as duas colunas, para quem
+-- instala do zero): assim não dependem da codificação da conexão.
+--
 -- ORDEM E COMO RETOMAR
 -- ANTES do deploy do código: colunas novas que aceitam NULL não mudam nada do que já roda (o INSERT de hoje
 -- nomeia as colunas). NÃO é idempotente (o MySQL 5.6 não tem ADD COLUMN IF NOT EXISTS): rodar de novo dá o erro
@@ -24,7 +27,7 @@ SELECT COUNT(*) AS colunas_ja_existem FROM information_schema.columns
 
 ALTER TABLE `pagamentos_informados`
   ADD COLUMN `pin_destino` mediumint(6) unsigned NULL COMMENT 'para onde foi o dinheiro, como a pessoa informou (con_id)' AFTER `pin_obs`,
-  ADD COLUMN `pin_despesa` varchar(200) NULL COMMENT 'o que a pessoa pagou, quando o destino é a conta de passagem' AFTER `pin_destino`;
+  ADD COLUMN `pin_despesa` varchar(200) NULL COMMENT 'o que a pessoa pagou, quando o destino e a conta de passagem' AFTER `pin_destino`;
 
 -- confira DEPOIS: duas linhas, pin_destino mediumint(6) unsigned e pin_despesa varchar(200), as duas aceitando NULL
 SELECT column_name, column_type, is_nullable FROM information_schema.columns
