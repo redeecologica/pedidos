@@ -62,15 +62,27 @@
                   $dt_entrega_da_chamada = $x['dt'];
               }
 
+          // A CHAMADA AINDA SEM NADA A FECHAR também muda o prazo (05/12/2026): é a lista de baixo
+          // da tela, e esta é a única tela que muda o prazo. Ela não está fechada — não há o que
+          // fechar —, e a guarda da data da entrega vale igual.
+          $sem_nada_agora = ($fila_agora === null) ? null : chamadas_sem_nada_a_fechar($de, $ate, $fila_agora);
+          if ($ja_fechada === null)
+              foreach ((array)$sem_nada_agora as $x)
+                  if ((string)$x['cha_id'] === (string)$cha_id)
+                  {
+                      $ja_fechada = false;
+                      $dt_entrega_da_chamada = $x['dt'];
+                  }
+
           // A data é lida como a do pagamento (31/02 é recusado); a hora vem do campo ao lado.
           $data = data_digitada(request_get("prazo", ""));
           $hora = trim((string)request_get("prazo_hh", ""));
           if (!preg_match('/^\d{1,2}:\d{2}$/', $hora)) $hora = '23:59';
 
-          if ($fila_agora === null)
+          if ($fila_agora === null || $sem_nada_agora === null)
               adiciona_mensagem_status(MSG_TIPO_ERRO, "Não foi possível conferir a situação da chamada.");
           else if ($ja_fechada === null)
-              adiciona_mensagem_status(MSG_TIPO_ERRO, "Chamada fora da fila deste mês.");
+              adiciona_mensagem_status(MSG_TIPO_ERRO, "Chamada fora deste mês.");
           else if ($ja_fechada)
               adiciona_mensagem_status(MSG_TIPO_ERRO,
                   "Esta chamada já foi fechada — o prazo de registro não muda mais.");
@@ -136,6 +148,29 @@
       // idempotente, mas a mensagem repetida faria parecer que lançou duas vezes.
       redireciona($volta);
       exit();
+  }
+
+  // O FORMULÁRIO DO PRAZO, o mesmo nas duas listas da tela (a fila e as chamadas ainda sem nada a
+  // fechar): os campos são os que o salvar, lá em cima, lê — e duas cópias deles divergiriam na
+  // primeira mudança.
+  function form_do_prazo($cha_id, $prazo, $volta, $ano, $mes)
+  {
+?>
+        <form method="post" action="fechamento_chamada.php" class="form-inline">
+          <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
+          <input type="hidden" name="o_que" value="prazo" />
+          <input type="hidden" name="cha_id" value="<?php echo(h($cha_id)); ?>" />
+          <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+          <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+          <input type="text" name="prazo" class="form-control input-sm data" style="width:105px;"
+                 required="required" autofocus
+                 value="<?php echo(h($prazo ? date('d/m/Y', strtotime($prazo)) : '')); ?>" />
+          <input type="text" name="prazo_hh" class="form-control input-sm" style="width:62px;"
+                 value="<?php echo(h($prazo ? date('H:i', strtotime($prazo)) : '23:59')); ?>" />
+          <button class="btn btn-success btn-xs" type="submit">ok</button>
+          <a class="btn btn-link btn-xs" href="<?php echo(h($volta)); ?>">cancelar</a>
+        </form>
+<?php
   }
 
   top();
@@ -275,22 +310,7 @@
         $em_prazo = ((string)$f['cha_id'] === (string)$editando_prazo);
       ?>
       <td class="<?php echo($em_prazo ? '' : 'text-nowrap'); ?>">
-        <?php if ($em_prazo) { ?>
-        <form method="post" action="fechamento_chamada.php" class="form-inline">
-          <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
-          <input type="hidden" name="o_que" value="prazo" />
-          <input type="hidden" name="cha_id" value="<?php echo(h($f['cha_id'])); ?>" />
-          <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
-          <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
-          <input type="text" name="prazo" class="form-control input-sm data" style="width:105px;"
-                 required="required" autofocus
-                 value="<?php echo(h($f['prazo'] ? date('d/m/Y', strtotime($f['prazo'])) : '')); ?>" />
-          <input type="text" name="prazo_hh" class="form-control input-sm" style="width:62px;"
-                 value="<?php echo(h($f['prazo'] ? date('H:i', strtotime($f['prazo'])) : '23:59')); ?>" />
-          <button class="btn btn-success btn-xs" type="submit">ok</button>
-          <a class="btn btn-link btn-xs" href="<?php echo(h($volta)); ?>">cancelar</a>
-        </form>
-        <?php } else { ?>
+        <?php if ($em_prazo) { form_do_prazo($f['cha_id'], $f['prazo'], $volta, $ano, $mes); } else { ?>
           <?php if ($f['prazo']) { ?>
             <?php echo(h(date('d/m/Y H:i', strtotime($f['prazo'])))); ?>
             <?php if (!$f['congelavel']) { ?>
@@ -383,6 +403,61 @@
   <?php } ?>
   </tbody>
 </table>
+
+<?php
+  // AS CHAMADAS DO MÊS AINDA SEM NADA A FECHAR (05/12/2026). Sem entrega registrada nem estoque
+  // mexido, elas não entram na fila de cima — mas o prazo de registro delas só muda aqui, desde que
+  // a tela antiga de prazos saiu. Sem esta lista, a chamada sem nada registrado e com o prazo
+  // vencido ficaria presa: o prazo tranca o registro, e sem registro ela nunca entraria na fila.
+  $sem_nada = chamadas_sem_nada_a_fechar($de, $ate, $fila);
+  if ($sem_nada === null) { ?>
+  <div class="alert alert-danger">Não foi possível montar a lista das chamadas ainda sem nada a fechar.</div>
+<?php } else if (count($sem_nada)) { ?>
+<legend style="font-size:medium;">Ainda sem nada a fechar</legend>
+<p class="small text-muted">
+  Chamadas de <?php echo(h($nome_mes[$mes] . ' de ' . $ano)); ?> sem entrega registrada e sem estoque
+  a lançar. Elas passam para a lista de cima quando houver o que fechar; até lá, aqui se muda o
+  prazo de registro da entrega.
+</p>
+<table class="table table-bordered table-condensed table-striped">
+  <thead>
+    <tr>
+      <th>Entrega</th>
+      <th>Chamada</th>
+      <th>Prazo p/ registro da entrega</th>
+    </tr>
+  </thead>
+  <tbody>
+  <?php foreach ($sem_nada as $s) {
+        $em_prazo = ((string)$s['cha_id'] === (string)$editando_prazo); ?>
+    <tr>
+      <td><?php echo(h(date('d/m/Y', strtotime($s['dt'])))); ?></td>
+      <td><?php echo(h($s['tipo'])); ?> <small class="text-muted">#<?php echo(h($s['cha_id'])); ?></small></td>
+      <td class="<?php echo($em_prazo ? '' : 'text-nowrap'); ?>">
+        <?php if ($em_prazo) { form_do_prazo($s['cha_id'], $s['prazo'], $volta, $ano, $mes); } else { ?>
+          <?php if ($s['prazo']) { ?>
+            <?php echo(h(date('d/m/Y H:i', strtotime($s['prazo'])))); ?>
+            <?php if (strtotime($s['prazo']) <= time()) { ?>
+              <br><small class="text-danger">vencido: os núcleos já não registram a entrega</small>
+            <?php } else { ?>
+              <br><small class="text-muted">os núcleos ainda registram a entrega</small>
+            <?php } ?>
+          <?php } else { ?>
+            <span class="text-danger">não definido</span>
+            <br><small class="text-muted">sem prazo, o registro da entrega fica aberto</small>
+          <?php } ?>
+          &nbsp;<a class="btn btn-default btn-xs hidden-print"
+                   href="<?php echo(h($volta)); ?>&amp;prazo_de=<?php echo(h($s['cha_id'])); ?>"
+                   title="mudar o prazo de registro de entrega desta chamada">
+            <i class="glyphicon glyphicon-pencil"></i>
+          </a>
+        <?php } ?>
+      </td>
+    </tr>
+  <?php } ?>
+  </tbody>
+</table>
+<?php } ?>
 
 <p class="small text-muted">
   Fechar uma chamada lança duas coisas. <strong>O estoque</strong> que ela mexeu —

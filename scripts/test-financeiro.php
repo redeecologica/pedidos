@@ -4459,6 +4459,30 @@ verifica("chamada ja lancada aparece marcada como fechada",
 verifica("chamada sem variacao e sem lancamento fica FORA da fila",
     na_fila($fila, $cha_est3) === null && na_fila($fila, $cha_sem) === null);
 
+// AS DE FORA DA FILA CONTINUAM ACHAVEIS PELO PRAZO (05/12/2026). O Fechamento passou a ser a unica tela
+// que muda o prazo de registro, e chamada sem nada registrado nao entra na fila: com o prazo vencido, ela
+// ficaria presa — o prazo tranca o registro, e sem registro ela nunca entraria. Por isso a tela lista a
+// parte as chamadas do mes ainda sem nada a fechar, so com o prazo.
+$tem_snf = function_exists('chamadas_sem_nada_a_fechar');
+$snf = $tem_snf ? chamadas_sem_nada_a_fechar('2026-09-01', '2027-01-01', $fila) : null;
+$snf_sem = is_array($snf) ? na_fila($snf, $cha_sem) : null;
+verifica("as chamadas sem nada a fechar sao achadas, com a entrega e o prazo",
+    is_array($snf) && na_fila($snf, $cha_est3) !== null && $snf_sem !== null
+    && $snf_sem['dt'] === '2026-12-12 23:59:59' && array_key_exists('prazo', $snf_sem)
+    && is_string($snf_sem['tipo']) && $snf_sem['tipo'] !== '',
+    var_export($snf, true));
+verifica("e quem esta na fila nao se repete ali, nem a chamada de outro periodo",
+    is_array($snf) && na_fila($snf, $cha_est2) === null
+    && is_array($snf_out = chamadas_sem_nada_a_fechar('2026-12-01', '2027-01-01', $fila))
+    && na_fila($snf_out, $cha_est3) === null && na_fila($snf_out, $cha_sem) !== null);
+verifica("fila que nao montou nao vira lista vazia",
+    $tem_snf && chamadas_sem_nada_a_fechar('2026-09-01', '2027-01-01', null) === null);
+// consulta que nao roda devolve null: a sombra de produtotipos sem a coluna do nome
+executa_sql("CREATE TEMPORARY TABLE produtotipos (prodt_id smallint(2) unsigned NOT NULL) ENGINE=InnoDB");
+$snf_sem_bd = $tem_snf ? chamadas_sem_nada_a_fechar('2026-09-01', '2027-01-01', array()) : 'sem a funcao';
+executa_sql("DROP TEMPORARY TABLE produtotipos");
+verifica("consulta que nao roda devolve null, e nao lista vazia", $snf_sem_bd === null, var_export($snf_sem_bd, true));
+
 // PENDENTE de verdade: uma chamada nova, com estoque e sem lancamento.
 $cha_pend = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
     VALUES (1,'2026-10-24 23:59:59','2026-10-01 00:00:00','2026-10-20 23:59:59',0.00, NOW() - INTERVAL 5 DAY)");
@@ -7610,26 +7634,6 @@ verifica("sem o papel de financas, so as duas abas de sempre, com o nome novo e 
     && $abas_ent['recebimento'][1] === 'Confirmação Recebido dos Produtores',
     implode(',', array_keys($abas_ent)) . ' / ' . $abas_ent['recebimento'][1]);
 $_SESSION = $sessao_abas;
-
-// Nos Relatórios, a coluna Funcionalidades tinha "prazo finanças", que abria a tela antiga de prazo.
-// O link agora leva ao Fechamento contábil do mês da entrega da chamada, onde o prazo mora. Antes
-// da data de corte não há o que fechar, e a tela não lista: sem link. O corte é injetável, porque
-// a suíte roda com outro.
-$tem_lf = function_exists('link_do_fechamento');
-$lf = function ($dt, $corte = '2026-09-01 00:00:00') use ($tem_lf) {
-    return $tem_lf ? link_do_fechamento($dt, $corte) : null;
-};
-verifica("a chamada de novembro leva ao Fechamento de novembro",
-    $lf('2026-11-07 23:59:59') === 'fechamento_chamada.php?ano=2026&mes=11', var_export($lf('2026-11-07 23:59:59'), true));
-verifica("o dia do corte ja entra, e o mes sai sem zero a esquerda, como no seletor da tela",
-    $lf('2026-09-01 10:00:00') === 'fechamento_chamada.php?ano=2026&mes=9', var_export($lf('2026-09-01 10:00:00'), true));
-verifica("antes do corte nao ha o que fechar: sem link",
-    $lf('2026-08-31 23:59:59') === '' && $lf('2013-05-02 00:00:00') === '');
-verifica("data que nao se le nao vira link",
-    $lf('') === '' && $lf(null) === '' && $lf('ontem') === '' && $lf('2026-13-01 00:00:00') === ''
-    && $lf('2026-02-31 00:00:00') === '' && $lf(array('2026-11-07')) === '');
-verifica("sem corte informado, vale a data de corte do sistema",
-    $tem_lf && link_do_fechamento('2027-01-15 00:00:00') === 'fechamento_chamada.php?ano=2027&mes=1');
 
 
 echo "\n";

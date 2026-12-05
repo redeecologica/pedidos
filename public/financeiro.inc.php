@@ -5778,21 +5778,47 @@ function chamadas_a_fechar($de, $ate)
 }
 
 
-// O FECHAMENTO CONTÁBIL DE UMA CHAMADA, para o link dos Relatórios: o mês da entrega dela, que é
-// o mês em que a tela a lista e onde o prazo de registro se edita. Vazio quando a entrega é
-// anterior à data de corte (antes dela não há o que fechar, e a tela não mostra) ou quando a data
-// não se lê. O mês sai sem zero à esquerda, como no seletor da tela. $corte é injetável para a
-// suíte, que roda com outra data de corte.
+// AS CHAMADAS DO MÊS AINDA SEM NADA A FECHAR — sem entrega registrada nem estoque mexido —, que por
+// isso ficam fora de chamadas_a_fechar(). O Fechamento as mostra numa lista à parte, só com o prazo
+// de registro da entrega: desde 05/12/2026 é a única tela que muda o prazo (a tela antiga de prazos
+// saiu), e sem esta lista uma chamada sem nada registrado e com o prazo vencido ficaria presa — o
+// prazo tranca o registro, e sem registro ela nunca entraria na fila.
 //
-// CONTRATO: 'fechamento_chamada.php?ano=AAAA&mes=M', ou ''.
-function link_do_fechamento($dt_entrega, $corte = null)
+// $fila é a de chamadas_a_fechar() do mesmo período: quem chama já a montou, e montá-la de novo
+// custaria as consultas de estoque e débito de cada chamada outra vez. Fila null (não montou) não
+// vira lista vazia: devolve null, como a consulta que não roda.
+//
+// CONTRATO: array de array('cha_id' => int, 'tipo' => string, 'dt' => entrega, 'prazo' => datetime
+// ou null), na ordem da entrega; null quando a fila veio null ou a consulta não roda.
+function chamadas_sem_nada_a_fechar($de, $ate, $fila)
 {
-	if ($corte === null) $corte = DATA_CORTE_FINANCEIRO;
-	if (!is_string($dt_entrega) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $dt_entrega, $m)) return '';
-	if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return '';
-	if (substr($dt_entrega, 0, 10) < substr((string)$corte, 0, 10)) return '';
+	if (!is_array($fila)) return null;
 
-	return 'fechamento_chamada.php?ano=' . $m[1] . '&mes=' . (int)$m[2];
+	$na_fila = array();
+	foreach ($fila as $f) $na_fila[(int)$f['cha_id']] = true;
+
+	$sql = "SELECT c.cha_id, c.cha_dt_entrega, c.cha_dt_prazo_contabil, pt.prodt_nome ";
+	$sql.= "FROM chamadas c JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt ";
+	$sql.= "WHERE c.cha_dt_entrega >= " . prep_para_bd($de) . " ";
+	$sql.= "AND c.cha_dt_entrega < " . prep_para_bd($ate) . " ";
+	$sql.= "ORDER BY c.cha_dt_entrega, c.cha_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$lista = array();
+	while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		if (isset($na_fila[(int)$row['cha_id']])) continue;
+		$lista[] = array(
+			'cha_id' => (int)$row['cha_id'],
+			'tipo'   => (string)$row['prodt_nome'],
+			'dt'     => $row['cha_dt_entrega'],
+			'prazo'  => $row['cha_dt_prazo_contabil'],
+		);
+	}
+
+	return $lista;
 }
 
 
