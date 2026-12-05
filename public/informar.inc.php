@@ -7,11 +7,17 @@
 // Tudo aqui escreve na página (echo); texto de fora passa por h().
 
 
-// O FORMULÁRIO: valor, dia, comprovante (só com a etapa 2 ligada) e observação. O dia não leva a classe "data": o
-// rodapé inicia todo input.data sem limite, e o script inicia este com o limite de hoje — sem isso, no Saldo, o limite
-// pegaria também a data do ajuste.
-function formulario_de_informar($anexa)
+// O FORMULÁRIO: valor, dia, para onde foi o dinheiro, comprovante (só com a etapa 2 ligada) e observação. O dia não
+// leva a classe "data": o rodapé inicia todo input.data sem limite, e o script inicia este com o limite de hoje — sem
+// isso, no Saldo, o limite pegaria também a data do ajuste.
+//
+// PARA ONDE FOI O DINHEIRO (05/12/2026): obrigatório e sem nada marcado — a pessoa escolhe, sempre (pedido da
+// coordenação). $destinos é o de destinos_do_informe(): o caixa do núcleo dela, as contas da Rede, a despesa da Rede
+// (a conta de passagem, que aqui se chama "Paguei uma despesa da Rede" e abre "O que você pagou?") e os produtores.
+// Lista que não carregou (null) diz que não carregou, e o botão fica travado: o servidor recusaria sem destino.
+function formulario_de_informar($anexa, $destinos = null)
 {
+	$sem_destinos = !is_array($destinos);
 ?>
 	<form id="ip-form" class="form-horizontal" autocomplete="off" style="margin-top:15px;">
 	  <div class="form-group">
@@ -27,6 +33,32 @@ function formulario_de_informar($anexa)
 	    <label for="ip-dia" class="col-sm-2 control-label">Dia</label>
 	    <div class="col-sm-3">
 	      <input type="text" class="form-control" id="ip-dia" name="dia" value="<?php echo(h(date('d/m/Y'))); ?>" maxlength="10">
+	    </div>
+	  </div>
+	  <div class="form-group">
+	    <label for="ip-destino" class="col-sm-2 control-label">Para onde foi o dinheiro</label>
+	    <div class="col-sm-6">
+<?php   if ($sem_destinos) { ?>
+	      <p class="form-control-static text-danger">Não foi possível carregar os destinos. Tente de novo daqui a alguns minutos.</p>
+<?php   } else { ?>
+	      <select id="ip-destino" name="destino" class="form-control" required>
+	        <option value="">-- escolha --</option>
+<?php     foreach ($destinos as $grupo) { ?>
+	        <optgroup label="<?php echo(h($grupo['titulo'])); ?>">
+<?php       foreach ($grupo['contas'] as $con_id => $rotulo) {
+              $despesa = ($grupo['chave'] === 'passagem'); ?>
+	          <option value="<?php echo((int)$con_id); ?>"<?php echo($despesa ? ' data-despesa="1"' : ''); ?>><?php echo(h($despesa ? 'Paguei uma despesa da Rede' : $rotulo)); ?></option>
+<?php       } ?>
+	        </optgroup>
+<?php     } ?>
+	      </select>
+<?php   } ?>
+	    </div>
+	  </div>
+	  <div class="form-group" id="ip-despesa-linha" style="display:none;">
+	    <label for="ip-despesa" class="col-sm-2 control-label">O que você pagou?</label>
+	    <div class="col-sm-6">
+	      <input type="text" class="form-control" id="ip-despesa" name="despesa" maxlength="200" placeholder="ex.: táxi da logística">
 	    </div>
 	  </div>
 <?php   if ($anexa) { ?>
@@ -46,7 +78,7 @@ function formulario_de_informar($anexa)
 	  </div>
 	  <div class="form-group">
 	    <div class="col-sm-offset-2 col-sm-8">
-	      <button type="submit" class="btn btn-success" id="ip-enviar" data-enviando="Enviando…"><i class="glyphicon glyphicon-send"></i> Informar</button>
+	      <button type="submit" class="btn btn-success" id="ip-enviar" data-enviando="Enviando…"<?php echo($sem_destinos ? ' disabled' : ''); ?>><i class="glyphicon glyphicon-send"></i> Informar</button>
 	      <p id="ip-retorno" class="text-danger" aria-live="polite" style="margin-top:8px;"></p>
 	    </div>
 	  </div>
@@ -75,6 +107,9 @@ function lista_de_avisos($avisos)
 	      <td class="text-right" style="white-space:nowrap;">R$ <?php echo(h(formata_moeda($aviso['valor']))); ?></td>
 	      <td>
 	        <?php echo(h(linha_do_aviso_do_cestante($aviso))); ?>
+<?php     if (!empty($aviso['destino_rotulo'])) { ?>
+	        <br><small class="text-muted">para: <?php echo(h($aviso['destino_rotulo'])); ?><?php if (!empty($aviso['despesa'])) { ?> ("<?php echo(h($aviso['despesa'])); ?>")<?php } ?></small>
+<?php     } ?>
 <?php     if ($aviso['obs'] !== null && $aviso['obs'] !== '') { ?>
 	        <br><small class="text-muted">"<?php echo(h($aviso['obs'])); ?>"</small>
 <?php     } ?>
@@ -121,6 +156,9 @@ function faixa_de_avisos($avisos)
 	    <span class="<?php echo(isset($cor[$aviso['situacao']]) ? $cor[$aviso['situacao']] : ''); ?>"><strong>R$ <?php echo(h(formata_moeda($aviso['valor']))); ?></strong> de <?php echo(h(date('d/m', strtotime($aviso['dt'])))); ?> &middot; <?php echo(h(linha_do_aviso_do_cestante($aviso))); ?></span>
 <?php   if ($aviso['situacao'] === 'aguardando') { ?>
 	    <small class="text-muted">&middot; ainda não entra no saldo</small>
+<?php   } ?>
+<?php   if (!empty($aviso['destino_rotulo'])) {   // para onde foi, como a pessoa informou (05/12/2026); os de antes não têm ?>
+	    <small class="text-muted">&middot; para: <?php echo(h($aviso['destino_rotulo'])); ?><?php if (!empty($aviso['despesa'])) { ?> ("<?php echo(h($aviso['despesa'])); ?>")<?php } ?></small>
 <?php   } ?>
 <?php   if ($aviso['obs'] !== null && $aviso['obs'] !== '') { ?>
 	    <small class="text-muted">&middot; "<?php echo(h($aviso['obs'])); ?>"</small>
@@ -245,12 +283,24 @@ function script_do_informar()
       img.src = url;
     }
 
+    // "O que você pagou?" só aparece, e só é obrigatório, com a despesa da Rede escolhida. Roda também ao abrir: o
+    // navegador pode devolver a escolha de antes.
+    function despesa_visivel() { return $("#ip-destino option:selected").attr("data-despesa") === "1"; }
+    function mostra_despesa() {
+      var v = despesa_visivel();
+      $("#ip-despesa-linha").toggle(v);
+      $("#ip-despesa").prop("required", v);
+    }
+    $("#ip-destino").on("change", mostra_despesa);
+    mostra_despesa();
+
     $("#ip-form").on("submit", function (ev) {
       ev.preventDefault();
       var botao = $("#ip-enviar"), retorno = $("#ip-retorno");
       if (!trava(botao)) return;
       retorno.text("");
-      var dados = { o_que: "informar", valor: $("#ip-valor").val(), dia: $("#ip-dia").val(), obs: $("#ip-obs").val() };
+      var dados = { o_que: "informar", valor: $("#ip-valor").val(), dia: $("#ip-dia").val(), obs: $("#ip-obs").val(),
+                    destino: $("#ip-destino").val() || "", despesa: despesa_visivel() ? $("#ip-despesa").val() : "" };
       // Sem arquivo também vai: com a etapa 2 ligada, quem diz que falta o comprovante é o servidor,
       // depois de conferir o valor e o dia, na ordem da tela.
       var campo = document.getElementById("ip-arquivo");

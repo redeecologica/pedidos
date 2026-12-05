@@ -225,7 +225,7 @@
 	  <noscript>
 	    <div class="alert alert-warning">Informar pagamento precisa de JavaScript.</div>
 	  </noscript>
-<?php formulario_de_informar(comprovantes_ligados()); ?>
+<?php formulario_de_informar(comprovantes_ligados(), destinos_do_informe($_SESSION['usr.id'])); ?>
 <?php fecha_quadro_recolhivel('ip-quadro'); ?>
 	</div>
 
