@@ -1486,9 +1486,11 @@ function contas_de_destino_por_grupo($nuc_prioritario = null)
 	// o destino mais provável.
 	$sql.= "  WHEN 'nucleo' THEN IF(c.con_nuc = $nuc_bd, " . ($nuc_bd ? "0" : "2") . ", 2) ";
 	// A conta de passagem é da Rede, mas não é caixa: vai para um bloco próprio, "Pagamento de despesa
-	// da Rede", logo antes dos produtores (05/12/2026; era o último, "Outro destino"), na mesma ordem da
-	// lista do informe do cestante. No bloco "Contas da Rede" ela viraria o destino padrão (a primeira
-	// pelo nome) e, escolhida uma vez, o destino lembrado de todo pagamento seguinte.
+	// da Rede", logo antes dos produtores (05/12/2026; era o último, "Outro destino"). No informe do
+	// cestante a ordem é outra, de propósito: lá os produtores viram uma opção só ("Diretamente a um
+	// produtor") e vêm antes da despesa da Rede; aqui eles são a lista inteira, por tipo, e a despesa da
+	// Rede fica antes deles. No bloco "Contas da Rede" ela viraria o destino padrão (a primeira pelo
+	// nome) e, escolhida uma vez, o destino lembrado de todo pagamento seguinte.
 	$sql.= "  WHEN 'rede' THEN IF(c.con_chave = " . prep_para_bd(CONTA_CHAVE_PASSAGEM) . ", 3, 1) ";
 	$sql.= "  ELSE 4 END grupo ";
 	$sql.= "FROM contas c ";

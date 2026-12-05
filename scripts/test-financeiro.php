@@ -2277,8 +2277,9 @@ foreach ($g_pas as $grupo)
     if (isset($grupo['chave']) && $grupo['chave'] === 'passagem' && isset($grupo['contas'][$con_pas])) $no_bloco = true;
 }
 // O bloco se chama "Pagamento de despesa da Rede" e vem LOGO ANTES dos produtores (05/12/2026; era "Outro
-// destino", no fim): é a mesma ordem da lista do informe do cestante. O bloco é achado pela chave, e não
-// pelo título; o seguinte tem de ser o primeiro dos produtores.
+// destino", no fim). O informe do cestante tem a sua própria ordem (o produtor numa opção só, antes da
+// despesa da Rede). O bloco é achado pela chave, e não pelo título; o seguinte tem de ser o primeiro dos
+// produtores.
 $i_pas = null;
 foreach (array_values($g_pas) as $i => $grupo) if (isset($grupo['chave']) && $grupo['chave'] === 'passagem') $i_pas = $i;
 $g_pas_l = array_values($g_pas);
