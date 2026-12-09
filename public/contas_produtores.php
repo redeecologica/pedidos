@@ -160,6 +160,7 @@
   escreve_mensagem_status();
 ?>
 
+<?php if (comprovantes_ligados()) aviso_de_envio_atrasado_de_lancamentos(lancamentos_com_envio_atrasado('rede'));   // o comprovante anexado que não chega ao Drive (09/12/2026) ?>
 <legend>Produtores &middot; <?php echo(h($nome_mes[$mes] . ' de ' . $ano)); ?></legend>
 
 <?php

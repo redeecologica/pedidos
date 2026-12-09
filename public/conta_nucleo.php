@@ -222,6 +222,8 @@
   top();
   abas_financeiras('nucleo', 'caixa');
   aviso_da_correcao_livre();
+  // o comprovante anexado que não chega ao Drive (09/12/2026)
+  if (comprovantes_ligados()) aviso_de_envio_atrasado_de_lancamentos(lancamentos_com_envio_atrasado('nucleos', $nuc_id));
 
   $extrato = extrato_do_nucleo($nuc_id);
   $nao_deu = ($extrato === null);
@@ -602,6 +604,7 @@
     foreach ($linhas_extrato as $l_) $ids_pagina[] = $l_['tra_id'];
     $apag     = apagaveis($ids_pagina);
     $corr     = ids_corrigidos($ids_pagina);
+    $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
     $corr_desp = correcao_livre() && pode_lancar_no_caixa($nuc_id);
     $corr_ab   = correcao_livre() && financas_da_rede_na_sessao();
     // sempre com mes=, mesmo vazio: sem ele a volta abriria no mês lembrado, e não em "todos os meses"
@@ -649,8 +652,11 @@
 
         <?php
           // Comprovante vira link só quando é http/https — lista de permissão, não de
-          // bloqueio, para um javascript:… digitado aqui não virar clique executável.
-          if ($comp_link !== '') { ?>
+          // bloqueio, para um javascript:… digitado aqui não virar clique executável. O anexado que
+          // espera a noite mostra a marca: o link entra sozinho depois da passada.
+          if (is_array($esperando) && isset($esperando[(int)$linha['tra_id']])) { ?>
+          <small>&middot; <?php echo(marca_de_comprovante_esperando()); ?></small>
+        <?php } else if ($comp_link !== '') { ?>
           <small>&middot; <a href="<?php echo(h($comp_link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
         <?php } else if ($comp !== '') { ?>
           <small class="text-muted">&middot; <i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($comp)); ?></small>
@@ -713,8 +719,12 @@
                  value="<?php echo(h($linha['favorecido'])); ?>" /></label>
           <label class="small">Descrição <input type="text" name="cd_historico" maxlength="200" class="form-control input-sm"
                  value="<?php echo(h($linha['historico'])); ?>" /></label>
+          <?php if (is_array($esperando) && isset($esperando[(int)$linha['tra_id']])) {   // o anexado espera a noite ?>
+          <span class="small">Comprovante <?php echo(marca_de_comprovante_esperando()); ?></span>
+          <?php } else { ?>
           <label class="small">Comprovante <input type="text" name="cd_comprovante" maxlength="300" class="form-control input-sm"
                  value="<?php echo(h($linha['comprovante'])); ?>" placeholder="link ou como identificá-lo" /></label>
+          <?php } ?>
           <div class="checkbox"><label class="small"><input type="checkbox" name="cd_provisorio" value="1"<?php echo(!empty($linha['provisorio']) ? ' checked' : ''); ?> />
             valor ainda poderá ser alterado</label></div>
           <button type="submit" class="btn btn-primary btn-sm">Salvar correção</button>

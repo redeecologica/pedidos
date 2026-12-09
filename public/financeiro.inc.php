@@ -3358,6 +3358,15 @@ function lancamentos_com_comprovante_esperando($tra_ids)
 }
 
 
+// A MARCA DO COMPROVANTE QUE ESPERA A NOITE (09/12/2026), na linha das listas e no lugar do campo de texto da correção:
+// o arquivo foi anexado, e o link entra sozinho depois da passada. Um texto só, para as telas não divergirem.
+function marca_de_comprovante_esperando()
+{
+	return '<small class="text-muted cda-esperando"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i>'
+	     . ' anexado, vai ao Drive à noite</small>';
+}
+
+
 function pode_apagar_lancamento($tra_id, $hoje = null)
 {
 	if (!is_string($tra_id) && !is_int($tra_id)) return false;

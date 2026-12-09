@@ -7963,6 +7963,30 @@ $t_pp6 = ($tem_cl && $con_prod6) ? lanca_com_comprovante(function () use ($con_p
 verifica("pagamento a produtor pela Rede com comprovante: pagamento e copia na base rede, juntos",
     $t_pp6 > 0 && valor_escalar("SELECT CONCAT(cdl_base,'|',IFNULL(cdl_nuc,'-')) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_pp6) === 'rede|-'
     && $tra_de($t_pp6, 'tra_tipo') === 'pagamento_produtor', var_export(array($con_prod6, $t_pp6), true));
+echo "\ncomprovante do lancamento: a marca na lista e o aviso de atraso\n";
+$tem_at7 = function_exists('lancamentos_com_envio_atrasado') && function_exists('aviso_de_envio_atrasado_de_lancamentos')
+        && function_exists('marca_de_comprovante_esperando');
+// Duas cópias atrasadas do núcleo da seção — uma com duas falhas, uma de três dias — e uma de agora, que não conta.
+$t_at1 = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-25 10:00:00', 11.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$t_at2 = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-25 11:00:00', 12.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$t_at3 = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-25 12:00:00', 13.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_tentativas = 2, cdl_erro = 'falhou' WHERE cdl_tra = " . (int)$t_at1);
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = NOW() - INTERVAL 3 DAY WHERE cdl_tra = " . (int)$t_at2);
+$at_nuc = $tem_at7 ? lancamentos_com_envio_atrasado('nucleos', $nuc_cl) : 'x';
+verifica("atraso: duas falhas ou mais de dois dias, no escopo do nucleo, com o ultimo erro",
+    $at_nuc === array('n' => 2, 'erro' => 'falhou'), var_export($at_nuc, true));
+verifica("atraso: a base da Rede tem o seu escopo; nucleo malformado e base desconhecida dao null",
+    $tem_at7 && lancamentos_com_envio_atrasado('rede') === array('n' => 0, 'erro' => null)
+    && lancamentos_com_envio_atrasado('nucleos', 'x') === null && lancamentos_com_envio_atrasado('outra') === null);
+ob_start(); if ($tem_at7) aviso_de_envio_atrasado_de_lancamentos($at_nuc); $html_at = ob_get_clean();
+ob_start(); if ($tem_at7) aviso_de_envio_atrasado_de_lancamentos(array('n' => 0, 'erro' => null)); $html_at0 = ob_get_clean();
+ob_start(); if ($tem_at7) aviso_de_envio_atrasado_de_lancamentos(null); $html_atn = ob_get_clean();
+verifica("o aviso no topo: quantos e o ultimo erro; nada sem atraso; e o aviso de quando nao deu para conferir",
+    strpos($html_at, '2 comprovante(s) anexado(s) ainda não foram para o Drive.') !== false && strpos($html_at, 'Último erro: falhou') !== false
+    && trim($html_at0) === '' && strpos($html_atn, 'Não foi possível conferir os envios ao Drive.') !== false);
+verifica("a marca do comprovante que espera a noite",
+    $tem_at7 && strpos(marca_de_comprovante_esperando(), 'anexado, vai ao Drive à noite') !== false
+    && strpos(marca_de_comprovante_esperando(), 'glyphicon-paperclip') !== false);
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

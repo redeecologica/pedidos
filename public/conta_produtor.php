@@ -97,6 +97,7 @@
       $ids_pagina = array();
       foreach ($ext['linhas'] as $l_) if (!empty($l_['tra_id'])) $ids_pagina[] = $l_['tra_id'];
       $apag = apagaveis($ids_pagina);
+      $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
       $volta_pr = "conta_produtor.php?forn_id=" . urlencode($forn_id);
     ?>
     <?php
@@ -129,6 +130,8 @@
               <br><small><a href="<?php echo(h($link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
             <?php } else if ($l['comprovante'] !== '') { ?>
               <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($l['comprovante'])); ?></small>
+            <?php } else if (!empty($l['tra_id']) && is_array($esperando) && isset($esperando[(int)$l['tra_id']])) { ?>
+              <br><?php echo(marca_de_comprovante_esperando()); ?>
             <?php } ?>
             <?php
               // Correção na avaliação: apagar, pela mesma regra do endpoint. A entrega e o estoque vêm

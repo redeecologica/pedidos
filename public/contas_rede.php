@@ -434,6 +434,7 @@
       foreach ($ext['linhas'] as $l_) if (!empty($l_['tra_id'])) $ids_pagina[] = $l_['tra_id'];
       $apag  = apagaveis($ids_pagina);
       $corr  = ids_corrigidos($ids_pagina);
+      $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
       $volta_cr = "contas_rede.php?con=" . urlencode($con) . "&ano=" . urlencode($ano) . "&mes=" . urlencode($mes);
     ?>
     <?php
@@ -468,6 +469,8 @@
             <br><small><a href="<?php echo(h($link)); ?>" target="_blank" rel="noopener noreferrer"><i class="glyphicon glyphicon-link"></i> comprovante</a></small>
           <?php } else if ($l['comprovante'] !== '') { ?>
             <br><small class="text-muted"><i class="glyphicon glyphicon-paperclip"></i> <?php echo(h($l['comprovante'])); ?></small>
+          <?php } else if (!empty($l['tra_id']) && is_array($esperando) && isset($esperando[(int)$l['tra_id']])) { ?>
+            <br><?php echo(marca_de_comprovante_esperando()); ?>
           <?php } ?>
           <?php if (!empty($l['editado_em']) && isset($corr[$l['tra_id']])) { ?>
             <br><small class="text-muted"><em>corrigido em <?php echo(h(date('d/m', strtotime($l['editado_em'])))); ?></em></small>

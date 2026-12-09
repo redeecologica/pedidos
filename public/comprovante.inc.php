@@ -247,6 +247,58 @@ function registra_pagamento_com_comprovante($usr_id, $dt, $valor, $destino, $obs
 	return $ok ? array('tra_id' => (int)$tra, 'pin_id' => (int)$pin) : null;
 }
 
+// OS COMPROVANTES DE LANÇAMENTO QUE NÃO CHEGAM AO DRIVE (09/12/2026): cópias que falharam em duas passadas ou mais, ou
+// que esperam há mais de DIAS_PARA_O_ENVIO dias — a passada que nem roda não anota falha nenhuma. Como
+// envios_atrasados(), para o aviso no topo de Despesas e Caixa do Núcleo ('nucleos', com o núcleo da tela) e de
+// Despesas da Rede e A Pagar Produtores ('rede'). O erro é o último anotado, da cópia mais recente que tem um.
+//
+// CONTRATO: array('n' => int, 'erro' => string|null); null quando a base não é 'nucleos' nem 'rede', o núcleo não é id,
+// ou a consulta não roda — zero diria que nada atrasou.
+function lancamentos_com_envio_atrasado($base, $nuc_id = null)
+{
+	if ($base !== 'nucleos' && $base !== 'rede') return null;
+
+	$sql = "SELECT cdl_erro FROM comprovantes_de_lancamentos WHERE cdl_base = " . prep_para_bd($base) . " ";
+	$sql.= "AND (cdl_tentativas >= 2 OR cdl_dt_registro < NOW() - INTERVAL " . (int)DIAS_PARA_O_ENVIO . " DAY) ";
+	if ($nuc_id !== null)
+	{
+		$nuc = id_informado($nuc_id);
+		if (!$nuc) return null;
+		$sql .= "AND cdl_nuc = " . prep_para_bd($nuc) . " ";
+	}
+	$sql.= "ORDER BY cdl_dt_registro DESC, cdl_tra DESC";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$n = 0;
+	$erro = null;
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		if ($erro === null && $r['cdl_erro'] !== null && $r['cdl_erro'] !== '') $erro = (string)$r['cdl_erro'];
+		$n++;
+	}
+
+	return array('n' => $n, 'erro' => $erro);
+}
+
+
+// O AVISO NO TOPO da tela, com o que lancamentos_com_envio_atrasado() devolveu: quantos comprovantes anexados ainda não
+// foram para o Drive, e o último erro. Sem atraso, nada; consulta que não rodou diz que não deu para conferir.
+function aviso_de_envio_atrasado_de_lancamentos($a)
+{
+	if ($a === null)
+	{
+		echo '<p class="text-danger hidden-print">Não foi possível conferir os envios ao Drive.</p>';
+		return;
+	}
+	if (!is_array($a) || (int)$a['n'] <= 0) return;
+	echo '<div class="alert alert-warning hidden-print">' . (int)$a['n']
+	   . ' comprovante(s) anexado(s) ainda não foram para o Drive.'
+	   . ((isset($a['erro']) && $a['erro'] !== null) ? ' Último erro: ' . h($a['erro']) : '') . '</div>';
+}
+
+
 // O ANEXO QUE CHEGA NUM FORMULÁRIO DE LANÇAMENTO (09/12/2026): a foto ou o PDF, lido no navegador e mandado em base64
 // em dois campos comuns, anexo_tipo e anexo — nunca multipart. Veio anexo quando veio o tipo OU o conteúdo, inclusive
 // vazio: um PDF de 0 byte chega como "anexo=", e tratá-lo como "sem anexo" gravaria o lançamento sem comprovante, como

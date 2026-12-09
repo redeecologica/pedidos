@@ -198,6 +198,8 @@
 
   top();
   aviso_da_correcao_livre();
+  // o comprovante anexado que não chega ao Drive (09/12/2026)
+  if (comprovantes_ligados()) aviso_de_envio_atrasado_de_lancamentos(lancamentos_com_envio_atrasado('rede'));
   abas_financeiras('rede', 'despesas');
 
   $despesas  = despesas_mais_recentes_primeiro(despesas_da_rede($de, $ate));   // como o extrato do Caixa
@@ -524,6 +526,7 @@
     foreach ($despesas as $d_) $ids_pagina[] = $d_['tra_id'];
     $apag = apagaveis($ids_pagina);
     $corr = ids_corrigidos($ids_pagina);
+    $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
   ?>
   <?php foreach ($despesas as $d) {
         $em_edicao   = ((string)$d['tra_id'] === (string)$editar);
@@ -549,8 +552,11 @@
         <?php echo(h($d['historico'])); ?>
         <?php
           // O comprovante vira link só quando é http/https — comprovante_como_link() é
-          // quem decide. Texto que não é endereço aparece como texto, no title.
-          if (trim($d['comprovante']) !== '') {
+          // quem decide. Texto que não é endereço aparece como texto, no title. O anexado que espera
+          // a noite mostra a marca.
+          if (is_array($esperando) && isset($esperando[(int)$d['tra_id']])) { ?>
+          &nbsp;<?php echo(marca_de_comprovante_esperando()); ?>
+        <?php } else if (trim($d['comprovante']) !== '') {
               $lk = comprovante_como_link($d['comprovante']); ?>
           <?php if ($lk !== '') { ?>
           &nbsp;<a href="<?php echo(h($lk)); ?>" target="_blank" rel="noopener noreferrer"
@@ -690,9 +696,13 @@
                 // errado não pode ficar preso.
               ?>
               <label for="c_comprovante">Comprovante <small class="text-muted">(opcional)</small></label>
+              <?php if (is_array($esperando) && isset($esperando[(int)$d['tra_id']])) {   // o anexado espera a noite ?>
+              <p class="form-control-static"><?php echo(marca_de_comprovante_esperando()); ?></p>
+              <?php } else { ?>
               <input type="text" id="c_comprovante" name="comprovante" class="form-control" maxlength="300"
                      placeholder="link, ou como achá-lo"
                      value="<?php echo(h($d['comprovante'])); ?>" />
+              <?php } ?>
               <?php if (correcao_livre()) { ?>
               <div class="checkbox"><label><input type="checkbox" name="provisorio" value="1"<?php echo(!empty($d['provisorio']) ? ' checked' : ''); ?> />
                 valor ainda poderá ser alterado</label></div>
