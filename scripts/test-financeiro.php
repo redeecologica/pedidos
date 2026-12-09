@@ -7213,6 +7213,18 @@ $como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
 verifica("com Beta, ve como sempre, com ou sem lista", $ps('') === true);
 $como_pi(null, $nuc_pa);
 verifica("sem sessao nao ve", $ps((string)$nuc_pa) === false);
+// Saldo para todos (09/12/2026): a lista aceita "todos", e com ela todo cestante logado com núcleo vê o próprio Saldo.
+verifica("saldo para todos: 'todos' (aparado, qualquer caixa) abre", function_exists('saldo_aberto_para_todos')
+    && saldo_aberto_para_todos('todos') === true && saldo_aberto_para_todos(' TODOS ') === true
+    && saldo_aberto_para_todos('5,todos') === false && saldo_aberto_para_todos('') === false && saldo_aberto_para_todos(array('todos')) === false);
+$como_pi($ces_pb, $nuc_pb);                                   // sem papel, núcleo fora de qualquer lista
+verifica("com 'todos', o cestante de qualquer núcleo vê o próprio Saldo", $ps('todos') === true && $ps(' Todos ') === true);
+$como_pi($ces_pb, '');
+verifica("com 'todos', sessão sem núcleo válido não vê", $ps('todos') === false);
+$como_pi(null, $nuc_pb);
+verifica("com 'todos', sem sessão não vê", $ps('todos') === false);
+verifica("'todos' não é lista de ids: nucleos_com_saldo_aberto('todos') é vazia", function_exists('nucleos_com_saldo_aberto') && nucleos_com_saldo_aberto('todos') === array());
+$como_pi($ces_pa, $nuc_pa);
 
 // pode_ver_conta_de() pergunta com a lista do settings.php. Sem a constante (outra máquina), a suíte a define com um
 // núcleo dela, para o teste não depender de quem roda.

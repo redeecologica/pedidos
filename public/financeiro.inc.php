@@ -1006,10 +1006,11 @@ function beta_tester_na_sessao()
 }
 
 
-// OS NÚCLEOS QUE JÁ VEEM O PRÓPRIO SALDO SEM BETA TESTER. A abertura é gradual, núcleo a núcleo, conforme quem cuida
-// das finanças de cada um confirma que os números estão bons para mostrar. A lista mora no settings.php do servidor —
-// SALDO_NUCLEOS, ids separados por vírgula —, e não no banco: abrir um núcleo é uma linha de configuração. Ausente ou
-// vazia, ninguém além do Beta Tester vê. $lista é injetável para a suíte (constante não se redefine).
+// OS NÚCLEOS QUE JÁ VEEM O PRÓPRIO SALDO SEM BETA TESTER. A abertura foi gradual, núcleo a núcleo, conforme quem cuida
+// das finanças de cada um confirmava que os números estavam bons para mostrar. A lista mora no settings.php do servidor
+// — SALDO_NUCLEOS, ids separados por vírgula —, e não no banco: abrir um núcleo é uma linha de configuração. Ausente ou
+// vazia, ninguém além do Beta Tester vê. O valor "todos" abre para todo núcleo (saldo_aberto_para_todos(), logo
+// abaixo), e não é lista: aqui ele dá array(). $lista é injetável para a suíte (constante não se redefine).
 //
 // CONTRATO: array de ids (int), sem repetição; o que não é inteiro positivo é ignorado.
 function nucleos_com_saldo_aberto($lista = null)
@@ -1022,6 +1023,20 @@ function nucleos_com_saldo_aberto($lista = null)
 		if (ctype_digit($p) && (int)$p > 0) $ids[(int)$p] = (int)$p;
 
 	return array_values($ids);
+}
+
+
+// O SALDO ABERTO PARA TODOS (09/12/2026): SALDO_NUCLEOS = 'todos' abre o próprio Saldo a todo cestante, de qualquer
+// núcleo — dezembro é o teste real com todos. Aparado e sem diferença de maiúsculas; qualquer outra coisa, inclusive
+// uma lista que contenha "todos" no meio de ids, não é "todos". O "Informar pagamento" não acompanha: ele tem lista
+// própria. $lista é injetável como em nucleos_com_saldo_aberto().
+//
+// CONTRATO: bool.
+function saldo_aberto_para_todos($lista = null)
+{
+	if ($lista === null) $lista = defined('SALDO_NUCLEOS') ? SALDO_NUCLEOS : '';
+	if (!is_string($lista)) return false;
+	return strtolower(trim($lista)) === 'todos';
 }
 
 
@@ -1041,6 +1056,7 @@ function pode_ver_o_proprio_saldo($lista = null)
 	$nuc = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : null;
 	if (!is_string($nuc) && !is_int($nuc)) return false;
 	if (!ctype_digit((string)$nuc) || (int)$nuc <= 0) return false;
+	if (saldo_aberto_para_todos($lista)) return true;
 
 	return in_array((int)$nuc, nucleos_com_saldo_aberto($lista), true);
 }
