@@ -8025,6 +8025,26 @@ executa_sql("DROP TEMPORARY TABLE comprovantes_de_lancamentos");
 verifica("lista de lancamentos que nao carrega: os de cestante vao assim mesmo, e a passada diz que a lista falhou",
     is_array($r_sombra) && !empty($r_sombra['lancamentos_falhou']) && $r_sombra['enviados'] >= 1
     && $pin_de($Q3['pin'], 'pin_drive') !== null, json_encode($r_sombra));
+
+// A CONEXÃO AGUENTA A PASSADA (09/12/2026): o MySQL da produção derruba a conexão parada há mais de 15 s (medido), e a
+// passada fica parada durante cada envio ao Google. Ela pede mais tempo só para a própria conexão, antes de tudo — e nunca
+// baixa um limite que já é maior. O SET de sessão não fecha a transação do teste; o valor de antes volta no fim.
+$wt_de  = function () { $r = executa_sql("SELECT @@session.wait_timeout"); $x = $r ? mysqli_fetch_row($r) : null; return $x ? (int)$x[0] : -1; };
+$wt_antes = $wt_de();
+$tem_cv = function_exists('conexao_aguenta_a_passada');
+executa_sql("SET SESSION wait_timeout = 20");
+$cv_ok = $tem_cv ? conexao_aguenta_a_passada() : null;
+$wt_sobe = $wt_de();
+executa_sql("SET SESSION wait_timeout = 3000");
+if ($tem_cv) conexao_aguenta_a_passada();
+$wt_fica = $wt_de();
+executa_sql("SET SESSION wait_timeout = 20");
+if ($tem_noite) processa_comprovantes(0, $falso());
+$wt_passada = $wt_de();
+executa_sql("SET SESSION wait_timeout = " . max(60, $wt_antes));
+verifica("conexao da passada: com 20 s, sobe para 600, so nesta sessao", $cv_ok === true && $wt_sobe === 600, "$wt_sobe");
+verifica("conexao da passada: nunca baixa um limite que ja e maior", $wt_fica === 3000, "$wt_fica");
+verifica("a passada da noite pede o limite maior antes de tudo", $wt_passada === 600, "$wt_passada");
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

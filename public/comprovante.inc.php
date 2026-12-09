@@ -813,6 +813,19 @@ function grava_envio_ao_drive($pin, $url)
 }
 
 
+// A CONEXÃO AGUENTA A PASSADA (09/12/2026): o MySQL da produção derruba a conexão parada há mais de 15 s (wait_timeout
+// global, medido em 09/12), e a passada fica parada durante cada envio ao Google — um PDF de 2 MB pode passar disso. Sem
+// a conexão, o link do arquivo que acabou de chegar ao Drive não é gravado (common.inc.php desliga as exceções do mysqli:
+// as consultas só devolvem falso), e os itens seguintes falham até as três falhas seguidas. Só nesta conexão, e só para
+// cima: um limite que já é maior fica como está.
+//
+// CONTRATO: true quando o SET rodou; false quando não — e a passada segue como antes.
+function conexao_aguenta_a_passada()
+{
+	return executa_sql("SET SESSION wait_timeout = GREATEST(@@session.wait_timeout, 600)") === true;
+}
+
+
 // A PASSADA. Cada aviso tem a sua transação: o que já foi fica gravado, e uma queda no meio deixa o resto
 // para a noite seguinte. $envia é quem fala com o Google — envia_ao_drive(), ou o transporte falso do
 // teste —, e recebe array('nucleo', 'mes', 'nome', 'tipo', 'conteudo' em base64).
@@ -835,6 +848,8 @@ function grava_envio_ao_drive($pin, $url)
 // null quando a lista dos cestantes não carrega, e aí nada vai.
 function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null)
 {
+	conexao_aguenta_a_passada();   // antes de tudo: a espera pelo Google não derruba a conexão
+
 	$lista = comprovantes_a_enviar($limite);
 	if ($lista === null) return null;
 	$lancamentos = comprovantes_de_lancamentos_a_enviar(max(0, (int)$limite - count($lista)));
