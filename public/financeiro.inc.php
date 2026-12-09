@@ -1016,6 +1016,16 @@ function beta_tester_na_sessao()
 function nucleos_com_saldo_aberto($lista = null)
 {
 	if ($lista === null) $lista = defined('SALDO_NUCLEOS') ? SALDO_NUCLEOS : '';
+	return ids_da_lista($lista);
+}
+
+
+// A LEITURA DAS LISTAS DE NÚCLEOS do settings.php (SALDO_NUCLEOS, INFORMAR_NUCLEOS): ids separados por vírgula, ponto e
+// vírgula ou espaço. Uma regra só para as duas listas.
+//
+// CONTRATO: array de ids (int), sem repetição; o que não é inteiro positivo é ignorado.
+function ids_da_lista($lista)
+{
 	if (!is_string($lista) && !is_int($lista)) return array();
 
 	$ids = array();
@@ -2166,6 +2176,19 @@ function desfaz_pagamento($tra_id)
 // ============================================================================
 
 
+// OS NÚCLEOS ONDE SE INFORMA PAGAMENTO (09/12/2026): a lista INFORMAR_NUCLEOS do settings.php, ids separados por
+// vírgula, como a do Saldo, mas só ids: "todos" não vale aqui, e lista ausente ou vazia quer dizer que ninguém informa.
+// É a lista dos núcleos com quem o informe foi combinado (em 09/12/2026: Santa, Urca e Logística). $lista é injetável
+// para a suíte.
+//
+// CONTRATO: array de ids (int), sem repetição.
+function nucleos_que_informam($lista = null)
+{
+	if ($lista === null) $lista = defined('INFORMAR_NUCLEOS') ? INFORMAR_NUCLEOS : '';
+	return ids_da_lista($lista);
+}
+
+
 // QUEM PODE INFORMAR um pagamento pela tela nova.
 //
 // A CHAVE DE LIGAR é a constante INFORMAR_PAGAMENTO, no settings.php: 'beta' abre só para quem tem
@@ -2179,9 +2202,11 @@ function desfaz_pagamento($tra_id)
 // alguém ATIVO no papel Responsável Finanças do Núcleo — sem essa pessoa, o aviso ficaria parado
 // sem ninguém para aprovar.
 //
-// SÓ NOS NÚCLEOS COM O SALDO ABERTO (nucleos_com_saldo_aberto(), a lista SALDO_NUCLEOS do settings.php): a abertura
-// é núcleo a núcleo, e o botão de informar mora no Saldo. A chave diz quem (Beta Tester, ou todos), a lista diz onde;
-// com a chave em 'todos', quem pode informar sempre vê o Saldo. $nucleos é injetável como $chave.
+// SÓ NOS NÚCLEOS DA LISTA DO INFORME (nucleos_que_informam(), a lista INFORMAR_NUCLEOS do settings.php): o informe
+// abre onde há combinado com o núcleo, porque cada aviso precisa de quem o confira. Desde 09/12/2026 a lista é separada
+// da do Saldo, que pode estar em 'todos': abrir o Saldo a todos não abre o informe a ninguém. A chave diz quem (Beta
+// Tester, ou todos), a lista diz onde. O botão de informar mora no Saldo, então núcleo na lista do informe precisa
+// também ver o Saldo (com SALDO_NUCLEOS em 'todos', vê). $nucleos é injetável como $chave.
 //
 // Consulta que não roda NEGA: a polaridade das checagens de permissão deste módulo.
 function pode_informar_pagamento($chave = null, $nucleos = null)
@@ -2197,7 +2222,7 @@ function pode_informar_pagamento($chave = null, $nucleos = null)
 	if (!is_string($usr) && !is_int($usr)) return false;
 	if (!ctype_digit((string)$usr) || (int)$usr <= 0) return false;
 
-	$abertos = nucleos_com_saldo_aberto($nucleos);
+	$abertos = nucleos_que_informam($nucleos);
 	if (!$abertos) return false;
 
 	$sql = "SELECT 1 FROM usuarios u ";
@@ -2215,7 +2240,7 @@ function pode_informar_pagamento($chave = null, $nucleos = null)
 
 
 // O SELO DE NOVO DA TELA DE INFORMAR: ela está em teste, e quem informa é convidado a contar o que achou. A frase
-// diz ONDE, e lista só os núcleos em que alguém informa de fato: os da lista do Saldo (SALDO_NUCLEOS) com alguém
+// diz ONDE, e lista só os núcleos em que alguém informa de fato: os da lista do informe (INFORMAR_NUCLEOS) com alguém
 // ativo no papel de finanças do núcleo (sem essa pessoa o aviso não tem quem aprove) e, com a chave em beta,
 // também com um Beta Tester ativo. São as regras de pode_informar_pagamento(), vistas do núcleo; assim a frase
 // segue certa quando outro núcleo abrir. $chave e $lista são injetáveis como lá.
@@ -2226,7 +2251,7 @@ function nomes_dos_nucleos_que_informam($chave = null, $lista = null)
 {
 	if ($chave === null) $chave = defined('INFORMAR_PAGAMENTO') ? INFORMAR_PAGAMENTO : '';
 	if ($chave !== 'beta' && $chave !== 'todos') return array();
-	$ids = nucleos_com_saldo_aberto($lista);
+	$ids = nucleos_que_informam($lista);
 	if (!$ids) return array();
 
 	$alguem_com = function ($papel) {

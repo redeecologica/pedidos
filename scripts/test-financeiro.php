@@ -6731,7 +6731,8 @@ $como_pi = function ($usr, $nuc, $papeis = array()) {      // todos os papéis d
     $_SESSION['usr.nuc'] = $nuc;
 };
 verifica("fixture: papel, núcleos, caixa e pessoas", $pap_fin_pi > 0 && $cx_pa && $fin_pa && $ces_pa && $ces_pb && $ces_arq);
-// Informar pagamento só vale nos núcleos com o Saldo aberto (SALDO_NUCLEOS); a suíte passa a lista dos núcleos dela.
+// Informar pagamento só vale nos núcleos da lista do informe (INFORMAR_NUCLEOS, desde 09/12/2026; antes era a lista do
+// Saldo); a suíte passa a lista dos núcleos dela.
 $lista_pi = $nuc_pa . ',' . $nuc_pb;
 
 $tem_pi = function_exists('pode_informar_pagamento');
@@ -6761,7 +6762,9 @@ $pi_quebrado = $pi('todos');
 executa_sql("DROP TEMPORARY TABLE usuariopapeis");
 verifica("consulta que não roda nega", $pi_quebrado === false);
 verifica("com a tabela de volta, abre de novo", $pi('todos') === true);
-verifica("fora dos núcleos com o Saldo aberto, ninguém informa, nem com a chave em todos", $tem_pi
+verifica("a lista do informe: ids, e 'todos' não vale", function_exists('nucleos_que_informam')
+    && nucleos_que_informam(' 5, 12 ;7 ') === array(5, 12, 7) && nucleos_que_informam('todos') === array() && nucleos_que_informam('') === array());
+verifica("fora dos núcleos da lista do informe, ninguém informa, nem com a chave em todos", $tem_pi
     && pode_informar_pagamento('todos', (string)$nuc_pb) === false && pode_informar_pagamento('todos', '') === false);
 $como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
 verifica("com a chave em beta, o Beta Tester informa só no núcleo da lista", $tem_pi
@@ -7154,7 +7157,7 @@ $_SESSION = $sessao_pi;
 
 // ---- O selo "novo" do informar (04/12/2026): onde a tela está em teste, e o convite a contar o que achou ----
 echo "\nO selo novo do informar\n";
-// A frase lista só os núcleos onde alguém informa de fato (05/12/2026): da lista do Saldo, com alguém ativo no papel de
+// A frase lista só os núcleos onde alguém informa de fato (05/12/2026): da lista do informe (até 09/12/2026, a do Saldo), com alguém ativo no papel de
 // finanças do núcleo (o B não tem) e, com a chave em beta, também com um Beta Tester ativo.
 $tem_nn = function_exists('nomes_dos_nucleos_que_informam');
 $nn = function ($chave, $lista) use ($tem_nn) { return $tem_nn ? nomes_dos_nucleos_que_informam($chave, $lista) : 'sem a função'; };
@@ -7242,6 +7245,11 @@ if ($nuc_ab !== null)
         pode_ver_conta_de($ces_ab2) === false && pode_ver_conta_de($ces_pa) === false);
     verifica("e continua sem lancar pagamento nem ver as financas do nucleo",
         pode_lancar_pagamento() === false && pode_ver_financas_do_nucleo() === false);
+    // A lista do Saldo não abre o informe (09/12/2026): sem INFORMAR_NUCLEOS, ninguém informa, mesmo no núcleo do Saldo.
+    if (!defined('INFORMAR_NUCLEOS'))
+        verifica("sem INFORMAR_NUCLEOS, ninguém informa, mesmo com o núcleo na lista do Saldo", function_exists('pode_informar_pagamento')
+            && pode_informar_pagamento('todos') === false && nomes_dos_nucleos_que_informam('todos') === array(),
+            var_export(array(pode_informar_pagamento('todos'), nomes_dos_nucleos_que_informam('todos')), true));
     $como_pi($ces_ab, $nuc_ab + 1000000);                     // a sessão diz outro núcleo
     verifica("vale o nucleo da sessao: fora da lista, nao alcanca nem a propria", pode_ver_conta_de($ces_ab) === false);
 }
