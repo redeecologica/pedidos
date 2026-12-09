@@ -209,6 +209,11 @@
 	</legend>
 
 <?php
+  // O AVISO DE NOVIDADE (09/12/2026): o Saldo abriu para todos os núcleos em teste e validação. Só no próprio extrato:
+  // quem cuida das finanças e abre o extrato de alguém não precisa do aviso.
+  if (!$eh_outra_pessoa) { ?>
+	<div class="alert alert-info hidden-print"><strong>Novidade em teste:</strong> o Saldo é uma funcionalidade nova, em teste e validação. Se algum valor parecer errado, avise quem cuida das finanças do seu núcleo.</div>
+<?php }
   // INFORMAR PAGAMENTO, só no próprio extrato e só para quem pode informar: o formulário num quadro recolhível, o
   // mesmo do "Lançar no caixa" — abre como ficou neste aparelho; ?informar=1, o endereço para onde a tela antiga
   // manda, abre à força sem gravar a escolha. Fora do ramo do extrato, como era o botão: não some quando a consulta

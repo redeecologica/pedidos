@@ -53,7 +53,7 @@
 			if(pode_ver_o_proprio_saldo())
 			{
 		   ?>
-            <li><a href="conta_cestante.php"><i class="glyphicon glyphicon-list"></i> Saldo</a></li>
+            <li><a href="conta_cestante.php"><i class="glyphicon glyphicon-list-alt"></i> Saldo</a></li>
 		  <?php
 			}
 		   ?>
