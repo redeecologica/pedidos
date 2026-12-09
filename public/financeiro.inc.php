@@ -3332,6 +3332,32 @@ function apagaveis($tra_ids, $hoje = null)
 }
 
 
+// OS LANÇAMENTOS COM COMPROVANTE ESPERANDO A NOITE (09/12/2026): a cópia anexada ainda está em
+// comprovantes_de_lancamentos (comprovante.inc.php). A lista mostra "anexado, vai ao Drive à noite" no lugar do link, e a
+// correção não troca o comprovante por texto enquanto a cópia espera — senão o link, que só entra em campo vazio,
+// ficaria de fora. Uma consulta para a página inteira.
+//
+// CONTRATO: array tra_id => true, só com os que esperam. Id que não é inteiro positivo é ignorado, e lista vazia ou
+// que não é lista dá array(). null quando a consulta não roda: quem chama decide — a lista fica sem a marca, e a
+// correção segue como se não esperasse (a volta do link anota o conflito, e ele vira aviso de atraso).
+function lancamentos_com_comprovante_esperando($tra_ids)
+{
+	if (!is_array($tra_ids)) return array();
+
+	$ids = array();
+	foreach ($tra_ids as $t)
+		if ((is_string($t) || is_int($t)) && ctype_digit((string)$t) && (int)$t > 0) $ids[(int)$t] = true;
+	if (!$ids) return array();
+
+	$res = executa_sql("SELECT cdl_tra FROM comprovantes_de_lancamentos WHERE cdl_tra IN (" . implode(',', array_keys($ids)) . ")");
+	if (!$res) return null;
+
+	$saida = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_NUM)) $saida[(int)$r[0]] = true;
+	return $saida;
+}
+
+
 function pode_apagar_lancamento($tra_id, $hoje = null)
 {
 	if (!is_string($tra_id) && !is_int($tra_id)) return false;

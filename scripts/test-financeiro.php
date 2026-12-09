@@ -7699,6 +7699,50 @@ verifica("os pagamentos de quem pagou cujo comprovante a passada levou ao Drive,
 verifica("quem não tem nenhum dá lista vazia; id que não é id dá null", $cg($ces_pb) === array() && $cg('1 abc') === null);
 $_SESSION = $sessao_pi;
 
+// O COMPROVANTE DO LANÇAMENTO (09/12/2026): quem registra um pagamento no Caixa do Núcleo, em Despesas da Rede ou em
+// A Pagar Produtores anexa a foto ou o PDF; a cópia espera em comprovantes_de_lancamentos, presa ao lançamento, até a
+// passada da noite. Spec: docs/superpowers/specs/2026-12-09-comprovante-nucleo-e-rede-design.md.
+echo "\ncomprovante do lancamento: a copia\n";
+// Núcleo e caixa próprios da seção; a sessão é a da Rede (Finanças), que lança e exclui em qualquer caixa.
+$nuc_cl = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuccl','Nucleo do comprovante',0)");
+$cx_cl  = conta_do_nucleo($nuc_cl) ?: cria_conta('nucleo', array('con_nuc' => $nuc_cl, 'con_nome' => 'Caixa do comprovante'));
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+$tem_cl = function_exists('lanca_com_comprovante') && function_exists('guarda_comprovante_do_lancamento')
+       && function_exists('lancamentos_com_comprovante_esperando');
+$anexo_cl = comprovante_do_envio('image/png', base64_encode($png));
+$despesa_cl = function ($dt, $valor) use ($nuc_cl) {
+    return function () use ($nuc_cl, $dt, $valor) {
+        return lanca_movimento_nucleo($nuc_cl, 'despesa', $dt, $valor, null, array('categoria' => 'passagens'));
+    };
+};
+verifica("fixture: nucleo, caixa e anexo da secao", $nuc_cl && $cx_cl && !empty($anexo_cl['ok']));
+$t_cl = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-20 10:00:00', 40.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+verifica("lancar com comprovante grava o lancamento e a copia, base nucleos e o nucleo do caixa",
+    $t_cl > 0 && valor_escalar("SELECT CONCAT(cdl_base,'|',cdl_nuc,'|',cdl_tipo,'|',cdl_bytes,'|',cdl_tentativas) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_cl)
+       === 'nucleos|' . $nuc_cl . '|image/png|' . strlen($png) . '|0'
+    && valor_escalar("SELECT cdl_conteudo FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_cl) === $png,
+    var_export($t_cl, true));
+$antes_cl = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
+$t_ruim = $tem_cl ? lanca_com_comprovante(function () { return null; }, 'nucleos', $nuc_cl, $anexo_cl) : 'sem a função';
+verifica("lancamento recusado nao deixa copia nem transacao",
+    $t_ruim === null && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $antes_cl);
+$t_base = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-20 11:00:00', 41.00), 'outra', $nuc_cl, $anexo_cl) : 'sem a função';
+verifica("base desconhecida desfaz tudo, inclusive o lancamento",
+    $t_base === null && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $antes_cl, var_export($t_base, true));
+$t_sem = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-20 12:00:00', 42.00), 'nucleos', $nuc_cl, array('ok' => false, 'erro' => 'x')) : 'sem a função';
+verifica("anexo que nao e anexo desfaz tudo",
+    $t_sem === null && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $antes_cl, var_export($t_sem, true));
+verifica("guardar: nucleos sem nucleo, base desconhecida e anexo que nao e anexo sao recusados",
+    $tem_cl && guarda_comprovante_do_lancamento($t_cl, 'nucleos', null, $anexo_cl) === false
+    && guarda_comprovante_do_lancamento($t_cl, 'x', null, $anexo_cl) === false
+    && guarda_comprovante_do_lancamento($t_cl, 'rede', null, array('ok' => false)) === false);
+verifica("esperando: so o que tem copia, ids malformados ignorados",
+    $tem_cl && lancamentos_com_comprovante_esperando(array($t_cl, 999999999, 'x', -1)) === array((int)$t_cl => true)
+    && lancamentos_com_comprovante_esperando(array()) === array() && lancamentos_com_comprovante_esperando('nada') === array());
+verifica("excluir o lancamento leva a copia (FK)", $tem_cl && apaga_lancamento($t_cl, 'teste', '2026-12-01') === true
+    && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_cl) === '0');
+$_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag

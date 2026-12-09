@@ -373,6 +373,22 @@ CREATE TABLE IF NOT EXISTS `comprovantes_temporarios` (
   PRIMARY KEY (`cpt_pin`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+-- A cópia do comprovante anexado a um lançamento do núcleo ou da Rede, até a passada da noite levá-la ao Drive
+-- (bd/migracao-comprovante-de-lancamento.sql). Sai junto com o lançamento.
+CREATE TABLE IF NOT EXISTS `comprovantes_de_lancamentos` (
+  `cdl_tra`         int(10) unsigned NOT NULL COMMENT 'o lancamento; a copia sai com ele',
+  `cdl_base`        varchar(8) NOT NULL COMMENT 'nucleos | rede',
+  `cdl_nuc`         mediumint(6) unsigned DEFAULT NULL COMMENT 'o nucleo do caixa, na base nucleos',
+  `cdl_tipo`        varchar(20) NOT NULL COMMENT 'image/jpeg | image/png | application/pdf',
+  `cdl_bytes`       int(10) unsigned NOT NULL,
+  `cdl_conteudo`    mediumblob NOT NULL,
+  `cdl_tentativas`  tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `cdl_erro`        varchar(200) DEFAULT NULL COMMENT 'ultima falha do envio',
+  `cdl_dt_registro` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`cdl_tra`),
+  CONSTRAINT `fk_comprovante_lancamento` FOREIGN KEY (`cdl_tra`) REFERENCES `transacoes` (`tra_id`) ON DELETE CASCADE ON UPDATE NO ACTION
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 -- --------------------------------------------------------
 
 --

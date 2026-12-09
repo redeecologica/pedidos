@@ -247,6 +247,70 @@ function registra_pagamento_com_comprovante($usr_id, $dt, $valor, $destino, $obs
 	return $ok ? array('tra_id' => (int)$tra, 'pin_id' => (int)$pin) : null;
 }
 
+// O COMPROVANTE DE UM LANÇAMENTO DO NÚCLEO OU DA REDE (09/12/2026): quem registra um pagamento no Caixa do Núcleo, em
+// Despesas da Rede ou em A Pagar Produtores anexa a foto ou o PDF. A cópia espera em comprovantes_de_lancamentos, presa
+// ao lançamento — a FK a apaga junto com ele —, até a passada da noite levá-la ao Drive, para a pasta base do núcleo
+// ('nucleos', com o núcleo do caixa) ou da Rede ('rede'). Diferente do comprovante do cestante, aqui não há aviso: o
+// lançamento é o dono da cópia. Spec: docs/superpowers/specs/2026-12-09-comprovante-nucleo-e-rede-design.md.
+//
+// Grava a cópia DENTRO da transação de quem chama (lanca_com_comprovante(), abaixo). Na base 'rede' o núcleo é ignorado.
+//
+// CONTRATO: true quando gravou; false quando o lançamento não é id, a base não é 'nucleos' nem 'rede', 'nucleos' vem
+// sem núcleo válido, o anexo não é o retorno ok de comprovante_do_envio(), ou a gravação falha.
+function guarda_comprovante_do_lancamento($tra_id, $base, $nuc_id, $anexo)
+{
+	$tra = id_informado($tra_id);
+	if (!$tra) return false;
+	if ($base !== 'nucleos' && $base !== 'rede') return false;
+	$nuc = ($base === 'nucleos') ? id_informado($nuc_id) : null;
+	if ($base === 'nucleos' && !$nuc) return false;
+	if (!is_array($anexo) || empty($anexo['ok']) || !isset($anexo['tipo'], $anexo['bytes'])
+	    || !is_string($anexo['tipo']) || !is_string($anexo['bytes'])) return false;
+
+	$sql = "INSERT INTO comprovantes_de_lancamentos (cdl_tra, cdl_base, cdl_nuc, cdl_tipo, cdl_bytes, cdl_conteudo) VALUES (";
+	$sql.= prep_para_bd($tra) . ", " . prep_para_bd($base) . ", " . ($nuc ? prep_para_bd($nuc) : "NULL") . ", ";
+	$sql.= prep_para_bd($anexo['tipo']) . ", " . prep_para_bd(strlen($anexo['bytes'])) . ", ";
+	$sql.= "_binary" . prep_para_bd($anexo['bytes']) . ")";
+
+	return executa_sql($sql) === true;
+}
+
+
+// LANÇA E GUARDA A CÓPIA JUNTOS, OU NADA (09/12/2026). $lanca é quem lança — lanca_movimento_nucleo(),
+// lanca_despesa_da_rede() ou lanca_pagamento_a_produtor_da_rede(), numa função sem argumentos — e devolve o tra_id ou
+// null. Na transação nossa, o rollback desfaz tudo. Dentro da transação de outro (quem já abriu uma, ou a suíte), um
+// SAVEPOINT faz o mesmo papel: o que $lanca gravou sai junto com a cópia, sem desfazer o que o outro fez antes. As
+// funções que lançam entram na transação aberta aqui, porque leem $financeiro_em_transacao.
+//
+// CONTRATO: o tra_id, ou null quando o lançamento ou a cópia não passaram — e então nada ficou gravado.
+function lanca_com_comprovante($lanca, $base, $nuc_id, $anexo)
+{
+	if (!is_callable($lanca)) return null;
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+	else if (executa_sql("SAVEPOINT lanca_com_comprovante") !== true) return null;
+
+	$tra = id_informado(call_user_func($lanca));
+	$ok  = $tra && guarda_comprovante_do_lancamento($tra, $base, $nuc_id, $anexo);
+
+	if ($nossa)
+	{
+		if ($ok) $ok = mysqli_commit($conn_link);
+		if (!$ok) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+	else
+	{
+		if ($ok) $ok = executa_sql("RELEASE SAVEPOINT lanca_com_comprovante") === true;
+		if (!$ok) executa_sql("ROLLBACK TO SAVEPOINT lanca_com_comprovante");
+	}
+
+	return $ok ? $tra : null;
+}
+
+
 // Em quantos dias um comprovante aprovado já devia estar no Drive, mesmo sem nenhuma falha anotada.
 if (!defined('DIAS_PARA_O_ENVIO')) define('DIAS_PARA_O_ENVIO', 2);
 
