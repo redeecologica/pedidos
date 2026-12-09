@@ -2,6 +2,7 @@
   require  "common.inc.php";
   require_once(__DIR__ . "/financeiro.inc.php");
   require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
+  require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante anexado ao lançar (09/12/2026)
 
   verifica_seguranca();
 
@@ -64,18 +65,33 @@
           $data     = data_digitada(campo("dt"));   // como no pagamento: 31/02 é recusado
           $sugerido = $data ? sugere_rateio($valor, campo("regra")) : null;
 
-          // O comprovante estava no formulário e não chegava à gravação (correção na avaliação).
-          $tra = ($sugerido === null) ? null
-               : lanca_despesa_da_rede($data, campo("categoria"), $valor,
-                     campo("origem"), campo("historico"), $sugerido,
-                     campo("comprovante"), campo("provisorio") === "1" && correcao_livre());
+          // O COMPROVANTE ANEXADO (09/12/2026): a foto ou o PDF vem em base64 (anexo_tipo e anexo, num POST comum —
+          // nunca multipart), e a despesa e a cópia gravam juntas (lanca_com_comprovante()); a cópia espera a passada da
+          // noite. Arquivo recusado não grava nada e diz por quê; com arquivo, o texto do Comprovante é ignorado, porque
+          // o link do Drive entra sozinho. Sem arquivo, o comprovante de texto vai como sempre.
+          $anexo = anexo_do_post();
+          $anexo_recusado = is_array($anexo) && empty($anexo['ok']);
+          $provisorio = campo("provisorio") === "1" && correcao_livre();
+
+          $tra = ($sugerido === null || $anexo_recusado) ? null
+               : ($anexo
+                  ? lanca_com_comprovante(function () use ($data, $valor, $sugerido, $provisorio) {
+                        return lanca_despesa_da_rede($data, campo("categoria"), $valor, campo("origem"), campo("historico"),
+                                                     $sugerido, null, $provisorio);
+                    }, 'rede', null, $anexo)
+                  : lanca_despesa_da_rede($data, campo("categoria"), $valor,
+                        campo("origem"), campo("historico"), $sugerido, campo("comprovante"), $provisorio));
 
           // Sem Rateio não "rateia": a mensagem diz de onde a despesa sai (05/12/2026).
           adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-              !$tra ? "Não foi possível lançar. Confira a data, o valor, a área, a conta de origem e a regra de rateio."
+              $anexo_recusado
+                ? "Não registrado. " . ((isset($anexo['erro']) && is_string($anexo['erro']) && $anexo['erro'] !== '')
+                                        ? $anexo['erro'] : "Mande uma foto ou o PDF do comprovante.")
+                : (!$tra ? "Não foi possível lançar. Confira a data, o valor, a área, a conta de origem e a regra de rateio."
                     : (campo("regra") === "fundo"
                        ? "Despesa lançada, sem rateio: sai do fundo de reserva."
-                       : "Despesa lançada e rateada. Confira o rateio antes de fechar o mês."));
+                       : "Despesa lançada e rateada. Confira o rateio antes de fechar o mês.")
+                      . ($anexo ? " O comprovante vai ao Drive esta noite." : "")));
       }
       else if ($o_que === "rateio")
       {
@@ -357,6 +373,7 @@
           <label for="comprovante">Comprovante <small class="text-muted">(opcional)</small></label>
           <input type="text" id="comprovante" name="comprovante" class="form-control" maxlength="300"
                  placeholder="link, ou como achá-lo — pode vir depois" />
+          <?php campo_de_anexo('comprovante');   // ou a foto ou o PDF, que vai ao Drive à noite (09/12/2026) ?>
           <?php if (correcao_livre()) { ?>
           <div class="checkbox"><label><input type="checkbox" name="provisorio" value="1" />
             valor ainda poderá ser alterado</label></div>

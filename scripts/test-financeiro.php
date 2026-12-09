@@ -7941,6 +7941,28 @@ $t_cr = ($tem_cl && is_array($a1)) ? lanca_com_comprovante(function () use ($nuc
 verifica("custo da Rede pago pelo nucleo: a copia fica no lancamento devolvido, gravado junto",
     $t_cr > 0 && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_cr) === '1'
     && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_cr + 1, var_export($t_cr, true));
+echo "\ncomprovante do lancamento: Despesas da Rede e A Pagar Produtores\n";
+$q6 = array_keys((array)quotas_de_rateio());
+$t_dr6 = ($tem_cl && $q6) ? lanca_com_comprovante(function () use ($con_rede_cl, $q6) {
+    return lanca_despesa_da_rede('2026-11-24', 'sistemas', 70.00, $con_rede_cl, 'despesa rateada de teste', array($q6[0] => 30.00), null, false);
+}, 'rede', null, $anexo_cl) : null;
+verifica("despesa da Rede com comprovante: despesa, rateio e copia na base rede, juntos",
+    $t_dr6 > 0 && rateio_da_despesa($t_dr6) === array((int)$q6[0] => 30.0)
+    && valor_escalar("SELECT CONCAT(cdl_base,'|',IFNULL(cdl_nuc,'-')) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_dr6) === 'rede|-',
+    var_export($t_dr6, true));
+$antes6 = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
+$t_dr6b = ($tem_cl && $q6) ? lanca_com_comprovante(function () use ($con_rede_cl, $q6) {
+    return lanca_despesa_da_rede('2026-11-24', 'sistemas', 10.00, $con_rede_cl, 'rateio demais', array($q6[0] => 99.00), null, false);
+}, 'rede', null, $anexo_cl) : 'sem a função';
+verifica("rateio maior que o valor: nada gravado, nem copia", $t_dr6b === null && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $antes6);
+$con_prod6 = cria_conta('produtor', array('con_forn' => $forn_livre[2]));
+if (!$con_prod6) $con_prod6 = valor_escalar("SELECT con_id FROM contas WHERE con_forn = " . (int)$forn_livre[2]);
+$t_pp6 = ($tem_cl && $con_prod6) ? lanca_com_comprovante(function () use ($con_prod6, $con_rede_cl) {
+    return lanca_pagamento_a_produtor_da_rede('2026-11-24', $con_prod6, 80.00, $con_rede_cl, 'pagamento de teste', '');
+}, 'rede', null, $anexo_cl) : null;
+verifica("pagamento a produtor pela Rede com comprovante: pagamento e copia na base rede, juntos",
+    $t_pp6 > 0 && valor_escalar("SELECT CONCAT(cdl_base,'|',IFNULL(cdl_nuc,'-')) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_pp6) === 'rede|-'
+    && $tra_de($t_pp6, 'tra_tipo') === 'pagamento_produtor', var_export(array($con_prod6, $t_pp6), true));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

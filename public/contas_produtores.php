@@ -1,6 +1,7 @@
 <?php
   require  "common.inc.php";
   require_once(__DIR__ . "/financeiro.inc.php");
+  require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante anexado ao lançar (09/12/2026)
 
   verifica_seguranca();
 
@@ -46,15 +47,29 @@
   {
       $data = data_digitada(campo_prod("dt"));   // como no pagamento: 31/02 é recusado
 
-      $tra = !$data ? null
-           : lanca_pagamento_a_produtor_da_rede($data,
-                 campo_prod("con_produtor"), valor_digitado_prod(campo_prod("valor")),
-                 campo_prod("origem"), campo_prod("historico"), campo_prod("comprovante"));
+      // O COMPROVANTE ANEXADO (09/12/2026): como em Despesas da Rede — o pagamento e a cópia gravam juntos
+      // (lanca_com_comprovante()), arquivo recusado não grava nada, e com arquivo o texto do Comprovante é ignorado.
+      $anexo = anexo_do_post();
+      $anexo_recusado = is_array($anexo) && empty($anexo['ok']);
+
+      $tra = (!$data || $anexo_recusado) ? null
+           : ($anexo
+              ? lanca_com_comprovante(function () use ($data) {
+                    return lanca_pagamento_a_produtor_da_rede($data,
+                        campo_prod("con_produtor"), valor_digitado_prod(campo_prod("valor")),
+                        campo_prod("origem"), campo_prod("historico"), '');
+                }, 'rede', null, $anexo)
+              : lanca_pagamento_a_produtor_da_rede($data,
+                    campo_prod("con_produtor"), valor_digitado_prod(campo_prod("valor")),
+                    campo_prod("origem"), campo_prod("historico"), campo_prod("comprovante")));
 
       adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-          $tra ? "Pagamento lançado na conta do produtor."
-               : "Não foi possível lançar o pagamento. Confira a data, o valor, o produtor"
-               . " e a conta de origem.");
+          $anexo_recusado
+            ? "Não registrado. " . ((isset($anexo['erro']) && is_string($anexo['erro']) && $anexo['erro'] !== '')
+                                    ? $anexo['erro'] : "Mande uma foto ou o PDF do comprovante.")
+            : ($tra ? "Pagamento lançado na conta do produtor." . ($anexo ? " O comprovante vai ao Drive esta noite." : "")
+                    : "Não foi possível lançar o pagamento. Confira a data, o valor, o produtor"
+                    . " e a conta de origem."));
 
       // POST-redirect-GET: volta para o mês em que se estava, e um F5 não repete o
       // pagamento — que aqui seria pagar duas vezes.
@@ -355,6 +370,7 @@
               <label for="pg_comprovante">Comprovante</label>
               <input type="text" id="pg_comprovante" name="comprovante" class="form-control" maxlength="300"
                      placeholder="link do comprovante, ou como identificá-lo" />
+              <?php campo_de_anexo('pg_comprovante');   // ou a foto ou o PDF, que vai ao Drive à noite (09/12/2026) ?>
             </div>
             <div class="col-sm-3" style="padding-top:24px;">
               <button class="btn btn-success" type="submit">
