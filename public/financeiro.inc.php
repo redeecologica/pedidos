@@ -3472,6 +3472,12 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 	$comprovante = $texto($comprovante, 300);
 	if ($historico === '') $historico = $categorias[$categoria];   // o rótulo padrão do lançamento
 
+	// COM CÓPIA ESPERANDO A NOITE (comprovante anexado, 09/12/2026), o comprovante gravado fica: o link do Drive só entra
+	// em campo vazio, e um texto digitado agora o deixaria de fora. Consulta que não roda segue como se não esperasse — a
+	// volta do link anota o conflito, que vira aviso de atraso (lancamentos_com_comprovante_esperando()).
+	$esperando = lancamentos_com_comprovante_esperando(array($tra_id));
+	if (is_array($esperando) && isset($esperando[$tra_id])) $comprovante = trim((string)$retrato['transacao']['tra_comprovante']);
+
 	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0;
 	if ((!is_string($usr) && !is_int($usr)) || !ctype_digit((string)$usr)) $usr = 0;
 
@@ -5512,6 +5518,12 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	// grava NULL, e não string vazia: "ainda não veio" e "veio em branco" seriam a mesma
 	// coisa na tela, mas só a primeira é verdade.
 	$comprovante = (is_string($comprovante) || is_int($comprovante)) ? trim((string)$comprovante) : '';
+
+	// COM CÓPIA ESPERANDO A NOITE (comprovante anexado, 09/12/2026), o comprovante gravado fica: o link do Drive só entra
+	// em campo vazio, e um texto digitado agora o deixaria de fora. Consulta que não roda segue como se não esperasse — a
+	// volta do link anota o conflito, que vira aviso de atraso (lancamentos_com_comprovante_esperando()).
+	$esperando = lancamentos_com_comprovante_esperando(array($tra_id));
+	if (is_array($esperando) && isset($esperando[$tra_id])) $comprovante = trim((string)$retrato['transacao']['tra_comprovante']);
 
 	$sql = "UPDATE transacoes SET tra_dt = " . prep_para_bd($dt) . ", ";
 	$sql.= "tra_historico = " . prep_para_bd(trim((string)$historico)) . ", ";

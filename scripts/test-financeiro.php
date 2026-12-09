@@ -7741,6 +7741,32 @@ verifica("esperando: so o que tem copia, ids malformados ignorados",
     && lancamentos_com_comprovante_esperando(array()) === array() && lancamentos_com_comprovante_esperando('nada') === array());
 verifica("excluir o lancamento leva a copia (FK)", $tem_cl && apaga_lancamento($t_cl, 'teste', '2026-12-01') === true
     && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_cl) === '0');
+echo "\ncomprovante do lancamento: a correcao nao troca o comprovante que espera\n";
+// Com a cópia esperando a noite, o link só entra em campo vazio: a correção mantém o comprovante gravado (vazio, porque
+// com arquivo o texto é ignorado no registro). Sem a cópia, a correção grava o texto como sempre.
+$con_rede_cl = cria_conta('rede', array('con_nome' => 'Rede Origem Comprovante', 'con_chave' => 'rede_origem_comprovante'));
+if (!$con_rede_cl) $con_rede_cl = valor_escalar("SELECT con_id FROM contas WHERE con_chave = 'rede_origem_comprovante'");
+$d_cl = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-21 10:00:00', 30.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$r_cl = $tem_cl ? lanca_com_comprovante(function () use ($con_rede_cl) {
+    return lanca_despesa_da_rede('2026-11-21', 'sistemas', 50.00, $con_rede_cl, 'despesa da Rede de teste', array(), null, false);
+}, 'rede', null, $anexo_cl) : null;
+verifica("fixture: despesa do nucleo e despesa da Rede, as duas com copia esperando",
+    $d_cl > 0 && $r_cl > 0 && $tem_cl && lancamentos_com_comprovante_esperando(array($d_cl, $r_cl)) === array((int)$d_cl => true, (int)$r_cl => true),
+    var_export(array($d_cl, $r_cl), true));
+$ok1 = $d_cl ? edita_despesa_do_nucleo($d_cl, '2026-11-21', 31.00, 'passagens', '', 'corrigida', 'digitado na correcao', false, '2026-12-01') : false;
+verifica("com copia esperando, corrigir a despesa do nucleo nao grava o comprovante digitado, e o resto vale",
+    $ok1 && $tra_de($d_cl, 'tra_comprovante') === null && $tra_de($d_cl, 'tra_historico') === 'corrigida'
+    && valor_escalar("SELECT ABS(lan_valor) FROM lancamentos WHERE lan_tra = " . (int)$d_cl . " AND lan_con = " . (int)$cx_cl) === '31.00',
+    var_export(array($ok1, $tra_de($d_cl, 'tra_comprovante')), true));
+$ok2 = $r_cl ? edita_despesa_da_rede($r_cl, '2026-11-21', 'sistemas', 50.00, $con_rede_cl, 'corrigida da Rede', array(), 'digitado na correcao', false, '2026-12-01') : false;
+verifica("com copia esperando, corrigir a despesa da Rede nao grava o comprovante digitado, e o resto vale",
+    $ok2 && $tra_de($r_cl, 'tra_comprovante') === null && $tra_de($r_cl, 'tra_historico') === 'corrigida da Rede',
+    var_export(array($ok2, $tra_de($r_cl, 'tra_comprovante')), true));
+executa_sql("DELETE FROM comprovantes_de_lancamentos WHERE cdl_tra IN (" . (int)$d_cl . ", " . (int)$r_cl . ")");
+$ok3 = $d_cl ? edita_despesa_do_nucleo($d_cl, '2026-11-21', 31.00, 'passagens', '', 'corrigida', 'digitado depois', false, '2026-12-01') : false;
+$ok4 = $r_cl ? edita_despesa_da_rede($r_cl, '2026-11-21', 'sistemas', 50.00, $con_rede_cl, 'corrigida da Rede', array(), 'digitado depois', false, '2026-12-01') : false;
+verifica("sem copia, a correcao grava o comprovante como sempre",
+    $ok3 && $ok4 && $tra_de($d_cl, 'tra_comprovante') === 'digitado depois' && $tra_de($r_cl, 'tra_comprovante') === 'digitado depois');
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);
