@@ -1058,17 +1058,12 @@
 
   <?php
     // O que é o saldo e de onde vem o valor sugerido foi para o balão do topo, onde se lê antes de começar; aqui,
-    // depois da lista inteira, ninguém via.
+    // depois da lista inteira, ninguém via. O rodapé do Enter e do desfazer saiu em 09/12/2026, a pedido da coordenação.
+    // Fica só a frase da abertura, a mesma do extrato do cestante e pela mesma regra: some no dia da carga.
+    if (!abertura_lancada()) {
   ?>
-  <p class="small text-muted">
-    No formulário, Enter registra e o cursor vai para a próxima pessoa: Enter abre o formulário dela, ou digite o valor direto.
-    Quem registrou pode desfazer nos primeiros <?php echo(h(MINUTOS_PARA_DESFAZER)); ?> minutos;
-    depois disso, corrige-se com um ajuste.
-    <?php
-      // a mesma frase do extrato do cestante, e pela mesma regra: some no dia da carga
-      if (!abertura_lancada()) {
-    ?>Não inclui o saldo de abertura, que ainda está na planilha.<?php } ?>
-  </p>
+  <p class="small text-muted">Não inclui o saldo de abertura, que ainda está na planilha.</p>
+  <?php } ?>
 
 <?php if ($anexa_registro) script_le_comprovante();   // o leitor do arquivo, o mesmo do informe (comprovante.inc.php) ?>
 <script type="text/javascript">
