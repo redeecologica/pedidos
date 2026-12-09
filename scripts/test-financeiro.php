@@ -8238,11 +8238,12 @@ $Av = lanca_despesa_da_rede('2026-12-05', 'sistemas', 85.00, $con_rede_cl, 'anex
 insere("INSERT INTO transacoes_historico (trh_tra, trh_acao, trh_usr, trh_dt, trh_antes) VALUES (" . (int)$Av . ", 'apagado', 1, "
      . "'2026-01-01 00:00:00', " . prep_para_bd(json_encode(array('transacao' => array('tra_comprovante' => 'https://drive.google.com/file/d/velho/view')))) . ")");
 $Ae = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-12-05 11:00:00', 86.00), 'nucleos', $nuc_cl, $anexo_cl) : null;   // cópia esperando
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = '2026-12-20 09:00:00' WHERE cdl_tra = " . (int)$Ae);   // depois da madrugada
 $At = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-12-05 12:00:00', 87.00), 'nucleos', $nuc_cl, $anexo_cl) : null;   // cópia que já tentou
 executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_tentativas = 1, cdl_erro = 'sem resposta do script' WHERE cdl_tra = " . (int)$At);
 $Ax = lanca_movimento_nucleo($nuc_cl, 'receita', '2026-12-05 13:00:00', 10.00, null, array());                            // outro tipo
 
-$ac  = $tem_ad ? acoes_de_anexo(array($Ar, $An, $Al, $Ad, $Av, $Ae, $At, $Ax), '2026-12-20', true) : null;
+$ac  = $tem_ad ? acoes_de_anexo(array($Ar, $An, $Al, $Ad, $Av, $Ae, $At, $Ax), '2026-12-20', true, '2026-12-20 10:00:00') : null;
 $acao_ad   = function ($t, $a = null) use ($ac) { $a = ($a === null) ? $ac : $a; return (is_array($a) && isset($a[(int)$t])) ? $a[(int)$t]['acao'] : 'sem'; };
 $motivo_ad = function ($t, $a = null) use ($ac) { $a = ($a === null) ? $ac : $a; return (is_array($a) && isset($a[(int)$t])) ? $a[(int)$t]['motivo'] : 'sem'; };
 verifica("anexar depois: despesa da Rede sem comprovante e despesa do nucleo com texto oferecem anexar",
@@ -8252,7 +8253,7 @@ verifica("anexar depois: com link no campo, nada, e diz que ja tem comprovante",
 verifica("anexar depois: o que ja teve arquivo no Drive nao ganha clipe; historico de antes do registro nao conta",
     $acao_ad($Ad) === null && $motivo_ad($Ad) === 'Esta despesa já teve um arquivo no Drive, que ainda não se troca por aqui.'
     && $acao_ad($Av) === 'anexar');
-$ac_fora = $tem_ad ? acoes_de_anexo(array($Ae), '2027-02-10', true) : null;
+$ac_fora = $tem_ad ? acoes_de_anexo(array($Ae), '2027-02-10', true, '2027-02-10 10:00:00') : null;
 verifica("anexar depois: copia esperando, no prazo, vira trocar; fora do prazo, nada",
     $acao_ad($Ae) === 'trocar' && $acao_ad($Ae, $ac_fora) === null
     && $motivo_ad($Ae, $ac_fora) === 'Fora do prazo de edição, o arquivo que espera a noite não se troca.');
@@ -8279,7 +8280,7 @@ verifica("anexa_depois com o campo vazio: copia na base rede e historico, sem a 
     && (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = " . (int)$Ar . " AND trh_acao = 'anexado'") === 1
     && ids_corrigidos(array($Ar)) === array(), json_encode($r_r));
 $anexo_ad2 = comprovante_do_envio('image/png', base64_encode($png . 'outro arquivo'));
-$r_e = $tem_ad ? anexa_depois($Ae, $anexo_ad2, '2026-12-20', true) : null;
+$r_e = $tem_ad ? anexa_depois($Ae, $anexo_ad2, '2026-12-20', true, '2026-12-20 10:00:00') : null;
 verifica("anexa_depois trocar: a copia nova substitui a que espera",
     is_array($r_e) && $r_e['ok'] === true && $r_e['mensagem'] === 'Arquivo trocado. O novo vai ao Drive esta noite.'
     && (int)valor_escalar("SELECT cdl_bytes FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Ae) === strlen($png . 'outro arquivo')
@@ -8299,6 +8300,30 @@ $envios_l = array();
 if ($tem_ad) processa_comprovantes(50, $falso_l(3));
 verifica("a passada da noite leva o anexado depois e poe o link no campo",
     strpos((string)valor_escalar("SELECT tra_comprovante FROM transacoes WHERE tra_id = " . (int)$An), 'https://drive.google.com/') === 0);
+
+// REVISÃO FINAL (09/12/2026): a cópia que já passou por uma madrugada — ou durante a passada — não se troca. O arquivo pode
+// estar subindo ou já ter subido ao Drive (a passada lê a cópia, sobe, e só então trava a linha para pôr o link e apagar a
+// cópia); trocá-la deixaria no Drive, e no link, o arquivo antigo, com a mensagem de que o novo foi.
+echo "\nanexar depois: a copia que ja passou pela madrugada\n";
+$Am = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-12-05 14:00:00', 88.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = '2026-12-20 01:00:00' WHERE cdl_tra = " . (int)$Am);
+$Ah = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-12-05 15:00:00', 89.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = '2026-12-20 09:00:00' WHERE cdl_tra = " . (int)$Ah);
+$ac_m = $tem_ad ? acoes_de_anexo(array($Am, $Ah), '2026-12-20', true, '2026-12-20 10:00:00') : null;
+$ac_j = $tem_ad ? acoes_de_anexo(array($Ah), '2026-12-21', true, '2026-12-21 02:30:00') : null;
+verifica("trocar: a copia que ja passou por uma madrugada nao se troca, mesmo com 0 tentativas",
+    $acao_ad($Am, $ac_m) === null
+    && $motivo_ad($Am, $ac_m) === 'O arquivo anexado já passou por uma madrugada e pode estar no Drive; não se troca mais por aqui.'
+    && $acao_ad($Ah, $ac_m) === 'trocar');
+verifica("trocar: durante a passada da madrugada, nao se troca",
+    $acao_ad($Ah, $ac_j) === null
+    && $motivo_ad($Ah, $ac_j) === 'Durante a passada da madrugada (das 02:00 às 04:00), o arquivo que espera não se troca.');
+$bytes_m = (int)valor_escalar("SELECT cdl_bytes FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Am);
+$r_m = $tem_ad ? anexa_depois($Am, $anexo_ad2, '2026-12-20', true, '2026-12-20 10:00:00') : null;
+verifica("anexa_depois recusa trocar a copia que ja passou por uma madrugada, sem mudar nada",
+    is_array($r_m) && $r_m['ok'] === false
+    && $r_m['mensagem'] === 'O arquivo anexado já passou por uma madrugada e pode estar no Drive; não se troca mais por aqui.'
+    && (int)valor_escalar("SELECT cdl_bytes FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Am) === $bytes_m, json_encode($r_m));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

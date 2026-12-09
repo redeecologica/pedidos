@@ -12,7 +12,11 @@
 //   4. Link no campo comprovante: nada ("já tem comprovante").
 //   5. Cópia esperando que já tentou ir ao Drive: nada — ela pode ter chegado lá, e cairia no mesmo problema do nome.
 //   6. Cópia esperando, com 0 tentativas, fora do prazo de edição: nada.
-//   7. Cópia esperando, com 0 tentativas, no prazo: 'trocar'.
+//   6a. Cópia esperando durante a passada da madrugada (PASSADA_JANELA_INICIO a PASSADA_JANELA_FIM), ou registrada antes do
+//      fim da última janela: nada. A passada lê a cópia, sobe o arquivo e só DEPOIS trava a linha para pôr o link e apagar
+//      a cópia; uma troca no meio deixaria no Drive, e no link, o arquivo antigo. E uma passada que morreu depois de subir
+//      deixa a cópia com 0 tentativas — por isso conta a madrugada, e não só as tentativas (revisão final, 09/12/2026).
+//   7. Cópia esperando, com 0 tentativas, no prazo, que ainda não passou por uma madrugada: 'trocar'.
 //   8. O resto: 'anexar' — sem prazo, porque anexar o recibo não mexe em dinheiro.
 // Texto solto no campo ("recibo na pasta") não conta como anexo: o arquivo o substitui, e o texto fica no histórico.
 //
@@ -21,6 +25,11 @@
 require_once __DIR__ . "/financeiro.inc.php";
 require_once __DIR__ . "/comprovante.inc.php";
 
+// A JANELA DA PASSADA DA MADRUGADA, no relógio do banco (o mesmo do servidor). A Locaweb só agenda o cron entre 02:00 e
+// 03:00 (hoje, 02:01 e 02:30); a hora a mais é folga para a passada que demora.
+if (!defined('PASSADA_JANELA_INICIO')) define('PASSADA_JANELA_INICIO', '02:00:00');
+if (!defined('PASSADA_JANELA_FIM'))    define('PASSADA_JANELA_FIM', '04:00:00');
+
 
 // O QUE CADA LANÇAMENTO PODE, numa consulta para a página inteira: a tela mostra o clipe por ela, e anexa_depois() confere de
 // novo por ela, no POST. O histórico só conta quando é POSTERIOR ao registro do lançamento — a mesma guarda de
@@ -28,9 +37,9 @@ require_once __DIR__ . "/comprovante.inc.php";
 //
 // CONTRATO: array((int)tra_id => array('acao' => 'anexar'|'trocar'|null, 'motivo' => string|null (com acao null), 'texto' =>
 // o texto de hoje do campo comprovante, aparado)), um item por lançamento achado — id que não é inteiro positivo, ou que não
-// existe, fica de fora; null quando a consulta não roda. $hoje ('Y-m-d') e $ligado existem para os testes: null pergunta
-// ao relógio e a comprovantes_ligados().
-function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null)
+// existe, fica de fora; null quando a consulta não roda. $hoje ('Y-m-d'), $ligado e $agora ('Y-m-d H:i:s') existem para os
+// testes: null pergunta ao relógio, a comprovantes_ligados() e ao NOW() do banco.
+function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null, $agora = null)
 {
 	if (!is_array($tra_ids)) return array();
 	$ids = array();
@@ -46,6 +55,7 @@ function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null)
 	$sql.= "(SELECT co.con_nuc FROM lancamentos l JOIN contas co ON co.con_id = l.lan_con AND co.con_tipo = 'nucleo' ";
 	$sql.= "WHERE l.lan_tra = t.tra_id LIMIT 1) AS nuc, ";
 	$sql.= "(SELECT c.cdl_tentativas FROM comprovantes_de_lancamentos c WHERE c.cdl_tra = t.tra_id) AS copia, ";
+	$sql.= "(SELECT c.cdl_dt_registro FROM comprovantes_de_lancamentos c WHERE c.cdl_tra = t.tra_id) AS copia_dt, NOW() AS agora_bd, ";
 	$sql.= "EXISTS(SELECT 1 FROM transacoes_historico h WHERE h.trh_tra = t.tra_id AND h.trh_dt >= t.tra_dt_registro ";
 	$sql.= "AND h.trh_antes LIKE '%drive.google.com%') AS teve_drive ";
 	$sql.= "FROM transacoes t WHERE t.tra_id IN (" . implode(',', array_keys($ids)) . ")";
@@ -53,8 +63,19 @@ function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null)
 	if (!$res) return null;
 
 	$saida = array();
+	$janela = null;   // calculada uma vez, com o relógio do banco (ou o $agora dos testes)
 	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
 	{
+		if ($janela === null)
+		{
+			$t_agora = strtotime($agora !== null ? (string)$agora : (string)$r['agora_bd']);
+			$hora    = date('H:i:s', $t_agora);
+			$janela  = array(
+				'dentro'     => ($hora >= PASSADA_JANELA_INICIO && $hora < PASSADA_JANELA_FIM),
+				// o fim da última janela: hoje, se já passou da hora; senão, ontem
+				'fim_ultima' => strtotime(date('Y-m-d', $t_agora) . ' ' . PASSADA_JANELA_FIM . ($hora < PASSADA_JANELA_FIM ? ' -1 day' : '')),
+			);
+		}
 		$tra   = (int)$r['tra_id'];
 		$texto = trim((string)$r['tra_comprovante']);
 		$tipo  = (string)$r['tra_tipo'];
@@ -83,6 +104,10 @@ function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null)
 			                                       : despesa_do_nucleo_editavel($r['tra_dt'], $hoje);
 			if (!$editavel)
 				{ $saida[$tra] = array('motivo' => 'Fora do prazo de edição, o arquivo que espera a noite não se troca.') + $nao; continue; }
+			if ($janela['dentro'])
+				{ $saida[$tra] = array('motivo' => 'Durante a passada da madrugada (das 02:00 às 04:00), o arquivo que espera não se troca.') + $nao; continue; }
+			if (strtotime((string)$r['copia_dt']) < $janela['fim_ultima'])
+				{ $saida[$tra] = array('motivo' => 'O arquivo anexado já passou por uma madrugada e pode estar no Drive; não se troca mais por aqui.') + $nao; continue; }
 			$saida[$tra] = array('acao' => 'trocar') + $nao;
 			continue;
 		}
@@ -96,8 +121,10 @@ function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null)
 
 // ANEXA O COMPROVANTE DEPOIS, ou troca o arquivo que espera a noite — numa transação, ou nada. Dentro da transação, a linha do
 // lançamento é travada (SELECT … FOR UPDATE) ANTES de conferir a regra: a volta do link (grava_envio_do_lancamento()) também
-// trava, e assim uma passada que leva a cópia no mesmo instante não se cruza com a troca. Na transação de outro (a suíte), um
-// SAVEPOINT faz o papel do rollback, como em lanca_com_comprovante().
+// trava, e assim a troca não se cruza com o momento em que a passada põe o link e apaga a cópia. A trava NÃO cobre um envio
+// já em curso — a passada lê a cópia e sobe o arquivo antes de travar —, e é por isso que a regra (6a) não deixa trocar a
+// cópia durante a madrugada nem a que já passou por uma. Sobra uma passada rodada à mão durante o dia, que não existe na
+// rotina. Na transação de outro (a suíte), um SAVEPOINT faz o papel do rollback, como em lanca_com_comprovante().
 //   'anexar': o 'anexado' no histórico, o campo comprovante zerado se tinha texto, e a cópia — na base 'rede' (despesa da Rede)
 //             ou em 'nucleos', com o núcleo da perna de caixa (despesa do núcleo);
 //   'trocar': o 'anexado' no histórico, e a cópia que espera (com 0 tentativas) com o arquivo novo e a hora nova.
@@ -105,7 +132,7 @@ function acoes_de_anexo($tra_ids, $hoje = null, $ligado = null)
 //
 // CONTRATO: array('ok' => bool, 'mensagem' => string) — a mensagem é a da tela, de sucesso ou da recusa; com ok false, nada
 // fica gravado.
-function anexa_depois($tra_id, $anexo, $hoje = null, $ligado = null)
+function anexa_depois($tra_id, $anexo, $hoje = null, $ligado = null, $agora = null)
 {
 	$saida = function ($ok, $mensagem) { return array('ok' => (bool)$ok, 'mensagem' => (string)$mensagem); };
 	$falhou = 'Não foi possível anexar o comprovante.';
@@ -148,7 +175,7 @@ function anexa_depois($tra_id, $anexo, $hoje = null, $ligado = null)
 	if (!$res) { $desfaz(); return $saida(false, $falhou); }
 	if (!mysqli_fetch_array($res, MYSQLI_NUM)) { $desfaz(); return $saida(false, 'Despesa não encontrada.'); }
 
-	$acoes = acoes_de_anexo(array($tra), $hoje, $ligado);
+	$acoes = acoes_de_anexo(array($tra), $hoje, $ligado, $agora);
 	if ($acoes === null) { $desfaz(); return $saida(false, $falhou); }
 	if (!isset($acoes[$tra])) { $desfaz(); return $saida(false, 'Despesa não encontrada.'); }
 	$a = $acoes[$tra];

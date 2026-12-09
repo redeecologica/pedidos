@@ -3429,7 +3429,7 @@ function apaga_lancamento($tra_id, $motivo = null, $hoje = null)
 
 
 // CORRIGE UMA DESPESA DO NÚCLEO NO LUGAR, no prazo de edição: dia, valor, categoria, favorecido,
-// descrição, comprovante e a marca de valor que ainda poderá ser alterado. O PRAZO É O DA REDE (09/12/2026, pedido da
+// descrição, comprovante e a marca de valor que ainda poderá ser alterado. O PRAZO É O DA REDE (09/12/2026, a pedido da
 // coordenação): o mês atual e o anterior, para sempre, e até 31/12/2026 qualquer despesa desde o corte — conferido pela data
 // GRAVADA (despesa_do_nucleo_editavel()). Antes, a despesa do núcleo só se corrigia até 31/12, e depois nunca mais.
 // $provisorio null (depois da correção livre a caixa não aparece) deixa a marca gravada como está, como na Rede. É a despesa estimada

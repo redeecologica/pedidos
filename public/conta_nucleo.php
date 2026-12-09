@@ -784,6 +784,7 @@
         <form method="post" action="conta_nucleo.php?nuc_id=<?php echo(h(urlencode($nuc_id))); ?>">
           <input type="hidden" name="action" value="anexar_despesa" />
           <input type="hidden" name="tra_id" value="<?php echo(h($linha['tra_id'])); ?>" />
+          <?php if ($mes_extrato !== "") {   // a volta fica no mês da tela, como na correção ?><input type="hidden" name="mes" value="<?php echo(h($mes_extrato)); ?>" /><?php } ?>
           <label class="small">Comprovante (foto ou PDF, até 2 MB)</label>
           <?php campo_de_anexo(''); ?>
           <?php if ($anx_aqui['acao'] === 'trocar') { ?>
