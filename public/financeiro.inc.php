@@ -1051,7 +1051,8 @@ function saldo_aberto_para_todos($lista = null)
 
 
 // QUEM VÊ O PRÓPRIO SALDO (a tela Saldo, o extrato da própria conta): quem tem Beta Tester, como sempre, e todo cestante
-// de um núcleo de nucleos_com_saldo_aberto(). SÓ ISSO: a conta de outra pessoa segue as regras de pode_ver_conta_de(),
+// de um núcleo de nucleos_com_saldo_aberto() — ou de qualquer núcleo, com a lista em 'todos' (saldo_aberto_para_todos(),
+// 09/12/2026). SÓ ISSO: a conta de outra pessoa segue as regras de pode_ver_conta_de(),
 // e as telas da Rede seguem financas_da_rede_na_sessao() — abrir o Saldo de um núcleo não abre tela da Rede a ninguém.
 // O contrário também vale: o papel de finanças da Rede alcança qualquer extrato pelas telas dela, mas não ganha o
 // item Saldo num núcleo que ainda não abriu.
@@ -2246,7 +2247,7 @@ function pode_informar_pagamento($chave = null, $nucleos = null)
 	$sql.= "JOIN usuariopapeis up ON up.usrp_usr = f.usr_id ";
 	$sql.= "JOIN papeis p ON p.pap_id = up.usrp_pap AND p.pap_nome = " . prep_para_bd(PAP_RESP_FINANCAS_NUCLEO) . " ";
 	$sql.= "WHERE u.usr_id = " . prep_para_bd((int)$usr) . " AND u.usr_archive = 0 ";
-	$sql.= "AND u.usr_nuc IN (" . implode(',', $abertos) . ") ";   // inteiros, de nucleos_com_saldo_aberto()
+	$sql.= "AND u.usr_nuc IN (" . implode(',', $abertos) . ") ";   // inteiros, de nucleos_que_informam()
 	$sql.= "LIMIT 1";
 	$res = executa_sql($sql);
 	if (!$res) return false;

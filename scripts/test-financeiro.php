@@ -7245,11 +7245,26 @@ if ($nuc_ab !== null)
         pode_ver_conta_de($ces_ab2) === false && pode_ver_conta_de($ces_pa) === false);
     verifica("e continua sem lancar pagamento nem ver as financas do nucleo",
         pode_lancar_pagamento() === false && pode_ver_financas_do_nucleo() === false);
-    // A lista do Saldo não abre o informe (09/12/2026): sem INFORMAR_NUCLEOS, ninguém informa, mesmo no núcleo do Saldo.
-    if (!defined('INFORMAR_NUCLEOS'))
-        verifica("sem INFORMAR_NUCLEOS, ninguém informa, mesmo com o núcleo na lista do Saldo", function_exists('pode_informar_pagamento')
-            && pode_informar_pagamento('todos') === false && nomes_dos_nucleos_que_informam('todos') === array(),
-            var_export(array(pode_informar_pagamento('todos'), nomes_dos_nucleos_que_informam('todos')), true));
+    // A lista do Saldo não abre o informe (09/12/2026): o informe lê só INFORMAR_NUCLEOS. Vale com qualquer configuração
+    // local: um núcleo da lista do Saldo que esteja fora da do informe, com alguém de finanças ativo (posto aqui, para só
+    // a lista explicar o resultado), não informa, nem com a chave em todos, e não entra no selo. Listas iguais não
+    // distinguem as duas fontes: o teste diz que foi pulado, em vez de passar calado.
+    $fora_inf = array_values(array_diff(nucleos_com_saldo_aberto(), function_exists('nucleos_que_informam') ? nucleos_que_informam() : array()));
+    if ($fora_inf)
+    {
+        $nuc_fi = $fora_inf[0];
+        $fin_fi = $pessoa_pi('pisaldofin', $nuc_fi);
+        executa_sql("INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) VALUES (" . (int)$fin_fi . ", " . (int)$pap_fin_pi . ", " . (int)$fin_fi . ")");
+        $ces_fi = $pessoa_pi('pisaldofi', $nuc_fi);
+        $como_pi($ces_fi, $nuc_fi);
+        $nome_fi = (string)valor_escalar("SELECT nuc_nome_curto FROM nucleos WHERE nuc_id = " . (int)$nuc_fi);
+        $selo_fi = nomes_dos_nucleos_que_informam('todos');
+        verifica("núcleo da lista do Saldo e fora da do informe: ninguém informa, nem com a chave em todos, e o selo não o cita",
+            pode_informar_pagamento('todos') === false && is_array($selo_fi) && !in_array($nome_fi, $selo_fi, true),
+            var_export(array('nuc' => $nuc_fi, 'informa' => pode_informar_pagamento('todos'), 'selo' => $selo_fi), true));
+        $como_pi($ces_ab, $nuc_ab);
+    }
+    else echo "  pulado núcleo do Saldo fora do informe: as duas listas são iguais nesta configuração (ponha uma diferente da outra)\n";
     $como_pi($ces_ab, $nuc_ab + 1000000);                     // a sessão diz outro núcleo
     verifica("vale o nucleo da sessao: fora da lista, nao alcanca nem a propria", pode_ver_conta_de($ces_ab) === false);
 }

@@ -39,11 +39,19 @@ define('GA_DOMAIN',"redeecologicario.org");  // exemplo: redeecologicario.org
 
 
 // Pagamento informado pelo cestante: 'beta' abre a tela só para quem tem o papel Beta Tester, 'todos'
-// abre para todos os cestantes, e qualquer outro valor (vazio, ou a linha ausente) deixa desligado.
+// abre para todos os cestantes — sempre só nos núcleos de INFORMAR_NUCLEOS, abaixo —, e qualquer outro valor
+// (vazio, ou a linha ausente) deixa desligado.
 define('INFORMAR_PAGAMENTO', '');
 
+// Onde se informa pagamento (desde 09/12/2026): ids dos núcleos, separados por vírgula (ex.: '5,7,12'). Só ids
+// ('todos' não vale aqui); vazio, ou a linha ausente: ninguém informa. O núcleo precisa ter alguém ativo em
+// Responsável Finanças do Núcleo (quem aprova), e deve estar também na lista do Saldo, porque o botão de informar
+// mora no Saldo — a menos que SALDO_NUCLEOS seja 'todos'.
+define('INFORMAR_NUCLEOS', '');
+
 // Saldo (o próprio extrato) sem Beta Tester: ids dos núcleos cujos cestantes já veem o Saldo, separados por
-// vírgula (ex.: '5' ou '5,12'). Vazio, ou a linha ausente: só quem tem Beta Tester.
+// vírgula (ex.: '5' ou '5,12'), ou 'todos' para todos os núcleos. Vazio, ou a linha ausente: só quem tem Beta
+// Tester. Abrir o Saldo não abre o informe: ele tem a lista própria, INFORMAR_NUCLEOS.
 define('SALDO_NUCLEOS', '');
 
 // Comprovante do pagamento informado (etapa 2): o endereço do app da Web do script do Google
