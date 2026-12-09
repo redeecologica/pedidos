@@ -7255,6 +7255,15 @@ if ($nuc_ab !== null)
 }
 $_SESSION = $sessao_pi;
 
+// ---- O saldo do dia em Meus Pedidos (09/12/2026): as mesmas palavras do Saldo, e nada quando a consulta não roda ----
+echo "\nO saldo do dia em Meus Pedidos\n";
+$tem_sd = function_exists('texto_do_saldo_do_dia');
+$sd = function ($r) use ($tem_sd) { return $tem_sd ? texto_do_saldo_do_dia($r) : 'sem a função'; };
+verifica("crédito", $sd(array('estado' => 'credor', 'saldo' => 35.94)) === 'Crédito: R$ 35,94', var_export($sd(array('estado' => 'credor', 'saldo' => 35.94)), true));
+verifica("débito sem sinal", $sd(array('estado' => 'devedor', 'saldo' => -1234.5)) === 'Débito em aberto: R$ 1.234,50', var_export($sd(array('estado' => 'devedor', 'saldo' => -1234.5)), true));
+verifica("em dia", $sd(array('estado' => 'em_dia', 'saldo' => 0.0)) === 'Em dia');
+verifica("consulta que não rodou, ou lixo: nada", $sd(array('estado' => 'indisponivel', 'saldo' => null)) === null && $sd(null) === null && $sd('x') === null);
+
 echo "\ncomprovante: o anexo\n";
 $tem_cp = function_exists('comprovante_do_envio') && function_exists('comprovantes_ligados');
 $jpg = "\xFF\xD8\xFF\xE0" . str_repeat('x', 60);

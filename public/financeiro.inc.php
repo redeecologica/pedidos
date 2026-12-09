@@ -1256,6 +1256,22 @@ function resumo_do_extrato($extrato)
 }
 
 
+// A FRASE DO SALDO DO DIA EM MEUS PEDIDOS (09/12/2026): as mesmas palavras do topo da tela do Saldo (#situacao-conta),
+// para a pessoa reconhecer o número quando clicar no caminho. Consulta que não rodou não vira número: null, e a tela
+// mostra só o caminho, pelo mesmo motivo do contrato de null de extrato_do_cestante().
+//
+// CONTRATO: string (texto puro; quem imprime escapa), ou null para 'indisponivel' e para o que não é um resumo.
+function texto_do_saldo_do_dia($resumo)
+{
+	if (!is_array($resumo) || !isset($resumo['estado'])) return null;
+	$saldo = isset($resumo['saldo']) ? $resumo['saldo'] : null;
+	if ($resumo['estado'] === 'credor'  && is_numeric($saldo)) return 'Crédito: R$ ' . formata_moeda($saldo);
+	if ($resumo['estado'] === 'devedor' && is_numeric($saldo)) return 'Débito em aberto: R$ ' . formata_moeda(-$saldo);
+	if ($resumo['estado'] === 'em_dia') return 'Em dia';
+	return null;
+}
+
+
 // Confirma que o cestante existe e devolve o rótulo que a tela mostra. Três estados, e
 // nenhum par deles pode se confundir:
 //
