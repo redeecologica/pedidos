@@ -1,5 +1,5 @@
 <?php
-// PEÇAS DE TELA DA CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): o aviso do prazo, o botão "apagar" com a
+// PEÇAS DE TELA DA CORREÇÃO NA AVALIAÇÃO (até 31/12/2026): o aviso do prazo, o botão "excluir" com a
 // confirmação na própria linha, a correção da abertura e o selo de valor que ainda poderá ser
 // alterado. As cinco telas que listam lançamentos usam estas funções, para não divergirem.
 //
@@ -22,14 +22,17 @@ function aviso_da_correcao_livre($hoje = null)
 
 	$ate = date('d/m', strtotime(CORRECAO_LIVRE_ATE));
 	echo('<div class="alert alert-info cna-aviso" style="font-size: 13px; padding: 10px 15px;">Até ' . h($ate)
-	   . ', lançamentos podem ser corrigidos ou apagados. Depois dessa data, adotaremos um padrão de '
+	   . ', lançamentos podem ser corrigidos ou excluídos. Depois dessa data, adotaremos um padrão de '
 	   . 'congelamento para evitar mudanças em valores passados de débitos e créditos de cestantes.</div>');
 }
 
 
-// O botão "apagar" e, escondida na mesma linha, a confirmação: motivo opcional, "Apagar" e "Não
-// apagar". NENHUM ENTER CONFIRMA: o campo do motivo engole o Enter (cna-sem-enter), porque um Enter
-// ali apagaria um lançamento com uma tecla só. É o mesmo cuidado da pergunta de repetido em
+// O botão "excluir" e, escondida na mesma linha, a confirmação: motivo opcional, "Excluir" e "Não
+// excluir". Na tela é "excluir", e não "apagar": ao lado de um pagamento, "apagar" se lia como "a
+// pagar" (09/12/2026). O endpoint e os nomes internos continuam com "apagar".
+//
+// NENHUM ENTER CONFIRMA: o campo do motivo engole o Enter (cna-sem-enter), porque um Enter ali
+// excluiria um lançamento com uma tecla só. É o mesmo cuidado da pergunta de repetido em
 // Pagamentos Cestantes, e pelo mesmo motivo não há caixa de confirmação do navegador, que já viria
 // com "OK" escolhido.
 //
@@ -39,16 +42,16 @@ function botao_apagar_lancamento($tra_id, $volta, $par_de_passagem = false)
 	$id = (int)$tra_id;
 	echo('<span class="cna-acao">');
 	echo('<button type="button" class="btn btn-link btn-xs cna-abre" data-alvo="cna-ap-' . $id . '"'
-	   . ' title="apagar este lançamento (até ' . h(date('d/m', strtotime(CORRECAO_LIVRE_ATE))) . ')">apagar</button>');
+	   . ' title="excluir este lançamento (até ' . h(date('d/m', strtotime(CORRECAO_LIVRE_ATE))) . ')">excluir</button>');
 	echo('<form method="post" action="apagar_lancamento.php" class="form-inline cna-confirma" id="cna-ap-' . $id . '" hidden>');
 	echo('<input type="hidden" name="tra_id" value="' . $id . '" />');
 	echo('<input type="hidden" name="volta" value="' . h($volta) . '" />');
 	if ($par_de_passagem)
-		echo('<small class="text-warning">Este lançamento tem um par na conta de passagem. Apague o outro também.</small> ');
+		echo('<small class="text-warning">Este lançamento tem um par na conta de passagem. Exclua o outro também.</small> ');
 	echo('<input type="text" name="motivo" maxlength="200" class="form-control input-sm cna-sem-enter"'
-	   . ' placeholder="motivo (opcional)" aria-label="motivo para apagar" /> ');
-	echo('<button type="submit" class="btn btn-danger btn-xs">Apagar</button> ');
-	echo('<button type="button" class="btn btn-default btn-xs cna-fecha">Não apagar</button>');
+	   . ' placeholder="motivo (opcional)" aria-label="motivo para excluir" /> ');
+	echo('<button type="submit" class="btn btn-danger btn-xs">Excluir</button> ');
+	echo('<button type="button" class="btn btn-default btn-xs cna-fecha">Não excluir</button>');
 	echo('</form></span>');
 	script_da_correcao();
 }

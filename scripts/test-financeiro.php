@@ -7813,13 +7813,30 @@ echo "\naviso da correcao livre: o texto do topo das telas\n";
 require_once "/var/www/html/correcao.inc.php";
 $aviso = function ($hoje) { ob_start(); aviso_da_correcao_livre($hoje); return ob_get_clean(); };
 $av_dentro = $aviso('2026-12-01');
-verifica("dentro do prazo, o aviso diz ate quando se corrige",
-    strpos($av_dentro, 'Até 31/12, lançamentos podem ser corrigidos ou apagados.') !== false, $av_dentro);
+verifica("dentro do prazo, o aviso diz ate quando se corrige (excluir, e nao apagar)",
+    strpos($av_dentro, 'Até 31/12, lançamentos podem ser corrigidos ou excluídos.') !== false, $av_dentro);
 verifica("e diz que depois vem o congelamento dos valores passados dos cestantes",
     strpos($av_dentro, 'Depois dessa data, adotaremos um padrão de congelamento para evitar mudanças em '
                      . 'valores passados de débitos e créditos de cestantes.') !== false
     && strpos($av_dentro, 'regras de sempre') === false, $av_dentro);
 verifica("depois do prazo, nenhum aviso", $aviso('2027-01-01') === '', $aviso('2027-01-01'));
+
+
+// ---------------------------------------------------------------------------
+echo "\nbotao de excluir lancamento: o texto da tela diz excluir, e nao apagar\n";
+// ---------------------------------------------------------------------------
+// "apagar" ao lado de um pagamento se lia como "a pagar" (pedido da coordenação, 09/12/2026). Muda só o que a
+// pessoa lê; o endpoint (apagar_lancamento.php) e os nomes internos ficam.
+ob_start(); botao_apagar_lancamento(987654, 'conta_cestante.php?usr_id=1', true); $bot = ob_get_clean();
+verifica("o link da linha diz excluir", strpos($bot, '>excluir</button>') !== false, $bot);
+verifica("a confirmacao diz Excluir e Nao excluir",
+    strpos($bot, '>Excluir</button>') !== false && strpos($bot, '>Não excluir</button>') !== false, $bot);
+verifica("o title e o rotulo do motivo dizem excluir",
+    strpos($bot, 'title="excluir este lançamento') !== false && strpos($bot, 'aria-label="motivo para excluir"') !== false, $bot);
+verifica("o aviso do par na passagem diz Exclua o outro tambem", strpos($bot, 'Exclua o outro também.') !== false, $bot);
+verifica("nenhum texto visivel diz apagar (o endereco do formulario continua apagar_lancamento.php)",
+    preg_match('/apagar/i', str_replace('apagar_lancamento.php', '', $bot)) === 0, $bot);
+verifica("o formulario continua indo para apagar_lancamento.php", strpos($bot, 'action="apagar_lancamento.php"') !== false, $bot);
 
 
 // ---------------------------------------------------------------------------

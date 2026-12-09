@@ -17,8 +17,8 @@
   $ok = apaga_lancamento(request_get("tra_id", ""), request_get("motivo", ""));
 
   adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-      $ok ? "Lançamento apagado."
-          : "Não foi possível apagar. O lançamento pode já ter sido apagado, ou não pode ser apagado por você.");
+      $ok ? "Lançamento excluído."
+          : "Não foi possível excluir. O lançamento pode já ter sido excluído, ou não pode ser excluído por você.");
 
   $volta = request_get("volta", "");
   redireciona((is_string($volta) && $volta !== "") ? $volta : PAGINAPRINCIPAL);
