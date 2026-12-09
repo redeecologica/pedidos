@@ -7905,6 +7905,42 @@ verifica("o corpo: o de cestante continua sem base; o do lancamento leva a base,
     && is_array($corpo_nuc) && $corpo_nuc['base'] === 'nucleos' && $corpo_nuc['nucleo'] === 'N'
     && is_array($corpo_rede) && $corpo_rede['base'] === 'rede' && !array_key_exists('nucleo', $corpo_rede)
     && $corpo_son === array('segredo' => 'seg', 'sonda' => true), json_encode(array($corpo_nuc, $corpo_rede, $corpo_son)));
+echo "\ncomprovante do lancamento: o anexo que chega no formulario\n";
+// O arquivo vem em base64 em dois campos comuns (anexo_tipo, anexo) — nunca multipart. A etapa do Drive vai injetada
+// (true), para o teste não depender do settings.php local.
+$tem_ap5 = function_exists('anexo_do_post');
+$post_antes = $_POST;
+$_POST = array();
+verifica("sem os campos, sem anexo", $tem_ap5 && anexo_do_post(true) === null);
+$_POST = array('anexo_tipo' => 'image/png', 'anexo' => base64_encode($png)); $a1 = $tem_ap5 ? anexo_do_post(true) : null;
+verifica("anexo valido", is_array($a1) && !empty($a1['ok']) && $a1['tipo'] === 'image/png' && $a1['bytes'] === $png);
+verifica("com a etapa do Drive desligada, o anexo nao conta", $tem_ap5 && anexo_do_post(false) === null);
+$_POST = array('anexo_tipo' => 'image/png', 'anexo' => '###'); $a2 = $tem_ap5 ? anexo_do_post(true) : null;
+verifica("base64 invalido e recusado com motivo", is_array($a2) && empty($a2['ok']) && is_string($a2['erro']) && $a2['erro'] !== '');
+$_POST = array('anexo' => base64_encode($png)); $a3 = $tem_ap5 ? anexo_do_post(true) : null;
+verifica("so o conteudo, sem o tipo, ainda e anexo (e recusado)", is_array($a3) && empty($a3['ok']));
+$_POST = array('anexo_tipo' => 'application/pdf', 'anexo' => ''); $a4 = $tem_ap5 ? anexo_do_post(true) : null;
+verifica("so o tipo, com o conteudo vazio (PDF de 0 byte), ainda e anexo (e recusado)", is_array($a4) && empty($a4['ok']));
+$_POST = array('anexo_tipo' => array('x'), 'anexo' => array('y'));
+verifica("campos que nao sao texto contam como vazios", $tem_ap5 && anexo_do_post(true) === null);
+$_POST = $post_antes;
+$tem_ca5 = function_exists('campo_de_anexo');
+ob_start(); if ($tem_ca5) campo_de_anexo('mv_comprovante', true); $html_ca = ob_get_clean();
+ob_start(); if ($tem_ca5) campo_de_anexo('mv_comprovante', false); $html_ca_off = ob_get_clean();
+verifica("o campo: os dois escondidos, o arquivo sem name, foto ou PDF, ligado ao campo de texto",
+    strpos($html_ca, 'name="anexo_tipo"') !== false && strpos($html_ca, 'name="anexo"') !== false
+    && preg_match('/<input type="file"[^>]*>/', $html_ca, $m_arq) === 1 && strpos($m_arq[0], 'name=') === false
+    && strpos($m_arq[0], 'accept="image/*,application/pdf"') !== false && strpos($html_ca, 'data-texto="mv_comprovante"') !== false
+    && strpos($html_ca, 'anexar foto ou PDF') !== false && strpos($html_ca, 'window.leComprovante') !== false);
+verifica("com a etapa do Drive desligada, o campo nao aparece", $tem_ca5 && trim($html_ca_off) === '');
+// O custo da Rede pago pelo núcleo grava UM lançamento (um repasse para a conta de passagem): a cópia fica nele.
+$tra_antes_cr = (int)valor_escalar("SELECT COUNT(*) FROM transacoes");
+$t_cr = ($tem_cl && is_array($a1)) ? lanca_com_comprovante(function () use ($nuc_cl) {
+    return lanca_movimento_nucleo($nuc_cl, 'custo_rede', '2026-11-22 10:00:00', 30.00, null, array('historico' => 'custo de teste'));
+}, 'nucleos', $nuc_cl, $a1) : null;
+verifica("custo da Rede pago pelo nucleo: a copia fica no lancamento devolvido, gravado junto",
+    $t_cr > 0 && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_cr) === '1'
+    && (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_cr + 1, var_export($t_cr, true));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

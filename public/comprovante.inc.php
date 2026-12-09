@@ -247,6 +247,117 @@ function registra_pagamento_com_comprovante($usr_id, $dt, $valor, $destino, $obs
 	return $ok ? array('tra_id' => (int)$tra, 'pin_id' => (int)$pin) : null;
 }
 
+// O ANEXO QUE CHEGA NUM FORMULÁRIO DE LANÇAMENTO (09/12/2026): a foto ou o PDF, lido no navegador e mandado em base64
+// em dois campos comuns, anexo_tipo e anexo — nunca multipart. Veio anexo quando veio o tipo OU o conteúdo, inclusive
+// vazio: um PDF de 0 byte chega como "anexo=", e tratá-lo como "sem anexo" gravaria o lançamento sem comprovante, como
+// no Registrar de Pagamentos Cestantes. Campo que não é texto ("anexo[]=") conta como vazio. Com a etapa do Drive
+// desligada não há anexo. $ligado é injetável para o teste; null pergunta a comprovantes_ligados().
+//
+// CONTRATO: null sem anexo; senão, o retorno de comprovante_do_envio() — 'ok' true com tipo e bytes, ou false com o
+// motivo em 'erro'.
+function anexo_do_post($ligado = null)
+{
+	if ($ligado === null) $ligado = comprovantes_ligados();
+	if (!$ligado) return null;
+
+	$campo = function ($k) { return (isset($_POST[$k]) && is_string($_POST[$k])) ? $_POST[$k] : ''; };
+	$tipo = $campo('anexo_tipo');
+	$b64  = $campo('anexo');
+	if ($tipo === '' && $b64 === '') return null;
+
+	return comprovante_do_envio($tipo, $b64);
+}
+
+
+// O CAMPO DO ANEXO NUM FORMULÁRIO DE LANÇAMENTO (09/12/2026): o botão "anexar foto ou PDF" ao lado do campo de texto do
+// Comprovante, cujo id vem em $id_texto. Escolhido o arquivo, o campo de texto some e fica desativado (não vai no POST:
+// com arquivo, o texto é ignorado); "tirar" o devolve. O <input type="file"> não tem name — o arquivo nunca vai em
+// multipart —: no envio, o script o lê com window.leComprovante() e o manda nos dois campos escondidos. Arquivo que o
+// navegador recusa (grande demais, imagem que não abre) não envia nada, e o formulário fica como estava. Só aparece com a
+// etapa do Drive ligada; $ligado é injetável para o teste.
+function campo_de_anexo($id_texto, $ligado = null)
+{
+	if ($ligado === null) $ligado = comprovantes_ligados();
+	if (!$ligado) return;
+
+	$id = preg_replace('/[^A-Za-z0-9_-]/', '', (string)$id_texto);
+	echo('<div class="cda-anexo" data-texto="' . h($id) . '" style="margin-top:6px;">');
+	echo('<input type="hidden" name="anexo_tipo" value="" class="cda-tipo" />');
+	echo('<input type="hidden" name="anexo" value="" class="cda-conteudo" />');
+	echo('<input type="file" id="' . h($id) . '-arq" class="cda-arquivo sr-only" accept="image/*,application/pdf"'
+	   . ' aria-label="anexar o comprovante: foto ou PDF" />');
+	echo('<label for="' . h($id) . '-arq" class="btn btn-default btn-sm cda-anexar" title="foto ou PDF, até 2 MB; vai ao Drive à noite">'
+	   . '<i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <span class="cda-nome">anexar foto ou PDF</span></label> ');
+	echo('<button type="button" class="btn btn-link btn-sm cda-tirar hidden">tirar</button>');
+	echo(' <small class="text-danger cda-erro" role="alert"></small>');
+	echo('</div>');
+	script_le_comprovante();
+	script_do_campo_de_anexo();
+}
+
+
+// O script do campo do anexo, uma vez por página. O envio do formulário espera a leitura do arquivo; lido, o formulário
+// segue com form.submit() — que não dispara o evento de novo —, levando o nome do botão que enviou, quando ele tem um.
+function script_do_campo_de_anexo()
+{
+	static $impresso = false;
+	if ($impresso) return;
+	$impresso = true;
+?>
+<script>
+  (function () {
+    function campo(el) { return (el && el.closest) ? el.closest(".cda-anexo") : null; }
+    document.addEventListener("change", function (ev) {
+      var arq = ev.target;
+      if (!arq.classList || !arq.classList.contains("cda-arquivo")) return;
+      var c = campo(arq); if (!c) return;
+      var tem = !!(arq.files && arq.files.length);
+      var texto = document.getElementById(c.getAttribute("data-texto"));
+      c.querySelector(".cda-nome").textContent = tem ? arq.files[0].name : "anexar foto ou PDF";
+      c.querySelector(".cda-tirar").classList.toggle("hidden", !tem);
+      c.querySelector(".cda-erro").textContent = "";
+      c.querySelector(".cda-tipo").value = "";
+      c.querySelector(".cda-conteudo").value = "";
+      if (texto) { texto.disabled = tem; texto.style.display = tem ? "none" : ""; }
+    });
+    document.addEventListener("click", function (ev) {
+      var b = ev.target;
+      if (!b.classList || !b.classList.contains("cda-tirar")) return;
+      var c = campo(b); if (!c) return;
+      var arq = c.querySelector(".cda-arquivo");
+      arq.value = "";
+      arq.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    document.addEventListener("submit", function (ev) {
+      var f = ev.target, c = f.querySelector ? f.querySelector(".cda-anexo") : null;
+      if (!c) return;
+      var arq = c.querySelector(".cda-arquivo");
+      if (!arq.files || !arq.files.length || c.querySelector(".cda-conteudo").value !== "") return;
+      ev.preventDefault();
+      var quem = ev.submitter, botoes = f.querySelectorAll("button[type=submit], input[type=submit]");
+      for (var i = 0; i < botoes.length; i++) botoes[i].disabled = true;
+      window.leComprovante(arq.files[0], function (erro, a) {
+        if (erro) {
+          c.querySelector(".cda-erro").textContent = erro;
+          for (var j = 0; j < botoes.length; j++) botoes[j].disabled = false;
+          return;
+        }
+        c.querySelector(".cda-tipo").value = a.tipo;
+        c.querySelector(".cda-conteudo").value = a.conteudo;
+        if (quem && quem.name) {
+          var h = document.createElement("input");
+          h.type = "hidden"; h.name = quem.name; h.value = quem.value;
+          f.appendChild(h);
+        }
+        f.submit();
+      });
+    }, true);
+  })();
+</script>
+<?php
+}
+
+
 // O COMPROVANTE DE UM LANÇAMENTO DO NÚCLEO OU DA REDE (09/12/2026): quem registra um pagamento no Caixa do Núcleo, em
 // Despesas da Rede ou em A Pagar Produtores anexa a foto ou o PDF. A cópia espera em comprovantes_de_lancamentos, presa
 // ao lançamento — a FK a apaga junto com ele —, até a passada da noite levá-la ao Drive, para a pasta base do núcleo

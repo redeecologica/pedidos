@@ -4,6 +4,7 @@
   // alcançar o menu antes daqui morreria por redeclaração de função.
   require_once(__DIR__ . "/financeiro.inc.php");
   require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
+  require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante anexado ao lançar (09/12/2026)
 
   // DEPOIS DE GRAVAR, A TELA VOLTA NO MESMO RECORTE. Com um mês escolhido, volta no mês da data
   // lançada, para o lançamento novo aparecer na tabela: quem está em setembro e lança com a
@@ -141,17 +142,28 @@
       $valor = is_string($valor) || is_int($valor) || is_float($valor)
              ? (float)str_replace(',', '.', str_replace('.', '', trim((string)$valor))) : 0;
 
+      // O COMPROVANTE ANEXADO (09/12/2026): a foto ou o PDF vem em base64 (anexo_tipo e anexo, num POST comum — nunca
+      // multipart) e espera a passada da noite preso ao lançamento (lanca_com_comprovante()). Arquivo recusado não grava
+      // nada e diz por quê; com arquivo, o texto do Comprovante é ignorado, porque o link do Drive entra sozinho.
+      $anexo = anexo_do_post();
+      $anexo_recusado = is_array($anexo) && empty($anexo['ok']);
+      $extras_mv = array(
+          'categoria'   => request_get("mv_categoria", ""),
+          'favorecido'  => request_get("mv_favorecido", ""),
+          'historico'   => request_get("mv_historico", ""),
+          'comprovante' => request_get("mv_comprovante", ""),
+          // valor que ainda poderá ser alterado; a função só aceita em despesa
+          'provisorio'  => request_get("mv_provisorio", "") === "1" && correcao_livre(),
+      );
+      if ($anexo && !$anexo_recusado) unset($extras_mv['comprovante']);
+
       $tra = null;
-      if ($data)
-          $tra = lanca_movimento_nucleo($nuc_id, $tipo, $data, $valor,
-              $contraparte, array(
-                  'categoria'   => request_get("mv_categoria", ""),
-                  'favorecido'  => request_get("mv_favorecido", ""),
-                  'historico'   => request_get("mv_historico", ""),
-                  'comprovante' => request_get("mv_comprovante", ""),
-                  // valor que ainda poderá ser alterado; a função só aceita em despesa
-                  'provisorio'  => request_get("mv_provisorio", "") === "1" && correcao_livre(),
-              ));
+      if ($data && !$anexo_recusado)
+          $tra = ($anexo)
+               ? lanca_com_comprovante(function () use ($nuc_id, $tipo, $data, $valor, $contraparte, $extras_mv) {
+                     return lanca_movimento_nucleo($nuc_id, $tipo, $data, $valor, $contraparte, $extras_mv);
+                 }, 'nucleos', $nuc_id, $anexo)
+               : lanca_movimento_nucleo($nuc_id, $tipo, $data, $valor, $contraparte, $extras_mv);
 
       // A recusa não diz QUAL guarda barrou, de propósito: lanca_movimento_nucleo()
       // não distingue engano de quem digitou e POST forjado, e as duas se tratam igual.
@@ -167,14 +179,17 @@
                        && trim((is_string($hist_mv) || is_int($hist_mv)) ? (string)$hist_mv : '') === '';
 
       adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-          $tra ? "Lançamento registrado."
+          $tra ? ($anexo ? "Lançamento registrado. O comprovante vai ao Drive esta noite." : "Lançamento registrado.")
+               : ($anexo_recusado
+                   ? "Não registrado. " . ((isset($anexo['erro']) && is_string($anexo['erro']) && $anexo['erro'] !== '')
+                                           ? $anexo['erro'] : "Mande uma foto ou o PDF do comprovante.")
                : ($sem_produtor
                    ? "Nenhum produtor tem conta aberta, então não há como registrar pagamento"
                    . " a produtor. Quem abre essas contas é a administração, na tela de Contas."
                    : ($sem_descricao_cr
                        ? "Não registrado. Custo da Rede pago pelo núcleo: escreva na descrição o que foi pago."
                        : "Não foi possível registrar. Confira a data, o valor, a conta de destino"
-                       . " e — se for despesa — a categoria.")));
+                       . " e — se for despesa — a categoria."))));
 
       // O POST-redirect-GET existe para um F5 não relançar — numa tela de dinheiro
       // isso não é incômodo, é dano. Mas RECUSA não gravou nada, então não há reenvio
@@ -469,6 +484,7 @@
         <div class="col-sm-6">
           <label for="mv_comprovante">Comprovante <small class="text-muted">(opcional)</small></label>
           <input type="text" id="mv_comprovante" class="form-control" name="mv_comprovante" maxlength="300" value="<?php echo(h(rasc($rascunho, 'comprovante'))); ?>" placeholder="link do recibo, ou uma referência" />
+          <?php campo_de_anexo('mv_comprovante');   // ou a foto ou o PDF, que vai ao Drive à noite (09/12/2026) ?>
         </div>
       </div>
 
