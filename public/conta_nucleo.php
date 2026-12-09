@@ -5,6 +5,7 @@
   require_once(__DIR__ . "/financeiro.inc.php");
   require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
   require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante anexado ao lançar (09/12/2026)
+  require_once(__DIR__ . "/anexar_depois.inc.php");   // e o anexado depois, numa despesa já lançada (09/12/2026)
 
   // DEPOIS DE GRAVAR, A TELA VOLTA NO MESMO RECORTE. Com um mês escolhido, volta no mês da data
   // lançada, para o lançamento novo aparecer na tabela: quem está em setembro e lança com a
@@ -106,6 +107,17 @@
   // 31/12/2026 qualquer despesa desde o corte. A regra (quem pode, o prazo, o que vale) é toda de edita_despesa_do_nucleo():
   // a tela só lê o formulário. Só por
   // POST, e com ação própria, para não se confundir com o lançar logo abaixo.
+  // ANEXAR O COMPROVANTE DEPOIS, numa despesa já lançada (09/12/2026). A regra e a gravação são de anexa_depois(), que
+  // confere tudo de novo — a tela só esconde o clipe. Só por POST; a foto ou o PDF vem em base64, nunca multipart.
+  if (request_get("action", "") === "anexar_despesa"
+      && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
+  {
+      $r_anx = anexa_depois(request_get("tra_id", ""), anexo_do_post());
+      adiciona_mensagem_status($r_anx['ok'] ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $r_anx['mensagem']);
+      redireciona(url_de_volta_ao_caixa($nuc_id, null));
+      exit();
+  }
+
   if (request_get("action", "") === "corrigir_despesa"
       && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
   {
@@ -621,12 +633,15 @@
     $apag     = apagaveis($ids_pagina);
     $corr     = ids_corrigidos($ids_pagina);
     $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
+    $acoes_anx = acoes_de_anexo($ids_pagina);   // o clipe de cada linha: anexar, trocar ou nada (null: sem clipe)
     // o "corrigir" da despesa vem por linha: pode_corrigir_despesa_do_nucleo() — quem lança no caixa, e o prazo de edição
     $corr_ab   = correcao_livre() && financas_da_rede_na_sessao();
     // sempre com mes=, mesmo vazio: sem ele a volta abriria no mês lembrado, e não em "todos os meses"
     $volta_cx  = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id) . "&mes=" . urlencode($mes_extrato);
     $corrigir  = request_get("corrigir", "");
     if (!is_string($corrigir) || !ctype_digit($corrigir)) $corrigir = "";
+    $anexar    = request_get("anexar", "");   // a linha com o formulário do clipe aberto (09/12/2026)
+    if (!is_string($anexar) || !ctype_digit($anexar)) $anexar = "";
     $categorias_cd = categorias_de_despesa();
 
     foreach (array_reverse($linhas_extrato) as $linha)
@@ -691,6 +706,13 @@
           <a class="btn btn-link btn-xs" href="<?php echo(h($volta_cx)); ?>&amp;corrigir=<?php echo(h($linha['tra_id'])); ?>#cx-<?php echo(h($linha['tra_id'])); ?>"
                  title="corrigir dia, valor, categoria ou descrição desta despesa">corrigir</a>
         <?php }
+          // O CLIPE (09/12/2026): anexar o comprovante depois — sem prazo, enquanto não há anexo — ou trocar o arquivo que
+          // espera a noite, no prazo de edição.
+          $anx = (is_array($acoes_anx) && isset($acoes_anx[(int)$linha['tra_id']])) ? $acoes_anx[(int)$linha['tra_id']] : null;
+          if ($anx && $anx['acao'] !== null && (string)$linha['tra_id'] !== $anexar) { ?>
+          <a class="btn btn-link btn-xs" href="<?php echo(h($volta_cx)); ?>&amp;anexar=<?php echo(h($linha['tra_id'])); ?>#cx-<?php echo(h($linha['tra_id'])); ?>"
+                 title="<?php echo($anx['acao'] === 'trocar' ? 'trocar o arquivo que ainda espera a noite' : 'anexar a foto ou o PDF do comprovante'); ?>"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <?php echo($anx['acao'] === 'trocar' ? 'trocar o arquivo' : 'anexar'); ?></a>
+        <?php }
           if (isset($apag[$linha['tra_id']]))
               botao_apagar_lancamento($linha['tra_id'], $volta_cx, $apag[$linha['tra_id']]['par_de_passagem'],
                   isset($apag[$linha['tra_id']]['aviso']) ? $apag[$linha['tra_id']]['aviso'] : null);
@@ -747,6 +769,32 @@
           <?php } ?>
           <button type="submit" class="btn btn-primary btn-sm">Salvar correção</button>
           <a class="btn btn-link btn-sm" href="<?php echo(h($volta_cx)); ?>">cancelar</a>
+        </form>
+      </td>
+    </tr>
+    <?php } ?>
+    <?php
+      // O FORMULÁRIO DO CLIPE: só o arquivo. Não mexe em dia, valor, categoria nem descrição (09/12/2026).
+      $anx_aqui = ((string)$linha['tra_id'] === $anexar && (string)$linha['tra_id'] !== $corrigir
+                   && is_array($acoes_anx) && isset($acoes_anx[(int)$linha['tra_id']]) && $acoes_anx[(int)$linha['tra_id']]['acao'] !== null)
+                ? $acoes_anx[(int)$linha['tra_id']] : null;
+      if ($anx_aqui) { ?>
+    <tr class="info" id="cx-<?php echo(h($linha['tra_id'])); ?>">
+      <td colspan="4">
+        <form method="post" action="conta_nucleo.php?nuc_id=<?php echo(h(urlencode($nuc_id))); ?>">
+          <input type="hidden" name="action" value="anexar_despesa" />
+          <input type="hidden" name="tra_id" value="<?php echo(h($linha['tra_id'])); ?>" />
+          <label class="small">Comprovante (foto ou PDF, até 2 MB)</label>
+          <?php campo_de_anexo(''); ?>
+          <?php if ($anx_aqui['acao'] === 'trocar') { ?>
+          <p class="small text-muted" style="margin-top:6px;">O arquivo novo substitui o que espera a noite.</p>
+          <?php } else if ($anx_aqui['texto'] !== '') { ?>
+          <p class="small text-muted" style="margin-top:6px;">O texto de hoje (“<?php echo(h($anx_aqui['texto'])); ?>”) sai do campo e fica no histórico da despesa; o link do arquivo entra no lugar depois da passada da noite.</p>
+          <?php } ?>
+          <div style="margin-top:8px;">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <?php echo($anx_aqui['acao'] === 'trocar' ? 'trocar o arquivo' : 'anexar'); ?></button>
+            <a class="btn btn-link btn-sm" href="<?php echo(h($volta_cx)); ?>">cancelar</a>
+          </div>
         </form>
       </td>
     </tr>

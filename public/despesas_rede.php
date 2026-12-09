@@ -3,6 +3,7 @@
   require_once(__DIR__ . "/financeiro.inc.php");
   require_once(__DIR__ . "/correcao.inc.php");   // correção na avaliação, até 31/12/2026
   require_once(__DIR__ . "/comprovante.inc.php");   // o comprovante anexado ao lançar (09/12/2026)
+  require_once(__DIR__ . "/anexar_depois.inc.php");   // e o anexado depois, numa despesa já lançada (09/12/2026)
 
   verifica_seguranca();
 
@@ -159,6 +160,13 @@
                                 : "Não foi possível corrigir. Confira o valor, a área, a conta de origem"
                                   . " e a regra de rateio.")));
       }
+      else if ($o_que === "anexar")
+      {
+          // O COMPROVANTE ANEXADO DEPOIS (09/12/2026): a regra e a gravação são de anexa_depois(), que confere tudo de
+          // novo — a tela só esconde o clipe. A foto ou o PDF vem em base64 (anexo_tipo e anexo), nunca multipart.
+          $r_anx = anexa_depois(campo("tra_id"), anexo_do_post());
+          adiciona_mensagem_status($r_anx['ok'] ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $r_anx['mensagem']);
+      }
       else if ($o_que === "repetir")
       {
           // O mês anterior inteiro, com o que a pessoa ajustou. São as mesmas catorze
@@ -226,6 +234,11 @@
   $corrigir = request_get("corrigir", "");
   if (!is_string($corrigir) && !is_int($corrigir)) $corrigir = "";
   if (!ctype_digit((string)$corrigir)) $corrigir = "";
+
+  // qual despesa está com o formulário do clipe aberto (anexar o comprovante depois, 09/12/2026)
+  $anexar = request_get("anexar", "");
+  if (!is_string($anexar) && !is_int($anexar)) $anexar = "";
+  if (!ctype_digit((string)$anexar)) $anexar = "";
 
   $nome_mes = array(1=>'janeiro',2=>'fevereiro',3=>'março',4=>'abril',5=>'maio',6=>'junho',
                     7=>'julho',8=>'agosto',9=>'setembro',10=>'outubro',11=>'novembro',12=>'dezembro');
@@ -529,6 +542,7 @@
     $apag = apagaveis($ids_pagina);
     $corr = ids_corrigidos($ids_pagina);
     $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
+    $acoes_anx = acoes_de_anexo($ids_pagina);   // o clipe de cada linha: anexar, trocar ou nada (null: sem clipe)
   ?>
   <?php foreach ($despesas as $d) {
         $em_edicao   = ((string)$d['tra_id'] === (string)$editar);
@@ -591,6 +605,14 @@
         <?php } else { ?>
         <span class="text-muted small" title="despesa de mais de um mês atrás: para corrigir, lance um ajuste">congelada</span>
         <?php } ?>
+        <?php
+          // O CLIPE (09/12/2026): anexar o comprovante depois — sem prazo, enquanto não há anexo — ou trocar o arquivo que
+          // espera a noite, no prazo de edição. Numa linha própria, como o excluir, para a célula não alargar.
+          $anx = (is_array($acoes_anx) && isset($acoes_anx[(int)$d['tra_id']])) ? $acoes_anx[(int)$d['tra_id']] : null;
+          if ($anx && $anx['acao'] !== null) { ?>
+        <br><a class="btn btn-default btn-xs" href="<?php echo(h($volta)); ?>&amp;anexar=<?php echo(h($d['tra_id'])); ?>#d<?php echo(h($d['tra_id'])); ?>"
+           title="<?php echo($anx['acao'] === 'trocar' ? 'trocar o arquivo que ainda espera a noite' : 'anexar a foto ou o PDF do comprovante'); ?>"><i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <?php echo($anx['acao'] === 'trocar' ? 'trocar o arquivo' : 'anexar'); ?></a>
+        <?php } ?>
         <?php // numa linha própria: a célula não quebra (text-nowrap), e ao lado de rateio e corrigir
               // o apagar alargava a tabela no celular
           if (isset($apag[$d['tra_id']])) { echo('<br>'); botao_apagar_lancamento($d['tra_id'], $volta, $apag[$d['tra_id']]['par_de_passagem'],
@@ -598,6 +620,36 @@
         <?php } ?>
       </td>
     </tr>
+
+    <?php
+      // O FORMULÁRIO DO CLIPE: só o arquivo. Não mexe em valor, data, área nem rateio (09/12/2026).
+      $anx_aqui = (!$em_edicao && !$em_correcao && (string)$d['tra_id'] === (string)$anexar
+                   && is_array($acoes_anx) && isset($acoes_anx[(int)$d['tra_id']]) && $acoes_anx[(int)$d['tra_id']]['acao'] !== null)
+                ? $acoes_anx[(int)$d['tra_id']] : null;
+      if ($anx_aqui) { ?>
+    <tr class="info" id="d<?php echo(h($d['tra_id'])); ?>">
+      <td colspan="8">
+        <form method="post" action="despesas_rede.php">
+          <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
+          <input type="hidden" name="o_que" value="anexar" />
+          <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
+          <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
+          <input type="hidden" name="tra_id" value="<?php echo(h($d['tra_id'])); ?>" />
+          <label class="small">Comprovante (foto ou PDF, até 2 MB)</label>
+          <?php campo_de_anexo(''); ?>
+          <?php if ($anx_aqui['acao'] === 'trocar') { ?>
+          <p class="small text-muted" style="margin-top:6px;">O arquivo novo substitui o que espera a noite.</p>
+          <?php } else if ($anx_aqui['texto'] !== '') { ?>
+          <p class="small text-muted" style="margin-top:6px;">O texto de hoje (“<?php echo(h($anx_aqui['texto'])); ?>”) sai do campo e fica no histórico da despesa; o link do arquivo entra no lugar depois da passada da noite.</p>
+          <?php } ?>
+          <div style="margin-top:8px;">
+            <button class="btn btn-success btn-sm" type="submit"><i class="glyphicon glyphicon-paperclip glyphicon-white" aria-hidden="true"></i> <?php echo($anx_aqui['acao'] === 'trocar' ? 'trocar o arquivo' : 'anexar'); ?></button>
+            &nbsp;<a class="btn btn-link btn-sm" href="<?php echo(h($volta)); ?>">cancelar</a>
+          </div>
+        </form>
+      </td>
+    </tr>
+    <?php } ?>
 
     <?php if ($em_correcao && !$pode_corrigir) { ?>
     <tr class="warning" id="d<?php echo(h($d['tra_id'])); ?>">
