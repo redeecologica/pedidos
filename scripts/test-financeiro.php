@@ -7767,6 +7767,67 @@ $ok3 = $d_cl ? edita_despesa_do_nucleo($d_cl, '2026-11-21', 31.00, 'passagens', 
 $ok4 = $r_cl ? edita_despesa_da_rede($r_cl, '2026-11-21', 'sistemas', 50.00, $con_rede_cl, 'corrigida da Rede', array(), 'digitado depois', false, '2026-12-01') : false;
 verifica("sem copia, a correcao grava o comprovante como sempre",
     $ok3 && $ok4 && $tra_de($d_cl, 'tra_comprovante') === 'digitado depois' && $tra_de($r_cl, 'tra_comprovante') === 'digitado depois');
+echo "\ncomprovante do lancamento: o que a noite leva e o nome do arquivo\n";
+$tem_nm = function_exists('nome_do_comprovante_do_lancamento') && function_exists('comprovantes_de_lancamentos_a_enviar');
+$n_nuc = $tem_nm ? nome_do_comprovante_do_lancamento(array('tra_id' => 501, 'base' => 'nucleos', 'nucleo' => 'Nucleo Teste',
+    'tipo' => 'image/png', 'dt' => '2026-11-20', 'valor' => 40.0, 'tra_tipo' => 'despesa', 'categoria' => 'passagens',
+    'favorecido' => 'Fulano', 'historico' => '', 'produtor' => null, 'conta' => null)) : null;
+verifica("nome do nucleo: dia, nucleo, o que foi, valor e id, na pasta do nucleo e do mes",
+    $n_nuc === array('base' => 'nucleos', 'nucleo' => 'Nucleo Teste', 'mes' => '2026-11',
+                     'nome' => '2026-11-20 - Nucleo Teste - ' . categorias_de_despesa()['passagens'] . ' - Fulano - R$ 40,00 - id 501.png'),
+    var_export($n_nuc, true));
+$n_rede = $tem_nm ? nome_do_comprovante_do_lancamento(array('tra_id' => 502, 'base' => 'rede', 'nucleo' => null,
+    'tipo' => 'application/pdf', 'dt' => '2026-11-10', 'valor' => 400.0, 'tra_tipo' => 'pagamento_produtor', 'categoria' => null,
+    'favorecido' => null, 'historico' => 'pagamento a produtor', 'produtor' => 'Sitio Beltrano', 'conta' => 'Rede (conta de teste)')) : null;
+verifica("nome da Rede: sem pasta de nucleo, com o produtor e a conta",
+    is_array($n_rede) && $n_rede['base'] === 'rede' && $n_rede['nucleo'] === null && $n_rede['mes'] === '2026-11'
+    && $n_rede['nome'] === '2026-11-10 - pagamento a produtor - Sitio Beltrano - Rede (conta de teste) - R$ 400,00 - id 502.pdf',
+    var_export($n_rede, true));
+$n_desc = $tem_nm ? nome_do_comprovante_do_lancamento(array('tra_id' => 504, 'base' => 'rede', 'nucleo' => null,
+    'tipo' => 'image/jpeg', 'dt' => '2026-11-11', 'valor' => 9.0, 'tra_tipo' => 'despesa_rede', 'categoria' => 'sistemas',
+    'favorecido' => null, 'historico' => 'domínio do site', 'produtor' => null, 'conta' => 'Rede (conta de teste)')) : null;
+verifica("nome da despesa da Rede: a area e a descricao",
+    is_array($n_desc) && $n_desc['nome'] === '2026-11-11 - ' . categorias_de_despesa_da_rede()['sistemas'] . ' - domínio do site - Rede (conta de teste) - R$ 9,00 - id 504.jpg',
+    var_export($n_desc, true));
+$fim_longo = ' - R$ 12.345,67 - id 503.jpg';
+$n_longo = $tem_nm ? nome_do_comprovante_do_lancamento(array('tra_id' => 503, 'base' => 'nucleos', 'nucleo' => str_repeat('N/', 80),
+    'tipo' => 'image/jpeg', 'dt' => '2026-11-21', 'valor' => 12345.67, 'tra_tipo' => 'receita', 'categoria' => null,
+    'favorecido' => null, 'historico' => str_repeat("doação\tgrande ", 30), 'produtor' => null, 'conta' => null)) : null;
+verifica("nome longo: ate 150, sem barra nem controle, fim com valor e id; pasta do nucleo ate 100",
+    is_array($n_longo) && mb_strlen($n_longo['nome'], 'UTF-8') <= 150 && strpos($n_longo['nome'], '/') === false
+    && strpos($n_longo['nome'], "\t") === false && substr($n_longo['nome'], -strlen($fim_longo)) === $fim_longo
+    && mb_strlen($n_longo['nucleo'], 'UTF-8') <= 100 && strpos($n_longo['nucleo'], '/') === false,
+    var_export($n_longo, true));
+$n_desc_longa = $tem_nm ? nome_do_comprovante_do_lancamento(array('tra_id' => 505, 'base' => 'nucleos', 'nucleo' => 'Nucleo Teste',
+    'tipo' => 'image/png', 'dt' => '2026-11-22', 'valor' => 5.0, 'tra_tipo' => 'receita', 'categoria' => null,
+    'favorecido' => null, 'historico' => str_repeat('descricao comprida ', 20), 'produtor' => null, 'conta' => null)) : null;
+verifica("descricao longa: o corte sai do detalhe, e o nucleo e o rotulo ficam inteiros",
+    is_array($n_desc_longa) && mb_strlen($n_desc_longa['nome'], 'UTF-8') <= 150
+    && strpos($n_desc_longa['nome'], '2026-11-22 - Nucleo Teste - ' . rotulos_padrao_do_caixa()['receita'] . ' - descricao') === 0
+    && substr($n_desc_longa['nome'], -strlen(' - R$ 5,00 - id 505.png')) === ' - R$ 5,00 - id 505.png',
+    var_export($n_desc_longa, true));
+// a lista: a cópia de 10 minutos atrás vai, a de agora espera o Desfazer; sem o conteúdo
+$t_velho = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-20 10:00:00', 40.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$t_novo  = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-20 10:30:00', 44.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$r_velho = $tem_cl ? lanca_com_comprovante(function () use ($con_rede_cl) {
+    return lanca_despesa_da_rede('2026-11-12', 'sistemas', 60.00, $con_rede_cl, 'servidor de teste', array(), null, false);
+}, 'rede', null, $anexo_cl) : null;
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = NOW() - INTERVAL 10 MINUTE WHERE cdl_tra IN (" . (int)$t_velho . ", " . (int)$r_velho . ")");
+$lista_cl = $tem_nm ? comprovantes_de_lancamentos_a_enviar(50) : null;
+$por_cl = array(); foreach ((array)$lista_cl as $l) $por_cl[$l['tra_id']] = $l;
+verifica("lista: so as copias fora dos minutos do desfazer, e sem o conteudo",
+    is_array($lista_cl) && isset($por_cl[$t_velho], $por_cl[$r_velho]) && !isset($por_cl[$t_novo])
+    && !array_key_exists('conteudo', $por_cl[$t_velho]), var_export(array_keys($por_cl), true));
+verifica("lista: o do nucleo traz base, nucleo, dia, valor, tipo e o que foi",
+    isset($por_cl[$t_velho]) && $por_cl[$t_velho]['base'] === 'nucleos' && $por_cl[$t_velho]['nucleo'] === 'nuccl'
+    && $por_cl[$t_velho]['dt'] === '2026-11-20' && $por_cl[$t_velho]['valor'] === 40.0 && $por_cl[$t_velho]['tipo'] === 'image/png'
+    && $por_cl[$t_velho]['bytes'] === strlen($png) && $por_cl[$t_velho]['tra_tipo'] === 'despesa' && $por_cl[$t_velho]['categoria'] === 'passagens',
+    var_export(isset($por_cl[$t_velho]) ? $por_cl[$t_velho] : null, true));
+verifica("lista: o da Rede traz a conta de onde saiu, sem nucleo",
+    isset($por_cl[$r_velho]) && $por_cl[$r_velho]['base'] === 'rede' && $por_cl[$r_velho]['nucleo'] === null
+    && $por_cl[$r_velho]['conta'] === 'Rede Origem Comprovante' && $por_cl[$r_velho]['historico'] === 'servidor de teste'
+    && $por_cl[$r_velho]['produtor'] === null && $por_cl[$r_velho]['valor'] === 60.0,
+    var_export(isset($por_cl[$r_velho]) ? $por_cl[$r_velho] : null, true));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

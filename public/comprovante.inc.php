@@ -455,6 +455,131 @@ function comprovantes_a_enviar($limite = COMPROVANTES_POR_PASSADA)
 }
 
 
+// OS COMPROVANTES DE LANÇAMENTO DESTA PASSADA (09/12/2026): as cópias anexadas a lançamentos do núcleo ou da Rede,
+// registradas há mais de MINUTOS_PARA_DESFAZER minutos, da mais antiga para a mais nova. Sem o arquivo, como
+// comprovantes_a_enviar(); traz o que o nome do arquivo precisa (nome_do_comprovante_do_lancamento()).
+//
+// O valor é o de uma perna (as duas têm o mesmo); o produtor, o da perna de produtor; a conta, o nome da conta da Rede de
+// onde o dinheiro saiu, que não é a principal (conta_da_rede(), quem arca com o custo). O núcleo é o de cdl_nuc, com o
+// nome curto de hoje.
+//
+// CONTRATO: lista de array('tra_id', 'base', 'nucleo', 'tipo', 'bytes', 'dt' (Y-m-d), 'valor', 'tra_tipo', 'categoria',
+// 'favorecido', 'historico', 'produtor', 'conta'); null quando a consulta não roda.
+function comprovantes_de_lancamentos_a_enviar($limite = COMPROVANTES_POR_PASSADA)
+{
+	$principal = conta_da_rede();
+	if (!$principal) return null;
+
+	$sql = "SELECT c.cdl_tra, c.cdl_base, c.cdl_tipo, c.cdl_bytes, DATE(t.tra_dt) AS dt, t.tra_tipo, t.tra_categoria, ";
+	$sql.= "t.tra_favorecido, t.tra_historico, n.nuc_nome_curto, ";
+	$sql.= "(SELECT MAX(ABS(l.lan_valor)) FROM lancamentos l WHERE l.lan_tra = t.tra_id) AS valor, ";
+	$sql.= "(SELECT f.forn_nome_curto FROM lancamentos l JOIN contas co ON co.con_id = l.lan_con AND co.con_tipo = 'produtor' ";
+	$sql.= "JOIN fornecedores f ON f.forn_id = co.con_forn WHERE l.lan_tra = t.tra_id LIMIT 1) AS produtor, ";
+	$sql.= "(SELECT co.con_nome FROM lancamentos l JOIN contas co ON co.con_id = l.lan_con AND co.con_tipo = 'rede' ";
+	$sql.= "AND co.con_id <> " . (int)$principal . " WHERE l.lan_tra = t.tra_id LIMIT 1) AS conta ";
+	$sql.= "FROM comprovantes_de_lancamentos c JOIN transacoes t ON t.tra_id = c.cdl_tra ";
+	$sql.= "LEFT JOIN nucleos n ON n.nuc_id = c.cdl_nuc ";
+	$sql.= "WHERE c.cdl_dt_registro < NOW() - INTERVAL " . (int)MINUTOS_PARA_DESFAZER . " MINUTE ";
+	$sql.= "ORDER BY c.cdl_dt_registro, c.cdl_tra LIMIT " . max(0, (int)$limite);
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$lista = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$lista[] = array(
+			'tra_id'     => (int)$r['cdl_tra'],
+			'base'       => (string)$r['cdl_base'],
+			'nucleo'     => $r['nuc_nome_curto'],
+			'tipo'       => (string)$r['cdl_tipo'],
+			'bytes'      => (int)$r['cdl_bytes'],
+			'dt'         => (string)$r['dt'],
+			'valor'      => (float)$r['valor'],
+			'tra_tipo'   => (string)$r['tra_tipo'],
+			'categoria'  => $r['tra_categoria'],
+			'favorecido' => $r['tra_favorecido'],
+			'historico'  => $r['tra_historico'],
+			'produtor'   => $r['produtor'],
+			'conta'      => $r['conta'],
+		);
+
+	return $lista;
+}
+
+
+// O NOME DO ARQUIVO DE UM LANÇAMENTO NO DRIVE e as pastas (09/12/2026), no padrão do de cestante (nome_do_comprovante()):
+//   núcleo: 'AAAA-MM-DD - <núcleo> - <o que foi> - R$ 400,00 - id <lançamento>.<ext>', em '<núcleo>/AAAA-MM'
+//   Rede:   'AAAA-MM-DD - <o que foi> - <conta> - R$ 400,00 - id <lançamento>.<ext>', em 'AAAA-MM'
+// "O que foi" é o rótulo (a categoria da despesa, a área da despesa da Rede ou o texto padrão do tipo) e, quando houver,
+// um detalhe: o produtor, o favorecido ou a descrição que não só repete o rótulo. O número é o do lançamento: é por ele
+// que o script reconhece um arquivo que já recebeu.
+//
+// Até 150 caracteres, o limite do script, e a pasta do núcleo até 100. Barras viram '-', controle vira espaço. O que
+// passar sai do detalhe, depois do rótulo, e por último do núcleo ou da conta — nunca do fim, que tem o valor e o
+// número.
+//
+// CONTRATO: array('base' => 'nucleos'|'rede', 'nucleo' => a pasta do núcleo, ou null na Rede, 'mes' => 'AAAA-MM',
+// 'nome' => string). $l é um item de comprovantes_de_lancamentos_a_enviar().
+function nome_do_comprovante_do_lancamento($l)
+{
+	$limpa = function ($t, $se_vazio) {
+		if (!is_string($t) || !mb_check_encoding($t, 'UTF-8')) $t = '';
+		$t = str_replace(array('/', '\\'), '-', $t);
+		$t = trim(preg_replace('/\s+/u', ' ', preg_replace('/\p{Cc}/u', ' ', $t)));
+		return $t === '' ? $se_vazio : $t;
+	};
+	$medida   = function ($t) { return mb_strlen($t, 'UTF-8'); };
+	$corta    = function ($t, $n) { return rtrim(mb_substr($t, 0, max(1, $n), 'UTF-8')); };
+	$extensao = array('image/jpeg' => 'jpg', 'image/png' => 'png', 'application/pdf' => 'pdf');
+
+	$base = (isset($l['base']) && $l['base'] === 'rede') ? 'rede' : 'nucleos';
+	$dt   = (string)$l['dt'];
+	$tipo = (string)$l['tra_tipo'];
+	$cat  = is_string($l['categoria']) ? $l['categoria'] : '';
+
+	if ($tipo === 'despesa')
+		{ $cats = categorias_de_despesa(); $rotulo = isset($cats[$cat]) ? $cats[$cat] : 'despesa'; }
+	else if ($tipo === 'despesa_rede')
+		{ $cats = categorias_de_despesa_da_rede(); $rotulo = isset($cats[$cat]) ? $cats[$cat] : 'despesa da Rede'; }
+	else
+		{ $rots = rotulos_padrao_do_caixa(); $rotulo = isset($rots[$tipo]) ? $rots[$tipo] : $tipo; }
+	$rotulo = $limpa($rotulo, 'lançamento');
+
+	$detalhe = '';
+	foreach (array($l['produtor'], $l['favorecido']) as $d)
+		if ($detalhe === '') $detalhe = $limpa($d, '');
+	$hist = $limpa($l['historico'], '');
+	if ($detalhe === '' && $hist !== '' && mb_strtolower($hist, 'UTF-8') !== mb_strtolower($rotulo, 'UTF-8')
+	    && !historico_so_repete_o_rotulo($tipo, $hist, $rotulo)) $detalhe = $hist;
+
+	$nucleo = $limpa($l['nucleo'], 'sem núcleo');
+	$pasta  = $corta($nucleo, 100);
+	$conta  = $limpa($l['conta'], '');
+	$fim    = ' - R$ ' . formata_moeda((float)$l['valor']) . ' - id ' . (int)$l['tra_id'] . '.'
+	        . (isset($extensao[$l['tipo']]) ? $extensao[$l['tipo']] : 'bin');
+
+	$parte_nuc   = ($base === 'nucleos') ? ' - ' . $nucleo : '';
+	$parte_conta = ($base === 'rede' && $conta !== '') ? ' - ' . $conta : '';
+	$monta = function ($nuc, $oqf, $cta) use ($dt, $fim) { return $dt . $nuc . ' - ' . $oqf . $cta . $fim; };
+
+	// 1. o detalhe, depois o rótulo
+	$oqf   = $rotulo . ($detalhe !== '' ? ' - ' . $detalhe : '');
+	$sobra = 150 - $medida($monta($parte_nuc, '', $parte_conta));
+	if ($medida($oqf) > $sobra)
+	{
+		if ($detalhe !== '' && $medida($rotulo) + 4 <= $sobra) $oqf = $rotulo . ' - ' . $corta($detalhe, $sobra - $medida($rotulo) - 3);
+		else $oqf = $corta($rotulo, $sobra);
+	}
+	// 2. núcleo ou conta de nome absurdo: o que ainda passar sai deles
+	$excesso = $medida($monta($parte_nuc, $oqf, $parte_conta)) - 150;
+	if ($excesso > 0 && $parte_nuc !== '')   $parte_nuc   = ' - ' . $corta($nucleo, $medida($nucleo) - $excesso);
+	if ($excesso > 0 && $parte_conta !== '') $parte_conta = ' - ' . $corta($conta, $medida($conta) - $excesso);
+
+	return array('base' => $base, 'nucleo' => ($base === 'nucleos') ? $pasta : null, 'mes' => substr($dt, 0, 7),
+	             'nome' => $monta($parte_nuc, $oqf, $parte_conta));
+}
+
+
 // O LINK QUE O SCRIPT DEVOLVEU, se é mesmo um arquivo do Drive e cabe na coluna (varchar 300). Qualquer
 // outra resposta — a página de login do Google porque a implantação mudou, uma página de erro, um link de
 // outro lugar — é falha, e nunca vai para o pagamento.
