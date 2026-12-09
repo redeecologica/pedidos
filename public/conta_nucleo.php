@@ -381,6 +381,10 @@
               <?php foreach ($chaves as $chave) { ?>
               <option value="<?php echo(h($chave)); ?>"<?php echo(rasc($rascunho, 'tipo') === $chave ? ' selected' : ''); ?>><?php echo(h($rotulo_tipo[$chave] . (isset($dica_tipo[$chave]) ? $dica_tipo[$chave] : ''))); ?></option>
               <?php } ?>
+              <?php if (in_array('receita', $chaves, true)) { ?>
+              <?php // quem procura aqui o pagamento de cestante acha onde ele se lança: linha que não se escolhe nem se grava ?>
+              <option disabled>pagamento de cestante: na aba Pagamentos Cestantes</option>
+              <?php } ?>
             </optgroup>
             <?php } ?>
           </select>
@@ -538,7 +542,7 @@
 
 <p class="small text-muted">
   O saldo é quanto dinheiro está com o núcleo.
-  Pagamento de cestante aparece aqui sozinho — ele se lança em <strong>Pagamentos Cestantes</strong>.
+  Pagamento de cestante ao núcleo aparece aqui sozinho — ele se lança em <strong>Pagamentos Cestantes</strong>.
 </p>
 
 <?php if (count($meses_extrato)) { ?>
