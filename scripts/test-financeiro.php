@@ -8045,6 +8045,116 @@ executa_sql("SET SESSION wait_timeout = " . max(60, $wt_antes));
 verifica("conexao da passada: com 20 s, sobe para 600, so nesta sessao", $cv_ok === true && $wt_sobe === 600, "$wt_sobe");
 verifica("conexao da passada: nunca baixa um limite que ja e maior", $wt_fica === 3000, "$wt_fica");
 verifica("a passada da noite pede o limite maior antes de tudo", $wt_passada === 600, "$wt_passada");
+
+// A FILA DO DRIVE (09/12/2026): a página de Administração lê as duas tabelas de cópias e põe cada uma num grupo — esperando
+// o Drive, esperando a aprovação do núcleo, ou fora da regra —, sem perder nenhuma e sem ler o conteúdo dos arquivos.
+echo "\nfila do Drive: a leitura\n";
+if (file_exists("/var/www/html/fila_do_drive.inc.php")) require_once "/var/www/html/fila_do_drive.inc.php";
+$tem_fd = function_exists('fila_do_drive') && function_exists('o_que_foi_do_lancamento');
+$copia_fd = function ($pin) use ($png) {
+    insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ("
+         . (int)$pin . ", 'image/png', " . strlen($png) . ", " . prep_para_bd($png) . ")");
+};
+// cestantes, aprovados por quem cuida das finanças do núcleo A
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$Fa = $aprovado_c(41.00, 41.00, '2026-11-28', "NOW()");                      // recém-aprovado: já aparece
+$Ft = $aprovado_c(42.00, 42.00, '2026-11-28', "NOW() - INTERVAL 30 MINUTE");
+executa_sql("UPDATE pagamentos_informados SET pin_drive_tentativas = 2, pin_drive_erro = 'sem resposta do script' WHERE pin_id = " . $Ft['pin']);
+$Fv = $aprovado_c(43.00, 43.00, '2026-11-28', "NOW() - INTERVAL 3 DAY");
+$Fn = $aprovado_c(44.00, 44.00, '2026-11-28', "NOW() - INTERVAL 30 MINUTE");
+executa_sql("UPDATE pagamentos_informados SET pin_origem = 'nucleo' WHERE pin_id = " . $Fn['pin']);
+$Fl = $aprovado_c(45.00, 45.00, '2026-11-28', "NOW() - INTERVAL 30 MINUTE");
+executa_sql("UPDATE pagamentos_informados SET pin_drive = 'https://drive.google.com/file/d/fd/view' WHERE pin_id = " . $Fl['pin']);
+$Fg = $aviso_pi($ces_n, 46.00, '2026-11-28'); $copia_fd($Fg);                    // aguardando
+$Fr = $aviso_pi($ces_n, 47.00, '2026-11-28'); $copia_fd($Fr);
+executa_sql("UPDATE pagamentos_informados SET pin_situacao = 'recusado' WHERE pin_id = " . (int)$Fr);
+// (Cestante sem núcleo não existe: usuarios.usr_nuc tem FK para nucleos. O núcleo vazio é desenhado na seção da página.)
+$Fo = 4294967000; $copia_fd($Fo);                                                // cópia sem aviso
+// lançamentos, pela Rede (Finanças)
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+$Ln = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-25 10:00:00', 51.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$Lr = $tem_cl ? lanca_com_comprovante(function () use ($con_rede_cl) {
+    return lanca_despesa_da_rede('2026-11-25', 'sistemas', 52.00, $con_rede_cl, 'hospedagem do site', array(), null, false);
+}, 'rede', null, $anexo_cl) : null;
+$Lo = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-25 11:00:00', 53.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE transacoes SET tra_comprovante = 'recibo na pasta' WHERE tra_id = " . (int)$Lo);
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_tentativas = 3, cdl_erro = 'o lançamento já tem comprovante' WHERE cdl_tra = " . (int)$Lo);
+$Lv = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-25 12:00:00', 54.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = NOW() - INTERVAL 3 DAY WHERE cdl_tra = " . (int)$Lv);
+
+$fd = $tem_fd ? fila_do_drive() : null;
+$item_fd = function ($origem, $id) use ($fd) {
+    foreach ((array)(is_array($fd) ? $fd['esperando'] : array()) as $i) if ($i['origem'] === $origem && $i['id'] === (int)$id) return $i;
+    return null; };
+$fora_fd = function ($origem, $id) use ($fd) {
+    foreach ((array)(is_array($fd) ? $fd['fora'] : array()) as $i) if ($i['origem'] === $origem && $i['id'] === (int)$id) return $i['motivo'];
+    return null; };
+$aprov_fd = function ($nucleo) use ($fd) {
+    foreach ((array)(is_array($fd) ? $fd['aprovacao'] : array()) as $a) if ($a['nucleo'] === $nucleo) return $a;
+    return null; };
+$fa = $item_fd('cestante', $Fa['pin']); $ft = $item_fd('cestante', $Ft['pin']); $fv = $item_fd('cestante', $Fv['pin']);
+$fn = $item_fd('cestante', $Fn['pin']); $ln = $item_fd('lancamento', $Ln); $lr = $item_fd('lancamento', $Lr);
+$lo = $item_fd('lancamento', $Lo); $lv = $item_fd('lancamento', $Lv);
+
+$n_tabelas = (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios") + (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos");
+$chaves = array(); $repetido = false;
+foreach (array_merge(is_array($fd) ? $fd['esperando'] : array(), is_array($fd) ? $fd['fora'] : array()) as $i) {
+    $k = $i['origem'] . ':' . $i['id']; if (isset($chaves[$k])) $repetido = true; $chaves[$k] = true; }
+verifica("fila do Drive: cada copia num grupo so, e a soma e o total das duas tabelas",
+    is_array($fd) && !$repetido && count($fd['esperando']) + array_sum(array_column($fd['aprovacao'], 'n')) + count($fd['fora']) === $n_tabelas,
+    json_encode(array(is_array($fd) ? array(count($fd['esperando']), count($fd['fora'])) : null, $n_tabelas)));
+verifica("fila do Drive: aprovado sem link espera, na pasta cestantes, com nucleo, nome, valor, pagamento e espera",
+    is_array($fa) && $fa['pasta'] === 'cestantes' && $fa['nucleo'] === 'nucpi_a' && $fa['quem'] === 'pinoite de teste'
+    && abs($fa['valor'] - 41.00) < 0.001 && $fa['pago_em'] === '2026-11-28' && $fa['tentativas'] === 0 && $fa['erro'] === null
+    && $fa['atrasado'] === false && $fa['anexado_pelo_nucleo'] === false, json_encode($fa));
+verifica("fila do Drive: atrasado com 2 falhas ou com mais de DIAS_PARA_O_ENVIO dias, como os avisos",
+    is_array($ft) && $ft['atrasado'] === true && $ft['tentativas'] === 2 && $ft['erro'] === 'sem resposta do script'
+    && is_array($fv) && $fv['atrasado'] === true && is_array($lv) && $lv['atrasado'] === true
+    && is_array($ln) && $ln['atrasado'] === false, json_encode(array($ft, $fv, $lv, $ln)));
+verifica("fila do Drive: o pagamento registrado com anexo pelo nucleo vem marcado",
+    is_array($fn) && $fn['anexado_pelo_nucleo'] === true, json_encode($fn));
+verifica("fila do Drive: aguardando conta para a aprovacao do nucleo, e nao entra na espera do Drive",
+    is_array($aprov_fd('nucpi_a')) && $aprov_fd('nucpi_a')['n'] >= 1 && $item_fd('cestante', $Fg) === null,
+    json_encode(is_array($fd) ? $fd['aprovacao'] : null));
+verifica("fila do Drive: fora da regra mostra a copia sem aviso, a de aviso recusado e a de aprovado com link",
+    $fora_fd('cestante', $Fo) === 'sem aviso' && $fora_fd('cestante', $Fr) === 'aviso recusado'
+    && $fora_fd('cestante', $Fl['pin']) === 'aviso aprovado que já tem link', json_encode(is_array($fd) ? $fd['fora'] : null));
+verifica("fila do Drive: lancamento do nucleo e da Rede, com pasta, nucleo, valor e pagamento",
+    is_array($ln) && $ln['pasta'] === 'nucleos' && $ln['nucleo'] === 'nuccl' && abs($ln['valor'] - 51.00) < 0.001
+    && $ln['pago_em'] === '2026-11-25' && is_array($lr) && $lr['pasta'] === 'rede' && $lr['nucleo'] === null
+    && abs($lr['valor'] - 52.00) < 0.001 && strpos($lr['quem'], 'hospedagem do site') !== false, json_encode(array($ln, $lr)));
+verifica("fila do Drive: campo comprovante ocupado continua esperando, com o erro",
+    is_array($lo) && $lo['tentativas'] === 3 && $lo['erro'] === 'o lançamento já tem comprovante' && $lo['atrasado'] === true, json_encode($lo));
+$at_tela = $tem_cl ? lancamentos_com_envio_atrasado('nucleos', $nuc_cl) : null;
+$at_fila = 0;
+foreach ((array)(is_array($fd) ? $fd['esperando'] : array()) as $i)
+    if ($i['origem'] === 'lancamento' && $i['pasta'] === 'nucleos' && $i['nucleo'] === 'nuccl' && $i['atrasado']) $at_fila++;
+verifica("fila do Drive: os atrasados batem com o aviso das telas do nucleo",
+    is_array($at_tela) && (int)$at_tela['n'] === $at_fila, json_encode(array($at_tela, $at_fila)));
+$oqf_casos = array(
+    array('tra_tipo' => 'despesa', 'categoria' => 'passagens', 'favorecido' => 'transportadora', 'historico' => 'ida e volta', 'produtor' => null),
+    array('tra_tipo' => 'despesa_rede', 'categoria' => 'sistemas', 'favorecido' => null, 'historico' => 'hospedagem do site', 'produtor' => null),
+    array('tra_tipo' => 'pagamento_produtor', 'categoria' => null, 'favorecido' => null, 'historico' => 'pagamento a produtor', 'produtor' => 'Sitio Beltrano'),
+    array('tra_tipo' => 'repasse', 'categoria' => null, 'favorecido' => null, 'historico' => 'repasse à Rede', 'produtor' => null),
+);
+$oqf_ok = $tem_fd;
+foreach ($oqf_casos as $k => $c) {
+    $l = $c + array('tra_id' => 900 + $k, 'base' => 'nucleos', 'nucleo' => 'nuccl', 'tipo' => 'image/png', 'dt' => '2026-11-25', 'valor' => 10.0, 'conta' => null);
+    $o = $tem_fd ? o_que_foi_do_lancamento($l) : null;
+    $oqf = is_array($o) ? $o['rotulo'] . ($o['detalhe'] !== '' ? ' - ' . $o['detalhe'] : '') : "\0";
+    if (strpos(nome_do_comprovante_do_lancamento($l)['nome'], ' - nuccl - ' . $oqf . ' - R$ ') === false) $oqf_ok = false;
+}
+verifica("o que foi da pagina e o mesmo do nome do arquivo no Drive", $oqf_ok);
+executa_sql("CREATE TEMPORARY TABLE comprovantes_de_lancamentos (x int) ENGINE=InnoDB");
+$fd_s1 = $tem_fd ? fila_do_drive() : 'sem a funcao';
+executa_sql("DROP TEMPORARY TABLE comprovantes_de_lancamentos");
+executa_sql("CREATE TEMPORARY TABLE comprovantes_temporarios (x int) ENGINE=InnoDB");
+$fd_s2 = $tem_fd ? fila_do_drive() : 'sem a funcao';
+executa_sql("DROP TEMPORARY TABLE comprovantes_temporarios");
+verifica("fila do Drive: consulta que falha devolve null, nas duas tabelas", $fd_s1 === null && $fd_s2 === null);
+$fonte_fd = @file_get_contents("/var/www/html/fila_do_drive.inc.php");
+verifica("fila do Drive: a leitura nao carrega o conteudo dos arquivos",
+    is_string($fonte_fd) && strpos($fonte_fd, 'cpt_conteudo') === false && strpos($fonte_fd, 'cdl_conteudo') === false);
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);
