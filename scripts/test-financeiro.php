@@ -8221,6 +8221,84 @@ $gh_pn = $Dq ? grava_historico($Dq, 'anexado', retrato_da_transacao($Dq), 'compr
 verifica("historico aceita 'anexado', e anexar nao poe a marca de corrigido",
     $gh_pn === true && (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = " . (int)$Dq . " AND trh_acao = 'anexado'") === 1
     && ids_corrigidos(array($Dq)) === array());
+
+// ANEXAR DEPOIS (09/12/2026): o clipe numa despesa já lançada. Sem anexo, sempre; com a cópia esperando, trocar só no
+// prazo; com link, com link do Drive no histórico ou com cópia que já tentou, nada. Todo anexo deixa 'anexado' no histórico.
+echo "\nanexar depois\n";
+if (file_exists("/var/www/html/anexar_depois.inc.php")) require_once "/var/www/html/anexar_depois.inc.php";
+$tem_ad = function_exists('acoes_de_anexo') && function_exists('anexa_depois');
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+$Ar = lanca_despesa_da_rede('2026-12-05', 'sistemas', 81.00, $con_rede_cl, 'anexar depois: sem comprovante', array(), null, false);
+$An = lanca_movimento_nucleo($nuc_cl, 'despesa', '2026-12-05 10:00:00', 82.00, null, array('categoria' => 'passagens', 'comprovante' => 'recibo na pasta'));
+$Al = lanca_despesa_da_rede('2026-12-05', 'sistemas', 83.00, $con_rede_cl, 'anexar depois: com link', array(), 'https://exemplo.org/recibo', false);
+$Ad = lanca_despesa_da_rede('2026-12-05', 'sistemas', 84.00, $con_rede_cl, 'anexar depois: ja teve Drive', array(), null, false);
+$ret_ad = retrato_da_transacao($Ad); $ret_ad['transacao']['tra_comprovante'] = 'https://drive.google.com/file/d/antigo/view';
+grava_historico($Ad, 'corrigido', $ret_ad);                 // o link do Drive saiu do campo numa correção; o retrato o guarda
+$Av = lanca_despesa_da_rede('2026-12-05', 'sistemas', 85.00, $con_rede_cl, 'anexar depois: historico velho', array(), null, false);
+insere("INSERT INTO transacoes_historico (trh_tra, trh_acao, trh_usr, trh_dt, trh_antes) VALUES (" . (int)$Av . ", 'apagado', 1, "
+     . "'2026-01-01 00:00:00', " . prep_para_bd(json_encode(array('transacao' => array('tra_comprovante' => 'https://drive.google.com/file/d/velho/view')))) . ")");
+$Ae = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-12-05 11:00:00', 86.00), 'nucleos', $nuc_cl, $anexo_cl) : null;   // cópia esperando
+$At = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-12-05 12:00:00', 87.00), 'nucleos', $nuc_cl, $anexo_cl) : null;   // cópia que já tentou
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_tentativas = 1, cdl_erro = 'sem resposta do script' WHERE cdl_tra = " . (int)$At);
+$Ax = lanca_movimento_nucleo($nuc_cl, 'receita', '2026-12-05 13:00:00', 10.00, null, array());                            // outro tipo
+
+$ac  = $tem_ad ? acoes_de_anexo(array($Ar, $An, $Al, $Ad, $Av, $Ae, $At, $Ax), '2026-12-20', true) : null;
+$acao_ad   = function ($t, $a = null) use ($ac) { $a = ($a === null) ? $ac : $a; return (is_array($a) && isset($a[(int)$t])) ? $a[(int)$t]['acao'] : 'sem'; };
+$motivo_ad = function ($t, $a = null) use ($ac) { $a = ($a === null) ? $ac : $a; return (is_array($a) && isset($a[(int)$t])) ? $a[(int)$t]['motivo'] : 'sem'; };
+verifica("anexar depois: despesa da Rede sem comprovante e despesa do nucleo com texto oferecem anexar",
+    $acao_ad($Ar) === 'anexar' && $acao_ad($An) === 'anexar' && is_array($ac) && $ac[(int)$An]['texto'] === 'recibo na pasta');
+verifica("anexar depois: com link no campo, nada, e diz que ja tem comprovante",
+    $acao_ad($Al) === null && $motivo_ad($Al) === 'Esta despesa já tem comprovante.');
+verifica("anexar depois: o que ja teve arquivo no Drive nao ganha clipe; historico de antes do registro nao conta",
+    $acao_ad($Ad) === null && $motivo_ad($Ad) === 'Esta despesa já teve um arquivo no Drive, que ainda não se troca por aqui.'
+    && $acao_ad($Av) === 'anexar');
+$ac_fora = $tem_ad ? acoes_de_anexo(array($Ae), '2027-02-10', true) : null;
+verifica("anexar depois: copia esperando, no prazo, vira trocar; fora do prazo, nada",
+    $acao_ad($Ae) === 'trocar' && $acao_ad($Ae, $ac_fora) === null
+    && $motivo_ad($Ae, $ac_fora) === 'Fora do prazo de edição, o arquivo que espera a noite não se troca.');
+verifica("anexar depois: a copia que ja tentou ir ao Drive nao se troca",
+    $acao_ad($At) === null && $motivo_ad($At) === 'O arquivo anexado já tentou ir ao Drive e não se troca mais por aqui.');
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));          // as finanças de OUTRO núcleo
+$ac_outro = $tem_ad ? acoes_de_anexo(array($An, $Ar), '2026-12-20', true) : null;
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+$ac_desl = $tem_ad ? acoes_de_anexo(array($Ar), '2026-12-20', false) : null;
+verifica("anexar depois: outro tipo, outro nucleo e Drive desligado: nada",
+    $acao_ad($Ax) === null && $acao_ad($An, $ac_outro) === null && $acao_ad($Ar, $ac_outro) === null
+    && $acao_ad($Ar, $ac_desl) === null && $motivo_ad($Ar, $ac_desl) === 'O envio de comprovantes ao Drive está desligado.');
+$r_n = $tem_ad ? anexa_depois($An, $anexo_cl, '2026-12-20', true) : null;
+verifica("anexa_depois com texto no campo: historico 'anexado' com o texto, campo zerado, copia na base do nucleo",
+    is_array($r_n) && $r_n['ok'] === true && $r_n['mensagem'] === 'Comprovante anexado. Vai ao Drive esta noite.'
+    && valor_escalar("SELECT tra_comprovante FROM transacoes WHERE tra_id = " . (int)$An) === null
+    && valor_escalar("SELECT CONCAT(cdl_base,'|',cdl_nuc) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$An) === 'nucleos|' . $nuc_cl
+    && strpos((string)valor_escalar("SELECT trh_antes FROM transacoes_historico WHERE trh_tra = " . (int)$An . " AND trh_acao = 'anexado'"), 'recibo na pasta') !== false,
+    json_encode($r_n));
+$r_r = $tem_ad ? anexa_depois($Ar, $anexo_cl, '2026-12-20', true) : null;
+verifica("anexa_depois com o campo vazio: copia na base rede e historico, sem a marca de corrigido",
+    is_array($r_r) && $r_r['ok'] === true
+    && valor_escalar("SELECT cdl_base FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Ar) === 'rede'
+    && (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = " . (int)$Ar . " AND trh_acao = 'anexado'") === 1
+    && ids_corrigidos(array($Ar)) === array(), json_encode($r_r));
+$anexo_ad2 = comprovante_do_envio('image/png', base64_encode($png . 'outro arquivo'));
+$r_e = $tem_ad ? anexa_depois($Ae, $anexo_ad2, '2026-12-20', true) : null;
+verifica("anexa_depois trocar: a copia nova substitui a que espera",
+    is_array($r_e) && $r_e['ok'] === true && $r_e['mensagem'] === 'Arquivo trocado. O novo vai ao Drive esta noite.'
+    && (int)valor_escalar("SELECT cdl_bytes FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Ae) === strlen($png . 'outro arquivo')
+    && (int)valor_escalar("SELECT cdl_tentativas FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Ae) === 0, json_encode($r_e));
+$antes_ad = (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico") + (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos");
+$r_l = $tem_ad ? anexa_depois($Al, $anexo_cl, '2026-12-20', true) : null;
+$r_v = $tem_ad ? anexa_depois($Av, null, '2026-12-20', true) : null;
+$r_g = $tem_ad ? anexa_depois($Av, array('ok' => false, 'erro' => 'O arquivo passa de 2 MB.', 'tipo' => null, 'bytes' => null), '2026-12-20', true) : null;
+$depois_ad = (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico") + (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos");
+verifica("anexa_depois recusa sem mudar nada: regra que nao oferece, sem arquivo e arquivo recusado",
+    is_array($r_l) && $r_l['ok'] === false && $r_l['mensagem'] === 'Esta despesa já tem comprovante.'
+    && is_array($r_v) && $r_v['ok'] === false && $r_v['mensagem'] === 'Escolha a foto ou o PDF do comprovante.'
+    && is_array($r_g) && $r_g['ok'] === false && $r_g['mensagem'] === 'O arquivo passa de 2 MB.'
+    && $depois_ad === $antes_ad, json_encode(array($r_l, $r_v, $r_g, $antes_ad, $depois_ad)));
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = NOW() - INTERVAL 10 MINUTE WHERE cdl_tra = " . (int)$An);
+$envios_l = array();
+if ($tem_ad) processa_comprovantes(50, $falso_l(3));
+verifica("a passada da noite leva o anexado depois e poe o link no campo",
+    strpos((string)valor_escalar("SELECT tra_comprovante FROM transacoes WHERE tra_id = " . (int)$An), 'https://drive.google.com/') === 0);
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);
