@@ -7828,6 +7828,83 @@ verifica("lista: o da Rede traz a conta de onde saiu, sem nucleo",
     && $por_cl[$r_velho]['conta'] === 'Rede Origem Comprovante' && $por_cl[$r_velho]['historico'] === 'servidor de teste'
     && $por_cl[$r_velho]['produtor'] === null && $por_cl[$r_velho]['valor'] === 60.0,
     var_export(isset($por_cl[$r_velho]) ? $por_cl[$r_velho] : null, true));
+echo "\ncomprovante do lancamento: a passada da noite\n";
+// Transporte falso próprio: anota cada envio e responde à sonda com a versão que o teste mandar.
+$envios_l = array();
+$falso_l = function ($versao, $respostas = array()) use (&$envios_l) {
+    return function ($envio) use (&$envios_l, $versao, $respostas) {
+        if (!empty($envio['sonda'])) return array('ok' => true, 'versao' => $versao, 'pasta' => 'raiz');
+        $envios_l[] = $envio;
+        return isset($respostas[$envio['nome']]) ? $respostas[$envio['nome']]
+             : array('ok' => true, 'url' => 'https://drive.google.com/file/d/l' . count($envios_l) . '/view');
+    };
+};
+$do_lanc = function ($tra) use (&$envios_l) {   // o envio de um lançamento, pelo número no fim do nome
+    foreach ($envios_l as $e) if (isset($e['base']) && preg_match('/ - id ' . (int)$tra . '\.(jpg|png|pdf)$/', (string)$e['nome'])) return $e;
+    return null;
+};
+$t_nuc_l  = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-23 10:00:00', 23.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$t_rede_l = $tem_cl ? lanca_com_comprovante(function () use ($con_rede_cl) {
+    return lanca_despesa_da_rede('2026-11-23', 'sistemas', 24.00, $con_rede_cl, 'hospedagem de teste', array(), null, false);
+}, 'rede', null, $anexo_cl) : null;
+$t_ocup_l = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-23 11:00:00', 25.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE transacoes SET tra_comprovante = 'texto de antes' WHERE tra_id = " . (int)$t_ocup_l);
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = NOW() - INTERVAL 10 MINUTE WHERE cdl_tra IN ("
+          . (int)$t_nuc_l . ", " . (int)$t_rede_l . ", " . (int)$t_ocup_l . ")");
+verifica("fixture: tres copias de lancamento fora do desfazer", $t_nuc_l > 0 && $t_rede_l > 0 && $t_ocup_l > 0);
+$tem_pl = function_exists('grava_envio_do_lancamento');
+$r_v2 = $tem_pl ? processa_comprovantes(50, $falso_l(2)) : null;
+verifica("script na versao 2: nenhum comprovante de lancamento vai, e a passada diz que adiou",
+    is_array($r_v2) && !empty($r_v2['lancamentos_adiados']) && $do_lanc($t_nuc_l) === null && $do_lanc($t_rede_l) === null
+    && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_nuc_l) === '1',
+    json_encode($r_v2));
+$envios_l = array();
+$r_v3 = $tem_pl ? processa_comprovantes(50, $falso_l(3)) : null;
+$e_nuc = $do_lanc($t_nuc_l); $e_rede = $do_lanc($t_rede_l);
+verifica("versao 3: vai com a base certa, o nucleo so na base nucleos, e a passada nao adiou",
+    is_array($r_v3) && empty($r_v3['lancamentos_adiados'])
+    && $e_nuc !== null && $e_nuc['base'] === 'nucleos' && $e_nuc['nucleo'] === 'nuccl' && $e_nuc['mes'] === '2026-11'
+    && $e_nuc['conteudo'] === base64_encode($png)
+    && $e_rede !== null && $e_rede['base'] === 'rede' && !array_key_exists('nucleo', $e_rede) && $e_rede['mes'] === '2026-11',
+    json_encode(array($r_v3, $e_nuc ? array_diff_key($e_nuc, array('conteudo' => 1)) : null, $e_rede ? array_diff_key($e_rede, array('conteudo' => 1)) : null)));
+verifica("o link entra no lancamento vazio, com o carimbo de quem registrou, e a copia sai",
+    strpos((string)$tra_de($t_nuc_l, 'tra_comprovante'), 'https://drive.google.com/') === 0
+    && $tra_de($t_nuc_l, 'tra_usr_alteracao') === $tra_de($t_nuc_l, 'tra_usr_registro')
+    && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_nuc_l) === '0'
+    && strpos((string)$tra_de($t_rede_l, 'tra_comprovante'), 'https://drive.google.com/') === 0);
+$erro_ocup = (string)valor_escalar("SELECT cdl_erro FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_ocup_l);
+verifica("lancamento com comprovante ocupado: falha anotada com o link, a copia fica, e a falha volta na passada",
+    $tra_de($t_ocup_l, 'tra_comprovante') === 'texto de antes'
+    && strpos($erro_ocup, 'já tem comprovante') !== false && strpos($erro_ocup, 'https://drive.google.com/') !== false
+    && valor_escalar("SELECT cdl_tentativas FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_ocup_l) === '1'
+    && is_array($r_v3) && in_array((int)$t_ocup_l, array_map(function ($f) { return isset($f['tra_id']) ? $f['tra_id'] : null; }, $r_v3['falhas']), true),
+    json_encode(array($erro_ocup, $r_v3)));
+$g_sumiu = $tem_pl ? grava_envio_do_lancamento(999999998, 'https://drive.google.com/file/d/x/view') : null;
+verifica("lancamento que sumiu no meio da passada: sem erro e sem resto", $g_sumiu === array('ok' => true, 'erro' => null), var_export($g_sumiu, true));
+// O limite vale para as duas listas, cestantes primeiro: com 2 cópias de cestante na fila e limite 2, a de lançamento espera.
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$Q1 = $aprovado_c(31.00, 31.00, '2026-11-28', "NOW() - INTERVAL 30 MINUTE");
+$Q2 = $aprovado_c(32.00, 32.00, '2026-11-28', "NOW() - INTERVAL 29 MINUTE");
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+$t_lim_l = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-23 12:00:00', 26.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_dt_registro = NOW() - INTERVAL 10 MINUTE WHERE cdl_tra = " . (int)$t_lim_l);
+$envios_l = array();
+$r_lim = $tem_pl ? processa_comprovantes(2, $falso_l(3)) : null;
+verifica("limite comum: os de cestante vao primeiro e os de lancamento esperam a noite seguinte",
+    $Q1['estado'] === 'aprovado' && $Q2['estado'] === 'aprovado' && is_array($r_lim) && $r_lim['enviados'] === 2
+    && count(array_filter($envios_l, function ($e) { return isset($e['base']); })) === 0
+    && valor_escalar("SELECT COUNT(*) FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$t_lim_l) === '1',
+    json_encode(array($r_lim, count($envios_l))));
+$corpo_l = function ($envio) { return function_exists('corpo_do_envio') ? json_decode((string)@corpo_do_envio($envio, 'seg'), true) : null; };
+$corpo_ces  = $corpo_l(array('nucleo' => 'N', 'mes' => '2026-11', 'nome' => 'a.png', 'tipo' => 'image/png', 'conteudo' => 'AA'));
+$corpo_nuc  = $corpo_l(array('base' => 'nucleos', 'nucleo' => 'N', 'mes' => '2026-11', 'nome' => 'a.png', 'tipo' => 'image/png', 'conteudo' => 'AA'));
+$corpo_rede = $corpo_l(array('base' => 'rede', 'mes' => '2026-11', 'nome' => 'a.png', 'tipo' => 'image/png', 'conteudo' => 'AA'));
+$corpo_son  = $corpo_l(array('sonda' => true));
+verifica("o corpo: o de cestante continua sem base; o do lancamento leva a base, e o nucleo so na base nucleos; a sonda so o segredo",
+    is_array($corpo_ces) && !array_key_exists('base', $corpo_ces) && $corpo_ces['nucleo'] === 'N'
+    && is_array($corpo_nuc) && $corpo_nuc['base'] === 'nucleos' && $corpo_nuc['nucleo'] === 'N'
+    && is_array($corpo_rede) && $corpo_rede['base'] === 'rede' && !array_key_exists('nucleo', $corpo_rede)
+    && $corpo_son === array('segredo' => 'seg', 'sonda' => true), json_encode(array($corpo_nuc, $corpo_rede, $corpo_son)));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

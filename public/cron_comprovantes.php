@@ -40,7 +40,9 @@ $ligado    = comprovantes_ligados();
 if ($simulacao || !$ligado)
 {
 	$lista = comprovantes_a_enviar();
-	if ($lista === null) {
+	// os comprovantes de lançamento do núcleo e da Rede (09/12/2026), com o que sobra do limite, como na passada
+	$lanc  = ($lista === null) ? null : comprovantes_de_lancamentos_a_enviar(max(0, COMPROVANTES_POR_PASSADA - count($lista)));
+	if ($lista === null || $lanc === null) {
 		fwrite(STDERR, "cron_comprovantes: não foi possível ler a lista dos comprovantes.\n");
 		exit(1);
 	}
@@ -51,12 +53,17 @@ if ($simulacao || !$ligado)
 			echo "enviaria o aviso " . $a['pin_id'] . " (" . $a['tipo'] . ", " . $a['bytes'] . " bytes): "
 			   . $n['nucleo'] . "/" . $n['mes'] . "/" . $n['nome'] . "\n";
 		}
-		echo count($lista) . " comprovante(s) nesta passada.\n";
+		foreach ($lanc as $l) {
+			$n = nome_do_comprovante_do_lancamento($l);
+			echo "enviaria o lançamento " . $l['tra_id'] . " (" . $l['tipo'] . ", " . $l['bytes'] . " bytes): "
+			   . $n['base'] . "/" . ($n['nucleo'] !== null ? $n['nucleo'] . "/" : "") . $n['mes'] . "/" . $n['nome'] . "\n";
+		}
+		echo (count($lista) + count($lanc)) . " comprovante(s) nesta passada.\n";
 		exit(0);
 	}
-	if (count($lista)) {
+	if (count($lista) + count($lanc)) {
 		fwrite(STDERR, "cron_comprovantes: DRIVE_SCRIPT_URL ou DRIVE_SCRIPT_SEGREDO vazias no settings.php, e "
-		             . count($lista) . " comprovante(s) aprovado(s) esperam o envio ao Drive.\n");
+		             . (count($lista) + count($lanc)) . " comprovante(s) esperam o envio ao Drive.\n");
 		exit(1);
 	}
 	exit(0);
@@ -68,8 +75,11 @@ if ($r === null) {
 	exit(1);
 }
 foreach ($r['falhas'] as $f)
-	fwrite(STDERR, "cron_comprovantes: o comprovante do aviso " . $f['pin_id'] . " não foi para o Drive: " . $f['erro'] . "\n");
+	fwrite(STDERR, "cron_comprovantes: o comprovante " . (isset($f['tra_id']) ? "do lançamento " . $f['tra_id'] : "do aviso " . $f['pin_id'])
+	             . " não foi para o Drive: " . $f['erro'] . "\n");
+if (!empty($r['lancamentos_adiados']))
+	fwrite(STDERR, "cron_comprovantes: o script do Drive não confirmou a versão 3; os comprovantes de lançamento esperam.\n");
 if ($r['parou'])
 	fwrite(STDERR, "cron_comprovantes: " . FALHAS_SEGUIDAS_PARA_PARAR . " falhas seguidas; a passada parou, e o resto fica para a noite seguinte.\n");
 
-exit(count($r['falhas']) ? 1 : 0);
+exit((count($r['falhas']) || !empty($r['lancamentos_adiados'])) ? 1 : 0);

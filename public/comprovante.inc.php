@@ -654,12 +654,21 @@ function grava_envio_ao_drive($pin, $url)
 // Na falha, a cópia fica, a tentativa soma 1 e o erro fica anotado: é o que o bloco de aprovação mostra
 // a partir da segunda (envios_atrasados()), e o que o cron escreve no STDERR.
 //
-// CONTRATO: array('enviados' => int, 'falhas' => lista de array('pin_id', 'erro'), 'parou' => bool —
-// três falhas seguidas encerraram a passada antes do fim da lista); null quando a lista não carrega.
+// OS COMPROVANTES DE LANÇAMENTO (09/12/2026) vão DEPOIS dos de cestante, com o que sobrou do limite, e as três falhas
+// seguidas contam para as duas listas. Antes deles, uma pergunta à sonda do script: só com a versão 3 ou mais, que
+// conhece as pastas base, eles vão. Sem a confirmação, esperam a noite seguinte ('lancamentos_adiados'), e um script
+// antigo não os põe na pasta dos cestantes. O de cestante não muda: vai sem base, e as duas versões o guardam no mesmo
+// lugar.
+//
+// CONTRATO: array('enviados' => int, 'falhas' => lista de array('pin_id', 'erro') ou array('tra_id', 'erro'), 'parou' =>
+// bool — três falhas seguidas encerraram a passada antes do fim —, 'lancamentos_adiados' => bool — havia comprovante de
+// lançamento e a sonda não confirmou a versão 3); null quando uma das listas não carrega, e aí nada vai.
 function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null)
 {
 	$lista = comprovantes_a_enviar($limite);
 	if ($lista === null) return null;
+	$lancamentos = comprovantes_de_lancamentos_a_enviar(max(0, (int)$limite - count($lista)));
+	if ($lancamentos === null) return null;
 	if ($envia === null) $envia = 'envia_ao_drive';
 
 	$enviados = 0;
@@ -689,7 +698,100 @@ function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null
 		$seguidas++;
 	}
 
-	return array('enviados' => $enviados, 'falhas' => $falhas, 'parou' => $parou);
+	$adiados = false;
+	if ($lancamentos && !$parou)
+	{
+		if ($seguidas >= FALHAS_SEGUIDAS_PARA_PARAR) $parou = true;
+		else
+		{
+			$sonda = call_user_func($envia, array('sonda' => true));
+			if (!is_array($sonda) || empty($sonda['ok']) || !isset($sonda['versao']) || (int)$sonda['versao'] < 3) $adiados = true;
+		}
+	}
+	if ($lancamentos && !$parou && !$adiados)
+		foreach ($lancamentos as $l)
+		{
+			if ($seguidas >= FALHAS_SEGUIDAS_PARA_PARAR) { $parou = true; break; }
+
+			$res = executa_sql("SELECT cdl_conteudo FROM comprovantes_de_lancamentos WHERE cdl_tra = " . prep_para_bd($l['tra_id']));
+			$r   = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+			if ($res && !$r) continue;   // o lançamento saiu depois da lista, e a FK levou a cópia: nada a fazer
+
+			$n = nome_do_comprovante_do_lancamento($l);
+			$envio = array('base' => $n['base']);
+			if ($n['base'] === 'nucleos') $envio['nucleo'] = $n['nucleo'];
+			$envio += array('mes' => $n['mes'], 'nome' => $n['nome'], 'tipo' => $l['tipo']);
+			$resposta = $r ? call_user_func($envia, $envio + array('conteudo' => base64_encode($r[0])))
+			               : array('ok' => false, 'erro' => 'a cópia não foi lida do banco');
+			unset($r);
+
+			$url = link_do_drive($resposta);
+			if ($url !== null)
+			{
+				$g = grava_envio_do_lancamento($l['tra_id'], $url);
+				if ($g['ok']) { $enviados++; $seguidas = 0; continue; }
+				$erro = ($g['erro'] !== null) ? $g['erro'] : 'o arquivo foi ao Drive, mas o link não foi gravado';
+			}
+			else $erro = erro_do_envio($resposta);
+
+			executa_sql("UPDATE comprovantes_de_lancamentos SET cdl_tentativas = LEAST(cdl_tentativas + 1, 255), "
+			          . "cdl_erro = " . prep_para_bd(mb_substr($erro, 0, 200, 'UTF-8')) . " WHERE cdl_tra = " . prep_para_bd($l['tra_id']));
+			$falhas[] = array('tra_id' => $l['tra_id'], 'erro' => $erro);
+			$seguidas++;
+		}
+
+	return array('enviados' => $enviados, 'falhas' => $falhas, 'parou' => $parou, 'lancamentos_adiados' => $adiados);
+}
+
+
+// O LINK DE UM COMPROVANTE DE LANÇAMENTO VOLTOU (09/12/2026): ele entra em tra_comprovante, só se o campo está vazio,
+// carimbado por quem registrou o lançamento, e a cópia sai — numa transação, como grava_envio_ao_drive(). Na transação
+// de outro, um SAVEPOINT faz o papel do rollback.
+//
+// O CAMPO OCUPADO não recebe o link nem o perde: a correção não troca o comprovante enquanto a cópia espera
+// (lancamentos_com_comprovante_esperando()), mas, se mesmo assim houver texto ali, a volta falha com o link no erro e a
+// cópia fica — a falha anotada vira aviso de atraso, e o script devolve o mesmo link na noite seguinte.
+//
+// CONTRATO: array('ok' => bool, 'erro' => string|null). ok com o link gravado, ou quando o lançamento não existe mais
+// (excluído no meio da passada: a FK já levou a cópia, e o arquivo fica no Drive).
+function grava_envio_do_lancamento($tra_id, $url)
+{
+	$tra = id_informado($tra_id);
+	if (!$tra) return array('ok' => false, 'erro' => 'lançamento inválido');
+	$falhou = array('ok' => false, 'erro' => 'o arquivo foi ao Drive, mas o link não foi gravado');
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+	else if (executa_sql("SAVEPOINT grava_envio_do_lancamento") !== true) return $falhou;
+
+	$res = executa_sql("SELECT tra_comprovante, tra_usr_registro FROM transacoes WHERE tra_id = " . prep_para_bd($tra) . " FOR UPDATE");
+	$r   = $res ? mysqli_fetch_array($res, MYSQLI_ASSOC) : null;
+	if (!$res) $saida = $falhou;
+	else if (!$r) $saida = array('ok' => true, 'erro' => null);
+	else if ($r['tra_comprovante'] !== null && trim($r['tra_comprovante']) !== '')
+		$saida = array('ok' => false, 'erro' => mb_substr('o lançamento já tem comprovante; o arquivo está no Drive: ' . $url, 0, 200, 'UTF-8'));
+	else
+	{
+		$ok = executa_sql("UPDATE transacoes SET tra_comprovante = " . prep_para_bd($url) . ", tra_usr_alteracao = "
+		                . prep_para_bd((int)$r['tra_usr_registro']) . ", tra_dt_alteracao = NOW() WHERE tra_id = " . prep_para_bd($tra)) === true
+		   && executa_sql("DELETE FROM comprovantes_de_lancamentos WHERE cdl_tra = " . prep_para_bd($tra)) === true;
+		$saida = $ok ? array('ok' => true, 'erro' => null) : $falhou;
+	}
+
+	if ($nossa)
+	{
+		if ($saida['ok'] && !mysqli_commit($conn_link)) $saida = $falhou;
+		if (!$saida['ok']) mysqli_rollback($conn_link);
+		$financeiro_em_transacao = false;
+	}
+	else
+	{
+		if ($saida['ok'] && executa_sql("RELEASE SAVEPOINT grava_envio_do_lancamento") !== true) $saida = $falhou;
+		if (!$saida['ok']) executa_sql("ROLLBACK TO SAVEPOINT grava_envio_do_lancamento");
+	}
+
+	return $saida;
 }
 
 
@@ -697,13 +799,25 @@ function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null
 // mês, o nome, o tipo e o arquivo em base64. Sem a pasta do núcleo, ela vai vazia e o script recusa: o
 // arquivo nunca cai solto na pasta dos comprovantes.
 //
+// O COMPROVANTE DE LANÇAMENTO (09/12/2026) leva a pasta base ('nucleos' ou 'rede'), e o núcleo só na base 'nucleos'; o
+// de cestante segue sem base, como antes, e as versões 2 e 3 do script o guardam no mesmo lugar. A SONDA, array('sonda'
+// => true), vai só com o segredo.
+//
 // CONTRATO: o JSON (string); false quando não vira JSON.
 function corpo_do_envio($envio, $segredo)
 {
-	return json_encode(array('segredo' => trim((string)$segredo),
-	                         'nucleo'  => isset($envio['nucleo']) ? $envio['nucleo'] : '',
-	                         'mes'     => $envio['mes'], 'nome' => $envio['nome'],
-	                         'tipo'    => $envio['tipo'], 'conteudo' => $envio['conteudo']));
+	$segredo = trim((string)$segredo);
+	if (!empty($envio['sonda'])) return json_encode(array('segredo' => $segredo, 'sonda' => true));
+
+	$corpo = array('segredo' => $segredo);
+	if (isset($envio['base'])) $corpo['base'] = $envio['base'];
+	if (!isset($envio['base']) || isset($envio['nucleo'])) $corpo['nucleo'] = isset($envio['nucleo']) ? $envio['nucleo'] : '';
+	$corpo['mes']      = $envio['mes'];
+	$corpo['nome']     = $envio['nome'];
+	$corpo['tipo']     = $envio['tipo'];
+	$corpo['conteudo'] = $envio['conteudo'];
+
+	return json_encode($corpo);
 }
 
 
