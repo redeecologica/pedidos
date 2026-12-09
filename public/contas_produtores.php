@@ -43,7 +43,12 @@
   // NÃO É DESPESA: quita o que a Rede já deve pelo produto entregue, cujo custo já foi
   // para quem o recebeu. Ratear cobraria o mesmo produto duas vezes, e por isso
   // lanca_pagamento_a_produtor_da_rede() não escreve em `rateios`.
-  if (request_get("action", "") == ACAO_SALVAR)
+  // SÓ POR POST (09/12/2026), como Despesas da Rede e a correção de despesa: request_get() lê também a URL, e o cookie
+  // de sessão (SameSite=Lax) vai junto num link aberto de outro site — sem esta trava, um link forjado
+  // pagaria um produtor para quem cuida das finanças e o abrisse. O formulário é POST; nada legítimo
+  // chega aqui por GET.
+  if (request_get("action", "") == ACAO_SALVAR
+      && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
   {
       $data = data_digitada(campo_prod("dt"));   // como no pagamento: 31/02 é recusado
 

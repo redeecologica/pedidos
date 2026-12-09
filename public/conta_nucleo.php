@@ -63,7 +63,12 @@
 
   // O AJUSTE CHEGA PELA MESMA AÇÃO do formulário de movimento, e por isso vem antes
   // dele: quem distingue os dois é o campo aj_form.
-  if (request_get("action", "") == ACAO_SALVAR && request_get("aj_form", "") === "1")
+  // SÓ POR POST (09/12/2026), como Despesas da Rede e a correção de despesa: request_get() lê também a URL, e o cookie
+  // de sessão (SameSite=Lax) vai junto num link aberto de outro site — sem esta trava, um link forjado
+  // lançaria um ajuste no caixa para quem cuida das finanças e o abrisse. O formulário é POST; nada legítimo
+  // chega aqui por GET.
+  if (request_get("action", "") == ACAO_SALVAR && request_get("aj_form", "") === "1"
+      && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
   {
       $con_aj = conta_do_nucleo($nuc_id);
 
@@ -120,7 +125,12 @@
       exit();
   }
 
-  if (request_get("action", "") == ACAO_SALVAR)
+  // SÓ POR POST (09/12/2026), como Despesas da Rede e a correção de despesa: request_get() lê também a URL, e o cookie
+  // de sessão (SameSite=Lax) vai junto num link aberto de outro site — sem esta trava, um link forjado
+  // lançaria no caixa para quem cuida das finanças e o abrisse. O formulário é POST; nada legítimo
+  // chega aqui por GET.
+  if (request_get("action", "") == ACAO_SALVAR
+      && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
   {
       // O nuc_id do POST NÃO é consultado aqui: o núcleo é o que já foi imposto e
       // autorizado lá em cima. O campo escondido do formulário serve só para o
