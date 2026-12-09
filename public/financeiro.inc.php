@@ -3202,13 +3202,17 @@ function retrato_da_transacao($tra_id)
 // O JSON sai SEM JSON_UNESCAPED_UNICODE de propósito: o acento vira á, e o texto cabe em
 // utf8mb3 sem perda — a coluna é utf8, e caractere de quatro bytes seria cortado em silêncio.
 //
-// CONTRATO: true quando gravou; false quando a ação não é uma das duas, o retrato não é retrato,
+// 'ANEXADO' (09/12/2026): o comprovante anexado depois, numa despesa já lançada (anexar_depois.inc.php). Guarda quem anexou,
+// quando e o retrato do antes — o texto que estava no campo comprovante fica nele. Não é correção: ids_corrigidos() só
+// conta 'corrigido', e a linha não ganha a marca de corrigida.
+//
+// CONTRATO: true quando gravou; false quando a ação não é uma das três, o retrato não é retrato,
 // o JSON não sai ou a gravação falha.
 function grava_historico($tra_id, $acao, $retrato, $motivo = null)
 {
 	if (!is_string($tra_id) && !is_int($tra_id)) return false;
 	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return false;
-	if ($acao !== 'corrigido' && $acao !== 'apagado') return false;
+	if ($acao !== 'corrigido' && $acao !== 'apagado' && $acao !== 'anexado') return false;
 	if (!is_array($retrato) || !isset($retrato['transacao'])) return false;
 
 	$json = json_encode($retrato);
@@ -3424,8 +3428,11 @@ function apaga_lancamento($tra_id, $motivo = null, $hoje = null)
 }
 
 
-// CORRIGE UMA DESPESA DO NÚCLEO NO LUGAR, até o fim do prazo: dia, valor, categoria, favorecido,
-// descrição, comprovante e a marca de valor que ainda poderá ser alterado. É a despesa estimada
+// CORRIGE UMA DESPESA DO NÚCLEO NO LUGAR, no prazo de edição: dia, valor, categoria, favorecido,
+// descrição, comprovante e a marca de valor que ainda poderá ser alterado. O PRAZO É O DA REDE (09/12/2026, pedido da
+// coordenação): o mês atual e o anterior, para sempre, e até 31/12/2026 qualquer despesa desde o corte — conferido pela data
+// GRAVADA (despesa_do_nucleo_editavel()). Antes, a despesa do núcleo só se corrigia até 31/12, e depois nunca mais.
+// $provisorio null (depois da correção livre a caixa não aparece) deixa a marca gravada como está, como na Rede. É a despesa estimada
 // que a avaliação acerta depois — e ajuste não serve, porque o Fluxo e o Equilíbrio leem a despesa
 // pela categoria.
 //
@@ -3443,8 +3450,6 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 	if (!is_string($tra_id) && !is_int($tra_id)) return false;
 	if (!ctype_digit((string)$tra_id) || (int)$tra_id <= 0) return false;
 	$tra_id = (int)$tra_id;
-	if (!correcao_livre($hoje)) return false;
-
 	if (!data_aceita_para_pagamento($dt)) return false;
 	$valor = round((float)$valor, 2);
 	if ($valor <= 0) return false;
@@ -3453,7 +3458,7 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 	if (!isset($categorias[$categoria])) return false;
 
 	// Despesa de núcleo, com as duas pernas de sempre: o caixa de um núcleo e a contrapartida.
-	$sql = "SELECT t.tra_tipo, l.lan_con, c.con_tipo, c.con_nuc ";
+	$sql = "SELECT t.tra_tipo, t.tra_dt, l.lan_con, c.con_tipo, c.con_nuc ";
 	$sql.= "FROM transacoes t JOIN lancamentos l ON l.lan_tra = t.tra_id ";
 	$sql.= "LEFT JOIN contas c ON c.con_id = l.lan_con ";
 	$sql.= "WHERE t.tra_id = " . prep_para_bd($tra_id);
@@ -3468,6 +3473,7 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 	}
 	if ($n !== 2 || !$caixa || !$outra) return false;
 	if (!pode_lancar_no_caixa((int)$caixa['con_nuc'])) return false;
+	if (!despesa_do_nucleo_editavel($caixa['tra_dt'], $hoje)) return false;   // o prazo, pela data GRAVADA
 
 	$retrato = retrato_da_transacao($tra_id);
 	if ($retrato === null) return false;
@@ -3506,7 +3512,7 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 		$sql.= "tra_favorecido = " . ($favorecido === '' ? "NULL" : prep_para_bd($favorecido)) . ", ";
 		$sql.= "tra_historico = " . prep_para_bd($historico) . ", ";
 		if (!$mantem_comprovante) $sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
-		$sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";
+		if ($provisorio !== null) $sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";   // null: a marca fica
 		$sql.= "tra_usr_alteracao = " . prep_para_bd((int)$usr) . ", tra_dt_alteracao = NOW() ";
 		$sql.= "WHERE tra_id = " . prep_para_bd($tra_id);
 		$ok = executa_sql($sql) === true;
@@ -5429,6 +5435,22 @@ function despesa_da_rede_editavel($tra_dt, $hoje = null)
 	if (date('Y-m', $t) >= date('Y-m', strtotime('first day of last month', $base))) return true;
 
 	return correcao_livre($hoje) && date('Y-m-d H:i:s', $t) >= DATA_CORTE_FINANCEIRO;
+}
+
+
+// O PRAZO DE EDIÇÃO DA DESPESA DO NÚCLEO é o mesmo da Rede (decisão de 09/12/2026): o mês atual e o anterior, para sempre, e até
+// o fim da correção livre qualquer despesa desde o corte. Uma regra só: esta devolve a da Rede. $tra_dt é a data GRAVADA.
+function despesa_do_nucleo_editavel($tra_dt, $hoje = null)
+{
+	return despesa_da_rede_editavel($tra_dt, $hoje);
+}
+
+
+// O "corrigir" de uma linha de despesa no Caixa do Núcleo: quem lança naquele caixa, e a despesa no prazo de edição. É o que
+// a tela pergunta por linha; edita_despesa_do_nucleo() confere o mesmo, de novo, no POST.
+function pode_corrigir_despesa_do_nucleo($nuc_id, $tra_dt, $hoje = null)
+{
+	return pode_lancar_no_caixa($nuc_id) && despesa_do_nucleo_editavel($tra_dt, $hoje);
 }
 
 

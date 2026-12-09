@@ -8184,6 +8184,43 @@ verifica("pagina: aprovacao por nucleo, sem nucleo nao some",
     strpos($h_um, '3 de cestante esperam a aprovação do núcleo') !== false && strpos($h_um, 'sem núcleo 3 (desde 08/12)') !== false);
 verifica("pagina: fora da regra em vermelho, com o numero e o motivo",
     strpos($h_um, '1 cópia(s) fora da regra') !== false && strpos($h_um, 'lançamento 55: lançamento não existe') !== false);
+
+// O PRAZO DA DESPESA DO NÚCLEO É O DA REDE (decisão de 09/12/2026): o mês atual e o anterior, para sempre; até 31/12/2026,
+// qualquer despesa desde o corte. Depois de 31/12, a correção mantém a marca de provisório. E o histórico aceita
+// 'anexado', que não vira a marca de "corrigido".
+echo "\nprazo da despesa do nucleo e historico 'anexado'\n";
+$tem_pn = function_exists('despesa_do_nucleo_editavel') && function_exists('pode_corrigir_despesa_do_nucleo');
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);   // a Rede lança e corrige em qualquer caixa
+$Dp = lanca_movimento_nucleo($nuc_cl, 'despesa', '2026-12-05 10:00:00', 70.00, null, array('categoria' => 'passagens'));
+executa_sql("UPDATE transacoes SET tra_provisorio = 1 WHERE tra_id = " . (int)$Dp);
+$valor_pn = function () use ($Dp) { return (float)valor_escalar("SELECT ABS(lan_valor) FROM lancamentos WHERE lan_tra = " . (int)$Dp . " LIMIT 1"); };
+verifica("prazo do nucleo: depois de 31/12, a despesa do mes anterior ainda se corrige",
+    $tem_pn && despesa_do_nucleo_editavel('2026-12-05 10:00:00', '2027-01-10') === true);
+verifica("prazo do nucleo: depois de 31/12, a de dois meses atras nao",
+    $tem_pn && despesa_do_nucleo_editavel('2026-12-05 10:00:00', '2027-02-10') === false);
+verifica("prazo do nucleo: ate 31/12, qualquer despesa desde o corte",
+    $tem_pn && despesa_do_nucleo_editavel('2026-10-01 10:00:00', '2026-12-15') === true);
+$ok_pn = $Dp ? edita_despesa_do_nucleo($Dp, '2026-12-05', 71.00, 'passagens', '', 'corrigida em janeiro', null, null, '2027-01-10') : false;
+verifica("corrigir em janeiro a despesa do mes anterior: corrige, e a marca de provisorio fica",
+    $ok_pn === true && abs($valor_pn() - 71.00) < 0.001 && (int)valor_escalar("SELECT tra_provisorio FROM transacoes WHERE tra_id = " . (int)$Dp) === 1);
+$ok_pn2 = $Dp ? edita_despesa_do_nucleo($Dp, '2026-12-05', 72.00, 'passagens', '', 'fora do prazo', null, null, '2027-02-10') : true;
+verifica("corrigir fora do prazo: recusa, e o valor continua o de antes",
+    $ok_pn2 === false && abs($valor_pn() - 71.00) < 0.001);
+// GUARDA (já vale hoje, e a mudança do provisório não pode quebrar): até 31/12, a correção põe e tira a marca.
+$ok_pn3 = $Dp ? edita_despesa_do_nucleo($Dp, '2026-12-05', 71.00, 'passagens', '', 'na correcao livre', null, false, '2026-12-20') : false;
+verifica("ate 31/12, a correcao ainda poe e tira a marca de provisorio",
+    $ok_pn3 === true && (int)valor_escalar("SELECT tra_provisorio FROM transacoes WHERE tra_id = " . (int)$Dp) === 0);
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));          // as finanças de OUTRO núcleo
+$outro_pn = $tem_pn ? pode_corrigir_despesa_do_nucleo($nuc_cl, '2026-12-05 10:00:00', '2027-01-10') : null;
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+verifica("pode corrigir na tela: quem lanca no caixa, dentro do prazo; outro nucleo nao",
+    $tem_pn && pode_corrigir_despesa_do_nucleo($nuc_cl, '2026-12-05 10:00:00', '2027-01-10') === true
+    && pode_corrigir_despesa_do_nucleo($nuc_cl, '2026-12-05 10:00:00', '2027-02-10') === false && $outro_pn === false);
+$Dq = lanca_movimento_nucleo($nuc_cl, 'despesa', '2026-12-05 11:00:00', 73.00, null, array('categoria' => 'passagens'));
+$gh_pn = $Dq ? grava_historico($Dq, 'anexado', retrato_da_transacao($Dq), 'comprovante anexado depois') : false;
+verifica("historico aceita 'anexado', e anexar nao poe a marca de corrigido",
+    $gh_pn === true && (int)valor_escalar("SELECT COUNT(*) FROM transacoes_historico WHERE trh_tra = " . (int)$Dq . " AND trh_acao = 'anexado'") === 1
+    && ids_corrigidos(array($Dq)) === array());
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

@@ -102,8 +102,9 @@
       exit();
   }
 
-  // CORRIGIR UMA DESPESA NO LUGAR — correção na avaliação, até 31/12/2026. A regra (quem pode,
-  // o prazo, o que vale) é toda de edita_despesa_do_nucleo(): a tela só lê o formulário. Só por
+  // CORRIGIR UMA DESPESA NO LUGAR, no prazo de edição — o mesmo da Rede (09/12/2026): o mês atual e o anterior, e até
+  // 31/12/2026 qualquer despesa desde o corte. A regra (quem pode, o prazo, o que vale) é toda de edita_despesa_do_nucleo():
+  // a tela só lê o formulário. Só por
   // POST, e com ação própria, para não se confundir com o lançar logo abaixo.
   if (request_get("action", "") === "corrigir_despesa"
       && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
@@ -118,7 +119,8 @@
                 request_get("cd_historico", ""),
                 // sem o campo (o formulário mostrava a marca do anexado), null: o comprovante gravado não é tocado
                 isset($_POST['cd_comprovante']) ? request_get("cd_comprovante", "") : null,
-                request_get("cd_provisorio", "") === "1");
+                // depois da correção livre a caixa não aparece: null deixa a marca como está, como na Rede
+                correcao_livre() ? (request_get("cd_provisorio", "") === "1") : null);
 
       adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
           $ok ? "Despesa corrigida."
@@ -619,7 +621,7 @@
     $apag     = apagaveis($ids_pagina);
     $corr     = ids_corrigidos($ids_pagina);
     $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
-    $corr_desp = correcao_livre() && pode_lancar_no_caixa($nuc_id);
+    // o "corrigir" da despesa vem por linha: pode_corrigir_despesa_do_nucleo() — quem lança no caixa, e o prazo de edição
     $corr_ab   = correcao_livre() && financas_da_rede_na_sessao();
     // sempre com mes=, mesmo vazio: sem ele a volta abriria no mês lembrado, e não em "todos os meses"
     $volta_cx  = "conta_nucleo.php?nuc_id=" . urlencode($nuc_id) . "&mes=" . urlencode($mes_extrato);
@@ -685,7 +687,7 @@
         <?php
           // As ações da correção na avaliação. "corrigir" só em despesa (as outras se apagam e se
           // lançam de novo); a abertura se corrige pela Rede, com o valor como esta tela o mostra.
-          if ($linha['tipo'] === 'despesa' && $corr_desp && (string)$linha['tra_id'] !== $corrigir) { ?>
+          if ($linha['tipo'] === 'despesa' && pode_corrigir_despesa_do_nucleo($nuc_id, $linha['dt']) && (string)$linha['tra_id'] !== $corrigir) { ?>
           <a class="btn btn-link btn-xs" href="<?php echo(h($volta_cx)); ?>&amp;corrigir=<?php echo(h($linha['tra_id'])); ?>#cx-<?php echo(h($linha['tra_id'])); ?>"
                  title="corrigir dia, valor, categoria ou descrição desta despesa">corrigir</a>
         <?php }
@@ -713,7 +715,7 @@
       <td class="text-right<?php echo($valor_visto < 0 ? ' text-danger' : ''); ?>"><?php echo(formata_moeda($valor_visto)); ?></td>
       <td class="text-right<?php echo($saldo_visto < 0 ? ' text-danger' : ''); ?>"><?php echo(formata_moeda($saldo_visto)); ?></td>
     </tr>
-    <?php if ($linha['tipo'] === 'despesa' && $corr_desp && (string)$linha['tra_id'] === $corrigir) { ?>
+    <?php if ($linha['tipo'] === 'despesa' && pode_corrigir_despesa_do_nucleo($nuc_id, $linha['dt']) && (string)$linha['tra_id'] === $corrigir) { ?>
     <tr class="info" id="cx-<?php echo(h($linha['tra_id'])); ?>">
       <td colspan="4">
         <form method="post" action="conta_nucleo.php" class="form-inline">
@@ -739,8 +741,10 @@
           <label class="small">Comprovante <input type="text" name="cd_comprovante" maxlength="300" class="form-control input-sm"
                  value="<?php echo(h($linha['comprovante'])); ?>" placeholder="link ou como identificá-lo" /></label>
           <?php } ?>
+          <?php if (correcao_livre()) {   // depois da correção livre a marca fica como está, como na Rede ?>
           <div class="checkbox"><label class="small"><input type="checkbox" name="cd_provisorio" value="1"<?php echo(!empty($linha['provisorio']) ? ' checked' : ''); ?> />
             valor ainda poderá ser alterado</label></div>
+          <?php } ?>
           <button type="submit" class="btn btn-primary btn-sm">Salvar correção</button>
           <a class="btn btn-link btn-sm" href="<?php echo(h($volta_cx)); ?>">cancelar</a>
         </form>
