@@ -2928,6 +2928,29 @@ function pergunta_antes_de_registrar($usr_id, $nome, $dt, $valor)
 }
 
 
+// O QUE A CONFIRMAÇÃO DE EXCLUIR DIZ quando o pagamento veio de um aviso (09/12/2026): o que
+// devolve_aviso_do_pagamento(), logo abaixo, vai fazer. O aviso do cestante volta a esperar conferência, com o que a
+// pessoa informou, e quem exclui fica sabendo que vai ter de aprovar de novo ou recusar. O do núcleo (o comprovante
+// anexado ao registrar) sai junto, e o arquivo que já foi ao Drive fica lá. $aviso é o que apagaveis() devolve.
+//
+// CONTRATO: o texto, ou null quando $aviso não é um aviso reconhecido ('origem' cestante ou nucleo).
+function aviso_ao_excluir($aviso)
+{
+	if (!is_array($aviso) || !isset($aviso['origem']) || !is_string($aviso['origem'])) return null;
+	if ($aviso['origem'] === 'nucleo')
+		return "O comprovante anexado sai junto com o pagamento; o que já foi ao Drive fica lá.";
+	if ($aviso['origem'] !== 'cestante') return null;
+
+	$valor = (isset($aviso['valor']) && is_numeric($aviso['valor'])) ? (float)$aviso['valor'] : null;
+	$t     = (isset($aviso['dt']) && is_string($aviso['dt'])) ? strtotime(substr($aviso['dt'], 0, 10)) : false;
+	$informado = ($valor !== null) ? "R$ " . formata_moeda($valor) . ($t ? " em " . date('d/m', $t) : "") : null;
+
+	return "Este pagamento veio de um aviso do cestante. Ao excluir, o aviso volta a esperar conferência em Pagamentos "
+	     . "Cestantes" . ($informado !== null ? ", com o que foi informado (" . $informado . ")" : "")
+	     . ": aprove de novo ou recuse com o motivo.";
+}
+
+
 // O PAGAMENTO QUE VEIO DE UM AVISO SAI — pelo Desfazer ou pelo apagar da correção —, e o aviso volta
 // a esperar conferência, com o que a pessoa informou (pin_valor e pin_dt não mudam). Sem isso, o
 // aviso ficaria aprovado apontando para um pagamento que não existe, e quem pagou leria
@@ -3285,6 +3308,24 @@ function apagaveis($tra_ids, $hoje = null)
 		$pode = $da_rede
 		     || ($nuc_fin && in_array($t['tipo'], $do_nucleo, true) && $toca && !$alheio);
 		if ($pode) $saida[$id] = array('par_de_passagem' => $par);
+	}
+
+	// O AVISO DE ONDE O PAGAMENTO VEIO (09/12/2026), para a confirmação de excluir dizer o que vai acontecer
+	// (aviso_ao_excluir()). Só informa: a regra de quem apaga já decidiu acima. Consulta que não roda deixa a linha
+	// sem o texto, e nunca nega. A chave só existe quando há aviso aprovado preso ao lançamento.
+	if ($saida)
+	{
+		$res = executa_sql("SELECT pin_tra, pin_origem, pin_valor, pin_dt FROM pagamentos_informados "
+		                 . "WHERE pin_situacao = 'aprovado' AND pin_tra IN (" . implode(',', array_keys($saida)) . ")");
+		if ($res)
+			while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+			{
+				$id = (int)$r['pin_tra'];
+				if (isset($saida[$id]))
+					$saida[$id]['aviso'] = array('origem' => (string)$r['pin_origem'],
+					                             'valor'  => round((float)$r['pin_valor'], 2),
+					                             'dt'     => substr((string)$r['pin_dt'], 0, 10));
+			}
 	}
 
 	return $saida;

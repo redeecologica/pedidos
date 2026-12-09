@@ -568,7 +568,8 @@
         <?php } ?>
         <?php // numa linha própria: a célula não quebra (text-nowrap), e ao lado de rateio e corrigir
               // o apagar alargava a tabela no celular
-          if (isset($apag[$d['tra_id']])) { echo('<br>'); botao_apagar_lancamento($d['tra_id'], $volta, $apag[$d['tra_id']]['par_de_passagem']); } ?>
+          if (isset($apag[$d['tra_id']])) { echo('<br>'); botao_apagar_lancamento($d['tra_id'], $volta, $apag[$d['tra_id']]['par_de_passagem'],
+                  isset($apag[$d['tra_id']]['aviso']) ? $apag[$d['tra_id']]['aviso'] : null); } ?>
         <?php } ?>
       </td>
     </tr>

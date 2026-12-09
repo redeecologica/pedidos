@@ -402,7 +402,8 @@
 			  // As ações da correção na avaliação: apagar (quem pode, pela mesma regra do endpoint) e, na
 			  // abertura, corrigir o valor (só a Rede). Aqui o valor aparece como está no razão.
 			  if (!empty($linha['tra_id']) && isset($apag[$linha['tra_id']]))
-			      botao_apagar_lancamento($linha['tra_id'], $volta_ex, $apag[$linha['tra_id']]['par_de_passagem']);
+			      botao_apagar_lancamento($linha['tra_id'], $volta_ex, $apag[$linha['tra_id']]['par_de_passagem'],
+                  isset($apag[$linha['tra_id']]['aviso']) ? $apag[$linha['tra_id']]['aviso'] : null);
 			  if (!empty($linha['tra_id']) && $linha['tipo'] === 'abertura' && $corr_ab)
 			      formulario_corrigir_abertura($linha['tra_id'], $linha['valor'], $volta_ex);
 			?>

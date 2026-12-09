@@ -37,7 +37,10 @@ function aviso_da_correcao_livre($hoje = null)
 // com "OK" escolhido.
 //
 // $volta é a URL relativa da página (nome.php?query); redireciona() recusa qualquer outra.
-function botao_apagar_lancamento($tra_id, $volta, $par_de_passagem = false)
+//
+// $aviso é o de apagaveis() para a linha (09/12/2026): o pagamento que veio de um aviso diz, na confirmação, o que vai
+// acontecer com ele (aviso_ao_excluir()).
+function botao_apagar_lancamento($tra_id, $volta, $par_de_passagem = false, $aviso = null)
 {
 	$id = (int)$tra_id;
 	echo('<span class="cna-acao">');
@@ -48,6 +51,9 @@ function botao_apagar_lancamento($tra_id, $volta, $par_de_passagem = false)
 	echo('<input type="hidden" name="volta" value="' . h($volta) . '" />');
 	if ($par_de_passagem)
 		echo('<small class="text-warning">Este lançamento tem um par na conta de passagem. Exclua o outro também.</small> ');
+	$texto_aviso = aviso_ao_excluir($aviso);
+	if ($texto_aviso !== null)
+		echo('<small class="text-warning">' . h($texto_aviso) . '</small> ');
 	echo('<input type="text" name="motivo" maxlength="200" class="form-control input-sm cna-sem-enter"'
 	   . ' placeholder="motivo (opcional)" aria-label="motivo para excluir" /> ');
 	echo('<button type="submit" class="btn btn-danger btn-xs">Excluir</button> ');

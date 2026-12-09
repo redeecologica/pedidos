@@ -654,7 +654,8 @@
                  title="corrigir dia, valor, categoria ou descrição desta despesa">corrigir</a>
         <?php }
           if (isset($apag[$linha['tra_id']]))
-              botao_apagar_lancamento($linha['tra_id'], $volta_cx, $apag[$linha['tra_id']]['par_de_passagem']);
+              botao_apagar_lancamento($linha['tra_id'], $volta_cx, $apag[$linha['tra_id']]['par_de_passagem'],
+                  isset($apag[$linha['tra_id']]['aviso']) ? $apag[$linha['tra_id']]['aviso'] : null);
           if ($linha['tipo'] === 'abertura' && $corr_ab)
               formulario_corrigir_abertura($linha['tra_id'], -$linha['valor'], $volta_cx);
         ?>

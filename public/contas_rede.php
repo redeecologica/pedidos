@@ -476,7 +476,8 @@
             // Correção na avaliação: apagar (a mesma regra do endpoint) e, na abertura, corrigir o
             // valor como esta tela o mostra (o extrato já vem com o sinal invertido).
             if (!empty($l['tra_id']) && isset($apag[$l['tra_id']]))
-                botao_apagar_lancamento($l['tra_id'], $volta_cr, $apag[$l['tra_id']]['par_de_passagem']);
+                botao_apagar_lancamento($l['tra_id'], $volta_cr, $apag[$l['tra_id']]['par_de_passagem'],
+                  isset($apag[$l['tra_id']]['aviso']) ? $apag[$l['tra_id']]['aviso'] : null);
             if (!empty($l['tra_id']) && $l['tipo'] === 'abertura' && correcao_livre() && financas_da_rede_na_sessao())
                 formulario_corrigir_abertura($l['tra_id'], $l['valor'], $volta_cr);
           ?>

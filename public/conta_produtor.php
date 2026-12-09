@@ -134,7 +134,8 @@
               // Correção na avaliação: apagar, pela mesma regra do endpoint. A entrega e o estoque vêm
               // do fechamento da chamada e não se apagam por aqui.
               if (!empty($l['tra_id']) && isset($apag[$l['tra_id']]))
-                  botao_apagar_lancamento($l['tra_id'], $volta_pr, $apag[$l['tra_id']]['par_de_passagem']);
+                  botao_apagar_lancamento($l['tra_id'], $volta_pr, $apag[$l['tra_id']]['par_de_passagem'],
+                  isset($apag[$l['tra_id']]['aviso']) ? $apag[$l['tra_id']]['aviso'] : null);
             ?>
           <?php } ?>
         </td>

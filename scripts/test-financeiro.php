@@ -6390,6 +6390,46 @@ if ($t_pas4)   // o mesmo repasse para a conta de passagem que a suíte faz na l
         $tem_ap && apagaveis(array($t_pas4), '2026-12-01')[$t_pas4]['par_de_passagem'] === true
         && apagaveis(array($t_desp), '2026-12-01')[$t_desp]['par_de_passagem'] === false);
 
+// O AVISO AO EXCLUIR (09/12/2026): a confirmação de excluir um pagamento que veio de um aviso diz o que vai acontecer.
+// O aviso do cestante volta a esperar conferência; o do núcleo (o comprovante anexado ao registrar) sai junto, e o que
+// já foi ao Drive fica lá. Os dois avisos são postos à mão nos pagamentos desta seção e tirados logo depois, antes de
+// os testes abaixo excluírem esses pagamentos.
+$pin_ces_ex = insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_tra, pin_usr_decisao, pin_dt_decisao, pin_origem)
+    VALUES (" . (int)$usr_a1 . ", 25.00, '2026-10-13', 'aprovado', " . (int)$t_pg_cx . ", " . (int)$usr_a1 . ", NOW(), 'cestante')");
+$pin_nuc_ex = insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao, pin_tra, pin_usr_decisao, pin_dt_decisao, pin_origem)
+    VALUES (" . (int)$usr_a1 . ", 15.00, '2026-10-15', 'aprovado', " . (int)$t_pg_rd . ", " . (int)$usr_a1 . ", NOW(), 'nucleo')");
+$ap_ex = $tem_ap ? apagaveis(array($t_pg_cx, $t_pg_rd, $t_desp), '2026-12-01') : array();
+verifica("pagamento que veio de aviso do cestante: apagaveis traz o aviso, com o que foi informado",
+    $pin_ces_ex && isset($ap_ex[$t_pg_cx]['aviso'])
+    && $ap_ex[$t_pg_cx]['aviso'] === array('origem' => 'cestante', 'valor' => 25.0, 'dt' => '2026-10-13'),
+    var_export(isset($ap_ex[$t_pg_cx]) ? $ap_ex[$t_pg_cx] : null, true));
+verifica("pagamento registrado com comprovante anexado: o aviso é do núcleo",
+    $pin_nuc_ex && isset($ap_ex[$t_pg_rd]['aviso']['origem']) && $ap_ex[$t_pg_rd]['aviso']['origem'] === 'nucleo',
+    var_export(isset($ap_ex[$t_pg_rd]) ? $ap_ex[$t_pg_rd] : null, true));
+verifica("lançamento sem aviso não traz aviso", isset($ap_ex[$t_desp]) && !isset($ap_ex[$t_desp]['aviso']));
+$tem_txt_ex = function_exists('aviso_ao_excluir');
+$txt_ces_ex = $tem_txt_ex ? aviso_ao_excluir(array('origem' => 'cestante', 'valor' => 25.0, 'dt' => '2026-10-13')) : null;
+$txt_nuc_ex = $tem_txt_ex ? aviso_ao_excluir(array('origem' => 'nucleo', 'valor' => 15.0, 'dt' => '2026-10-15')) : null;
+verifica("o texto do aviso do cestante diz que ele volta para conferência, com o valor e o dia informados",
+    is_string($txt_ces_ex) && strpos($txt_ces_ex, 'volta a esperar conferência') !== false
+    && strpos($txt_ces_ex, 'R$ 25,00') !== false && strpos($txt_ces_ex, '13/10') !== false, var_export($txt_ces_ex, true));
+verifica("o texto do aviso do núcleo diz que o comprovante sai junto e que o que já foi ao Drive fica",
+    is_string($txt_nuc_ex) && strpos($txt_nuc_ex, 'comprovante anexado') !== false && strpos($txt_nuc_ex, 'Drive') !== false,
+    var_export($txt_nuc_ex, true));
+verifica("sem aviso, ou com algo que não é aviso, não há texto",
+    $tem_txt_ex && aviso_ao_excluir(null) === null && aviso_ao_excluir('x') === null
+    && aviso_ao_excluir(array('origem' => 'outra')) === null && aviso_ao_excluir(array('valor' => 1.0)) === null);
+require_once "/var/www/html/correcao.inc.php";   // o botão mora lá; a suíte o carrega de novo mais abaixo
+ob_start();
+if ($tem_ap) botao_apagar_lancamento($t_pg_cx, 'conta_cestante.php?usr_id=1', false, isset($ap_ex[$t_pg_cx]['aviso']) ? $ap_ex[$t_pg_cx]['aviso'] : null);
+$bot_ces_ex = ob_get_clean();
+ob_start();
+if ($tem_ap) botao_apagar_lancamento($t_desp, 'conta_nucleo.php', false);
+$bot_sem_ex = ob_get_clean();
+verifica("a confirmação de excluir mostra o texto do aviso, e só quando há aviso",
+    is_string($txt_ces_ex) && strpos($bot_ces_ex, h($txt_ces_ex)) !== false && strpos($bot_sem_ex, 'volta a esperar conferência') === false);
+executa_sql("DELETE FROM pagamentos_informados WHERE pin_id IN (" . (int)$pin_ces_ex . ", " . (int)$pin_nuc_ex . ")");
+
 $saldo_antes_ap  = saldo_da_conta($con_ori_cna);
 $perna_origem_ap = (float)pernas_de($t_dr)[$con_ori_cna];
 verifica("apagar a despesa da Rede some com transacao, pernas e rateio",
