@@ -8324,6 +8324,37 @@ verifica("anexa_depois recusa trocar a copia que ja passou por uma madrugada, se
     is_array($r_m) && $r_m['ok'] === false
     && $r_m['mensagem'] === 'O arquivo anexado já passou por uma madrugada e pode estar no Drive; não se troca mais por aqui.'
     && (int)valor_escalar("SELECT cdl_bytes FROM comprovantes_de_lancamentos WHERE cdl_tra = " . (int)$Am) === $bytes_m, json_encode($r_m));
+// A CONFIRMAÇÃO DO DESTINO (09/12/2026, a pedido da coordenação): um texto interno 'txt_confirma_destino_<conta>_<núcleo>'
+// faz a tela perguntar, antes de enviar, quando um pagamento de cestante daquele núcleo vai para aquela conta. O texto
+// mora no banco, e não no código: tem o nome de quem é titular das contas.
+echo "\nconfirmacao do destino\n";
+$tem_cd = function_exists('confirmacoes_de_destino');
+$conA = (int)$con_rede_cl;
+$conB = (int)cria_conta('rede', array('con_nome' => 'Rede Conta Confirma', 'con_chave' => 'rede_conta_confirma'));
+$txt_cd = function ($nome, $conteudo, $html = 0) {
+    insere("INSERT INTO textos (txt_modo_html, txt_nome_curto, txt_nome_completo, txt_conteudo_rascunho, txt_conteudo_publicado, txt_usr_atualizacao) VALUES ("
+         . (int)$html . ", " . prep_para_bd($nome) . ", 'teste', " . prep_para_bd($conteudo) . ", " . prep_para_bd($conteudo) . ", 1)");
+};
+$txt_cd('txt_confirma_destino_' . $conA . '_' . (int)$nuc_cl, "Confere a conta A?\nMesmo?");
+$txt_cd('txt_confirma_destino_' . $conB . '_' . (int)$nuc_cl, '<p>Confere a <strong>conta B</strong>?</p>', 1);
+$txt_cd('txt_confirma_destino_' . $conA . '_' . (int)$nuc_pa, 'Do outro núcleo.');
+$txt_cd('txt_confirma_destino_999999_' . (int)$nuc_cl, '');                 // vazio: não pergunta
+$txt_cd('txt_confirma_destino_x_' . (int)$nuc_cl, 'nome fora do padrao');   // fora do padrão: não conta
+$cd_a = $tem_cd ? confirmacoes_de_destino($nuc_cl) : null;
+$cd_esp = array($conA => "Confere a conta A?\nMesmo?", $conB => 'Confere a conta B?');
+if (is_array($cd_a)) ksort($cd_a); ksort($cd_esp);
+verifica("confirmacao do destino: os textos do nucleo, por conta; HTML vira texto; vazio e nome fora do padrao nao contam",
+    $cd_a === $cd_esp, json_encode($cd_a));
+verifica("confirmacao do destino: outro nucleo tem o seu; nucleo que nao e id, nenhum",
+    $tem_cd && confirmacoes_de_destino($nuc_pa) === array($conA => 'Do outro núcleo.') && confirmacoes_de_destino('x') === array());
+$dest_cd = contas_de_destino_por_grupo($nuc_cl);
+ob_start();
+if (function_exists('formulario_de_informar')) formulario_de_informar(false, $dest_cd, array($conA => 'Confere "A"?'));
+$h_cd = ob_get_clean();
+verifica("informar: a conta com confirmacao leva o texto na opcao, so ela, e a pagina leva o script da pergunta",
+    strpos($h_cd, 'value="' . $conA . '" data-confirma="Confere &quot;A&quot;?"') !== false
+    && substr_count($h_cd, '" data-confirma="') === 1 && strpos($h_cd, 'getAttribute("data-confirma")') !== false,
+    substr_count($h_cd, '" data-confirma="') . ' / conta A no html: ' . (strpos($h_cd, 'value="' . $conA . '"') !== false ? 'sim' : 'nao'));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

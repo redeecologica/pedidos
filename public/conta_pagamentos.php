@@ -427,6 +427,7 @@
   }
   $nuc_foco     = $um_so ? ($nuc_avulso !== "" ? $nuc_avulso : null) : ($nuc_id !== "" ? $nuc_id : null);
   $destinos     = contas_de_destino_por_grupo($nuc_foco);
+  $confirma_dest = confirmacoes_de_destino($nuc_foco);   // a pergunta antes de enviar, por conta (09/12/2026)
   $sem_destinos = !is_array($destinos) || !count($destinos);   // grupo nenhum = destino nenhum
 
   // Destino padrão: a primeira conta da Rede, que é para onde vai a maior parte dos
@@ -497,7 +498,7 @@
   // $rotulo_do_destino: como cada conta aparece no resumo do aviso ("destino informado"). A passagem aparece pelo
   // nome do bloco, sem o exemplo da opção.
   $rotulo_do_destino = array();
-  $monta_opcoes = function ($selecionado) use ($destinos, &$rotulo_do_destino) {
+  $monta_opcoes = function ($selecionado) use ($destinos, &$rotulo_do_destino, $confirma_dest) {
       $html = '<option value="">-- escolha o destino --</option>';
       foreach ((is_array($destinos) ? $destinos : array()) as $grupo)
       {
@@ -513,6 +514,7 @@
               if ($passagem) $rotulo = ROTULO_PASSAGEM_CESTANTE . ' (ex.: apoio logístico)';
               $html .= '<option value="' . h($con_id) . '"' . ($lembravel ? ' data-lembra="1"' : '')
                      . ($passagem ? ' data-despesa="1"' : '')   // a tela pede a descrição (o script, no fim)
+                     . (isset($confirma_dest[(int)$con_id]) ? ' data-confirma="' . h($confirma_dest[(int)$con_id]) . '"' : '')
                      . (((string)$con_id === (string)$selecionado) ? ' selected' : '') . '>' . h($rotulo) . '</option>';
           }
           $html .= '</optgroup>';
@@ -1664,4 +1666,5 @@
 
 <?php } ?>
 
+<?php script_confirma_destino();   // a pergunta antes de enviar para a conta que se confunde (09/12/2026) ?>
 <?php footer(); ?>

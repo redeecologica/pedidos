@@ -16,8 +16,10 @@
 // lista de quem aprova, "Núcleo deste painel", não diz nada a quem paga), as contas da Rede, a despesa da Rede (a conta
 // de passagem, que aqui se chama "Paguei uma despesa da Rede" e abre "O que você pagou?") e os produtores.
 // Lista que não carregou (null) diz que não carregou, e o botão fica travado: o servidor recusaria sem destino.
-function formulario_de_informar($anexa, $destinos = null)
+function formulario_de_informar($anexa, $destinos = null, $confirma = array())
 {
+	// $confirma: a pergunta antes de enviar, por conta (confirmacoes_de_destino(), 09/12/2026)
+	if (!is_array($confirma)) $confirma = array();
 	$sem_destinos = !is_array($destinos);
 	// PRODUTOR EM DOIS PASSOS (05/12/2026): os ~85 produtores não entram na lista principal, que fica com o núcleo, a
 	// Rede e a despesa da Rede; ela ganha "Diretamente a um produtor", e escolhê-la abre "Qual produtor?", por tipo.
@@ -58,7 +60,7 @@ function formulario_de_informar($anexa, $destinos = null)
 <?php     foreach ($principais as $grupo) { $do_nucleo = ($grupo['chave'] === 'nucleo_em_foco'); ?>
 	        <optgroup label="<?php echo(h($do_nucleo ? 'Seu núcleo' : $grupo['titulo'])); ?>">
 <?php       foreach ($grupo['contas'] as $con_id => $rotulo) { ?>
-	          <option value="<?php echo((int)$con_id); ?>"><?php echo(h($do_nucleo ? 'Na conta do seu ' . $rotulo : $rotulo)); ?></option>
+	          <option value="<?php echo((int)$con_id); ?>"<?php echo(isset($confirma[(int)$con_id]) ? ' data-confirma="' . h($confirma[(int)$con_id]) . '"' : ''); ?>><?php echo(h($do_nucleo ? 'Na conta do seu ' . $rotulo : $rotulo)); ?></option>
 <?php       } ?>
 	        </optgroup>
 <?php     } ?>
@@ -124,6 +126,7 @@ function formulario_de_informar($anexa, $destinos = null)
 	  </div>
 	</form>
 <?php
+	script_confirma_destino();
 }
 
 

@@ -2400,6 +2400,72 @@ if (!defined('LIMITE_AVISOS_AGUARDANDO'))  define('LIMITE_AVISOS_AGUARDANDO', 5)
 if (!defined('AVISOS_DECIDIDOS_NA_LISTA')) define('AVISOS_DECIDIDOS_NA_LISTA', 10);
 
 
+// A CONFIRMAÇÃO DO DESTINO (09/12/2026, a pedido da coordenação): numa conta que se confunde com a do núcleo, a tela
+// pergunta antes de enviar um pagamento de cestante. O caso que a criou: a conta de uma pessoa na Rede e a conta do
+// núcleo dela estão em nome da mesma titular, e vários pagamentos foram parar na conta da Rede por engano.
+//
+// QUEM LIGA É UM TEXTO INTERNO, e não o código: 'txt_confirma_destino_<con_id da conta>_<nuc_id do núcleo>'. Existindo e
+// não vazio, a pergunta aparece com as palavras dele quando um cestante daquele núcleo escolhe aquela conta (no aviso,
+// na aprovação e no Registrar). O texto fica no banco porque leva o nome da titular, e o código vai para um repositório
+// público; e quem cuida do sistema muda as palavras sem deploy. Texto em HTML vira texto puro: a pergunta é uma
+// janela do navegador.
+//
+// CONTRATO: array((int)con_id => texto da pergunta); vazio quando o núcleo não é id, não há texto, ou a consulta não
+// roda — sem pergunta, como antes.
+function confirmacoes_de_destino($nuc_id)
+{
+	$nuc = id_informado($nuc_id);
+	if (!$nuc) return array();
+
+	$sql = "SELECT txt_nome_curto, txt_conteudo_publicado, txt_modo_html FROM textos ";
+	$sql.= "WHERE txt_nome_curto REGEXP " . prep_para_bd('^txt_confirma_destino_[0-9]+_' . (int)$nuc . '$');
+	$res = executa_sql($sql);
+	if (!$res) return array();
+
+	$saida = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		if (!preg_match('/^txt_confirma_destino_(\d+)_\d+$/', (string)$r['txt_nome_curto'], $m)) continue;
+		$t = (string)$r['txt_conteudo_publicado'];
+		if ((int)$r['txt_modo_html'])
+		{
+			$t = preg_replace('#<br\s*/?>|</p>|</div>|</li>#i', "\n", $t);
+			$t = html_entity_decode(strip_tags($t), ENT_QUOTES, 'UTF-8');
+		}
+		$t = preg_replace("/[ \t]+/u", ' ', str_replace("\r", '', $t));
+		$t = trim(preg_replace("/ *\n */u", "\n", preg_replace("/\n{2,}/u", "\n", $t)));
+		if ($t !== '') $saida[(int)$m[1]] = $t;
+	}
+
+	return $saida;
+}
+
+
+// O SCRIPT DA PERGUNTA, uma vez por página: na fase de CAPTURA do envio, antes de qualquer outro script da página (o
+// Registrar, a aprovação e o aviso enviam por script, e o comprovante é lido antes de enviar). Opção escolhida com
+// data-confirma pergunta; "Cancelar" barra o envio inteiro, e nada sai.
+function script_confirma_destino()
+{
+	static $feito = false;
+	if ($feito) return;
+	$feito = true;
+?>
+<script>
+document.addEventListener("submit", function (ev) {
+  var f = ev.target;
+  if (!f || !f.querySelectorAll) return;
+  var sels = f.querySelectorAll("select");
+  for (var i = 0; i < sels.length; i++) {
+    var o = sels[i].selectedIndex >= 0 ? sels[i].options[sels[i].selectedIndex] : null;
+    var msg = o ? o.getAttribute("data-confirma") : null;
+    if (msg && !window.confirm(msg)) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); return; }
+  }
+}, true);
+</script>
+<?php
+}
+
+
 // O DESTINO DE QUEM INFORMA (05/12/2026): a lista de contas_de_destino_por_grupo() com o núcleo do cadastro da
 // pessoa em foco, sem os outros núcleos — o cestante paga ao núcleo dele, à Rede, a um produtor, ou paga uma
 // despesa da Rede (a conta de passagem). Mesma ordem da lista de quem aprova.

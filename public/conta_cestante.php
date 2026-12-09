@@ -230,7 +230,8 @@
 	  <noscript>
 	    <div class="alert alert-warning">Informar pagamento precisa de JavaScript.</div>
 	  </noscript>
-<?php formulario_de_informar(comprovantes_ligados(), destinos_do_informe($_SESSION['usr.id'])); ?>
+<?php formulario_de_informar(comprovantes_ligados(), destinos_do_informe($_SESSION['usr.id']),
+                             confirmacoes_de_destino(isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : null)); ?>
 <?php fecha_quadro_recolhivel('ip-quadro'); ?>
 	</div>
 
