@@ -8155,6 +8155,35 @@ verifica("fila do Drive: consulta que falha devolve null, nas duas tabelas", $fd
 $fonte_fd = @file_get_contents("/var/www/html/fila_do_drive.inc.php");
 verifica("fila do Drive: a leitura nao carrega o conteudo dos arquivos",
     is_string($fonte_fd) && strpos($fonte_fd, 'cpt_conteudo') === false && strpos($fonte_fd, 'cdl_conteudo') === false);
+
+// A PÁGINA DA FILA: o que mostra_fila_do_drive() imprime, para a fila que não foi lida, a vazia e uma com de tudo — e o
+// texto que vem do banco ou do Google sai escapado.
+echo "\nfila do Drive: a pagina\n";
+$tem_mf = function_exists('mostra_fila_do_drive');
+$html_fd = function ($fila) use ($tem_mf) { if (!$tem_mf) return ''; ob_start(); mostra_fila_do_drive($fila); return ob_get_clean(); };
+$h_nulo  = $html_fd(null);
+$h_vazio = $html_fd(array('esperando' => array(), 'aprovacao' => array(), 'fora' => array()));
+$it_fd = array('origem' => 'cestante', 'id' => 77, 'pasta' => 'cestantes', 'nucleo' => null, 'quem' => '<script>alert(1)</script>',
+               'anexado_pelo_nucleo' => true, 'valor' => 80.0, 'pago_em' => '2026-12-05', 'desde' => '2026-12-05 14:10:00',
+               'tentativas' => 2, 'erro' => '<b>sem resposta</b>', 'atrasado' => true);
+$h_um = $html_fd(array('esperando' => array($it_fd),
+                       'aprovacao' => array(array('nucleo' => null, 'n' => 3, 'desde' => '2026-12-08 11:44:00')),
+                       'fora' => array(array('origem' => 'lancamento', 'id' => 55, 'motivo' => 'lançamento não existe'))));
+verifica("pagina: consulta que falhou diz que nao leu, sem numeros e sem 'nenhum'",
+    strpos($h_nulo, 'Não foi possível ler a fila do Drive.') !== false && strpos($h_nulo, 'Nenhum comprovante') === false
+    && !preg_match('/\d+ esperando/', $h_nulo));
+verifica("pagina: fila vazia diz que nao ha nada esperando", strpos($h_vazio, 'Nenhum comprovante esperando o Drive.') !== false);
+verifica("pagina: nome e erro saem escapados",
+    strpos($h_um, '&lt;script&gt;alert(1)&lt;/script&gt;') !== false && strpos($h_um, '<script>alert(1)') === false
+    && strpos($h_um, '&lt;b&gt;sem resposta&lt;/b&gt;') !== false);
+verifica("pagina: resumo com quantos, o mais antigo e as falhas",
+    strpos($h_um, '1 esperando o Drive · o mais antigo desde 05/12 14:10 · 1 com falha') !== false);
+verifica("pagina: atrasado em destaque, anexado pelo nucleo e o numero do aviso",
+    strpos($h_um, '<tr class="warning">') !== false && strpos($h_um, 'anexado pelo núcleo') !== false && strpos($h_um, 'aviso 77') !== false);
+verifica("pagina: aprovacao por nucleo, sem nucleo nao some",
+    strpos($h_um, '3 de cestante esperam a aprovação do núcleo') !== false && strpos($h_um, 'sem núcleo 3 (desde 08/12)') !== false);
+verifica("pagina: fora da regra em vermelho, com o numero e o motivo",
+    strpos($h_um, '1 cópia(s) fora da regra') !== false && strpos($h_um, 'lançamento 55: lançamento não existe') !== false);
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

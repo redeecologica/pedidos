@@ -182,3 +182,87 @@ function fila_do_drive()
 
 	return array('esperando' => $esperando, 'aprovacao' => $aprovacao, 'fora' => $fora);
 }
+
+
+// A PÁGINA DA FILA (comprovantes_drive.php), abaixo do título: o resumo, os que esperam a aprovação do núcleo, os fora da
+// regra e a tabela dos que esperam o Drive, da espera mais antiga para a mais nova. Só mostra: sem botão e sem link para
+// o arquivo. Todo texto que vem do banco ou do Google sai por h().
+//
+// A FILA QUE NÃO FOI LIDA (null) diz só isso, sem número nenhum: uma lista vazia por erro pareceria "nada pendente".
+//
+// CONTRATO: imprime. $fila é o que fila_do_drive() devolve.
+function mostra_fila_do_drive($fila)
+{
+	if (!is_array($fila) || !isset($fila['esperando'], $fila['aprovacao'], $fila['fora']))
+	{
+		echo '<div class="alert alert-danger">Não foi possível ler a fila do Drive.</div>';
+		return;
+	}
+	$esperando = $fila['esperando'];
+	$aprovacao = $fila['aprovacao'];
+	$fora      = $fila['fora'];
+	$data_hora = function ($dt) { $t = strtotime((string)$dt); return $t ? date('d/m H:i', $t) : ''; };
+	$dia       = function ($dt) { $t = strtotime((string)$dt); return $t ? date('d/m', $t) : ''; };
+	$numero    = function ($origem, $id) { return ($origem === 'lancamento' ? 'lançamento ' : 'aviso ') . (int)$id; };
+
+	echo '<p class="text-muted">Cópias guardadas no banco até a passada da madrugada levá-las ao Drive. Em destaque, as '
+	   . 'atrasadas: 2 falhas ou mais de ' . (int)DIAS_PARA_O_ENVIO . ' dias.</p>';
+
+	if (count($esperando))
+	{
+		$com_falha = 0;
+		$mais_antigo = null;
+		foreach ($esperando as $i)
+		{
+			if ((int)$i['tentativas'] > 0) $com_falha++;
+			if ($mais_antigo === null || strcmp((string)$i['desde'], $mais_antigo) < 0) $mais_antigo = (string)$i['desde'];
+		}
+		echo '<p><strong>' . h(count($esperando) . ' esperando o Drive · o mais antigo desde ' . $data_hora($mais_antigo)
+		   . ' · ' . $com_falha . ' com falha') . '</strong></p>';
+	}
+	else echo '<p><strong>Nenhum comprovante esperando o Drive.</strong></p>';
+
+	// Os de cestante que ainda dependem da aprovação do núcleo: não são atraso do Drive, e ficam à parte, por núcleo.
+	if (count($aprovacao))
+	{
+		$m = 0;
+		$partes = array();
+		foreach ($aprovacao as $a)
+		{
+			$m += (int)$a['n'];
+			$partes[] = ($a['nucleo'] === null ? 'sem núcleo' : $a['nucleo']) . ' ' . (int)$a['n'] . ' (desde ' . $dia($a['desde']) . ')';
+		}
+		echo '<p class="text-muted">' . h($m . ' de cestante ' . ($m === 1 ? 'espera' : 'esperam') . ' a aprovação do núcleo: '
+		   . implode(', ', $partes) . '.') . '</p>';
+	}
+
+	if (count($fora))
+	{
+		echo '<div class="alert alert-danger"><p>' . count($fora) . ' cópia(s) fora da regra:</p><ul>';
+		foreach ($fora as $f) echo '<li>' . h($numero($f['origem'], $f['id']) . ': ' . $f['motivo']) . '</li>';
+		echo '</ul><p class="small">Não deviam existir: recusar, cancelar e gravar o link apagam a cópia, e excluir o '
+		   . 'lançamento a leva junto.</p></div>';
+	}
+
+	if (!count($esperando)) return;
+
+	$pastas = array('cestantes' => 'cestantes', 'nucleos' => 'núcleos', 'rede' => 'Rede');
+	echo '<div class="table-responsive"><table class="table table-condensed table-striped">';
+	echo '<thead><tr><th>Pasta</th><th>Núcleo</th><th>Quem / o que foi</th><th class="text-right">Valor</th><th>Pago em</th>'
+	   . '<th>Espera desde</th><th class="text-right">Tent.</th><th>Último erro</th><th>Número</th></tr></thead><tbody>';
+	foreach ($esperando as $i)
+	{
+		echo !empty($i['atrasado']) ? '<tr class="warning">' : '<tr>';
+		echo '<td>' . h(isset($pastas[$i['pasta']]) ? $pastas[$i['pasta']] : $i['pasta']) . '</td>';
+		echo '<td>' . ($i['nucleo'] === null ? '—' : h($i['nucleo'])) . '</td>';
+		echo '<td>' . h($i['quem']) . (!empty($i['anexado_pelo_nucleo']) ? '<br><small class="text-muted">anexado pelo núcleo</small>' : '') . '</td>';
+		echo '<td class="text-right" style="white-space:nowrap;">R$ ' . h(formata_moeda((float)$i['valor'])) . '</td>';
+		echo '<td>' . h($dia($i['pago_em'])) . '</td>';
+		echo '<td style="white-space:nowrap;">' . h($data_hora($i['desde'])) . '</td>';
+		echo '<td class="text-right">' . (int)$i['tentativas'] . '</td>';
+		echo '<td>' . ($i['erro'] !== null ? '<small>' . h($i['erro']) . '</small>' : '') . '</td>';
+		echo '<td style="white-space:nowrap;">' . h($numero($i['origem'], $i['id'])) . '</td>';
+		echo '</tr>';
+	}
+	echo '</tbody></table></div>';
+}

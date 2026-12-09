@@ -21,6 +21,15 @@
 
 <hr/>
 
+<h4>Comprovantes</h4>
+
+<a href="comprovantes_drive.php">Comprovantes esperando o Drive</a>
+<p class="small text-muted" style="margin-top:4px;">
+  As cópias guardadas no banco até a passada da madrugada levá-las ao Drive: de cestante, de núcleo e da Rede.
+</p>
+
+<hr/>
+
 <h4>Permissões</h4>
 
 <a href="permissoes.php">Administrar permissões</a>
