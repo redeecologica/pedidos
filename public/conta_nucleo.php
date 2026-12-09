@@ -115,7 +115,9 @@
 
       $ok = $data && edita_despesa_do_nucleo(request_get("tra_id", ""), $data, $valor,
                 request_get("cd_categoria", ""), request_get("cd_favorecido", ""),
-                request_get("cd_historico", ""), request_get("cd_comprovante", ""),
+                request_get("cd_historico", ""),
+                // sem o campo (o formulário mostrava a marca do anexado), null: o comprovante gravado não é tocado
+                isset($_POST['cd_comprovante']) ? request_get("cd_comprovante", "") : null,
                 request_get("cd_provisorio", "") === "1");
 
       adiciona_mensagem_status($ok ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
@@ -188,8 +190,10 @@
       $sem_descricao_cr = ($tipo === 'custo_rede')
                        && trim((is_string($hist_mv) || is_int($hist_mv)) ? (string)$hist_mv : '') === '';
 
+      // o anexo bom que se perde porque o lançamento foi recusado por outro motivo: o rascunho volta, o arquivo não
+      $perdeu_anexo = (!$tra && $anexo && !$anexo_recusado) ? " O arquivo anexado não foi guardado: anexe-o de novo." : "";
       adiciona_mensagem_status($tra ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO,
-          $tra ? ($anexo ? "Lançamento registrado. O comprovante vai ao Drive esta noite." : "Lançamento registrado.")
+          ($tra ? ($anexo ? "Lançamento registrado. O comprovante vai ao Drive esta noite." : "Lançamento registrado.")
                : ($anexo_recusado
                    ? "Não registrado. " . ((isset($anexo['erro']) && is_string($anexo['erro']) && $anexo['erro'] !== '')
                                            ? $anexo['erro'] : "Mande uma foto ou o PDF do comprovante.")
@@ -199,7 +203,7 @@
                    : ($sem_descricao_cr
                        ? "Não registrado. Custo da Rede pago pelo núcleo: escreva na descrição o que foi pago."
                        : "Não foi possível registrar. Confira a data, o valor, a conta de destino"
-                       . " e — se for despesa — a categoria."))));
+                       . " e — se for despesa — a categoria.")))) . $perdeu_anexo);
 
       // O POST-redirect-GET existe para um F5 não relançar — numa tela de dinheiro
       // isso não é incômodo, é dano. Mas RECUSA não gravou nada, então não há reenvio

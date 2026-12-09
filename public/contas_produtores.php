@@ -74,7 +74,7 @@
                                     ? $anexo['erro'] : "Mande uma foto ou o PDF do comprovante.")
             : ($tra ? "Pagamento lançado na conta do produtor." . ($anexo ? " O comprovante vai ao Drive esta noite." : "")
                     : "Não foi possível lançar o pagamento. Confira a data, o valor, o produtor"
-                    . " e a conta de origem."));
+                    . " e a conta de origem." . ($anexo ? " O arquivo anexado não foi guardado: anexe-o de novo." : "")));
 
       // POST-redirect-GET: volta para o mês em que se estava, e um F5 não repete o
       // pagamento — que aqui seria pagar duas vezes.
@@ -373,10 +373,11 @@
                 // engano é justamente quem não achou o registro. Opcional — pagamento em
                 // dinheiro não tem link, e exigir um faria inventar.
               ?>
-              <label for="pg_comprovante">Comprovante</label>
-              <input type="text" id="pg_comprovante" name="comprovante" class="form-control" maxlength="300"
+              <?php $id_comp = 'pg_comprovante_' . (int)$f['forn_id'];   // um por produtor: os formulários estão todos na página ?>
+              <label for="<?php echo(h($id_comp)); ?>">Comprovante</label>
+              <input type="text" id="<?php echo(h($id_comp)); ?>" name="comprovante" class="form-control" maxlength="300"
                      placeholder="link do comprovante, ou como identificá-lo" />
-              <?php campo_de_anexo('pg_comprovante');   // ou a foto ou o PDF, que vai ao Drive à noite (09/12/2026) ?>
+              <?php campo_de_anexo($id_comp);   // ou a foto ou o PDF, que vai ao Drive à noite (09/12/2026) ?>
             </div>
             <div class="col-sm-3" style="padding-top:24px;">
               <button class="btn btn-success" type="submit">

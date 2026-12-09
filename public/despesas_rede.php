@@ -88,6 +88,7 @@
                 ? "Não registrado. " . ((isset($anexo['erro']) && is_string($anexo['erro']) && $anexo['erro'] !== '')
                                         ? $anexo['erro'] : "Mande uma foto ou o PDF do comprovante.")
                 : (!$tra ? "Não foi possível lançar. Confira a data, o valor, a área, a conta de origem e a regra de rateio."
+                           . ($anexo ? " O arquivo anexado não foi guardado: anexe-o de novo." : "")
                     : (campo("regra") === "fundo"
                        ? "Despesa lançada, sem rateio: sai do fundo de reserva."
                        : "Despesa lançada e rateada. Confira o rateio antes de fechar o mês.")
@@ -130,7 +131,8 @@
           $ok = ($sugerido === null) ? false
               : edita_despesa_da_rede(campo("tra_id"), $data,
                     campo("categoria"), $valor, campo("origem"), campo("historico"), $sugerido,
-                    campo("comprovante"),
+                    // sem o campo (o formulário mostrava a marca do anexado), null: o comprovante gravado não é tocado
+                    isset($_POST['comprovante']) ? campo("comprovante") : null,
                     // depois do prazo a caixa não aparece: null deixa a marca como está
                     correcao_livre() ? (campo("provisorio") === "1") : null);
 

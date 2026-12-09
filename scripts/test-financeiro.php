@@ -7987,6 +7987,44 @@ verifica("o aviso no topo: quantos e o ultimo erro; nada sem atraso; e o aviso d
 verifica("a marca do comprovante que espera a noite",
     $tem_at7 && strpos(marca_de_comprovante_esperando(), 'anexado, vai ao Drive à noite') !== false
     && strpos(marca_de_comprovante_esperando(), 'glyphicon-paperclip') !== false);
+echo "\ncomprovante do lancamento: a revisao final\n";
+// 1. VÁRIOS CAMPOS NA MESMA PÁGINA (A Pagar Produtores tem um formulário escondido por produtor): o arquivo vai dentro
+//    do botão, sem id nem for, e o campo de texto é achado dentro do próprio formulário — ids repetidos não desviam
+//    o arquivo para o formulário do primeiro produtor.
+ob_start(); if ($tem_ca5) campo_de_anexo('pg_comprovante_101', true); $h_rf = ob_get_clean();
+verifica("o campo de anexo: o arquivo dentro do proprio botao, sem id e sem for",
+    preg_match('/<label[^>]*cda-anexar[^>]*>\s*<input type="file"[^>]*>/', $h_rf) === 1 && strpos($h_rf, ' for="') === false
+    && preg_match('/<input type="file"[^>]*\sid=/', $h_rf) === 0, $h_rf);
+// 2. A CORREÇÃO QUE CHEGA SEM O CAMPO (o formulário aberto antes da noite mostrava a marca, e foi salvo depois que o link
+//    entrou): comprovante null mantém o gravado; vazio ('') continua apagando.
+$d_rf = $tem_cl ? lanca_com_comprovante($despesa_cl('2026-11-26 10:00:00', 14.00), 'nucleos', $nuc_cl, $anexo_cl) : null;
+$r_rf = $tem_cl ? lanca_com_comprovante(function () use ($con_rede_cl) {
+    return lanca_despesa_da_rede('2026-11-26', 'sistemas', 15.00, $con_rede_cl, 'despesa da revisao', array(), null, false);
+}, 'rede', null, $anexo_cl) : null;
+$link_rf = 'https://drive.google.com/file/d/revisao/view';
+$g1_rf = $tem_pl ? grava_envio_do_lancamento($d_rf, $link_rf) : null;
+$g2_rf = $tem_pl ? grava_envio_do_lancamento($r_rf, $link_rf) : null;
+$c1_rf = $d_rf ? edita_despesa_do_nucleo($d_rf, '2026-11-26', 14.50, 'passagens', '', 'corrigida depois da noite', null, false, '2026-12-01') : false;
+$c2_rf = $r_rf ? edita_despesa_da_rede($r_rf, '2026-11-26', 'sistemas', 15.50, $con_rede_cl, 'corrigida depois da noite', array(), null, false, '2026-12-01') : false;
+verifica("correcao sem o campo, depois que o link entrou: o link fica, e o resto da correcao vale",
+    is_array($g1_rf) && $g1_rf['ok'] && is_array($g2_rf) && $g2_rf['ok'] && $c1_rf && $c2_rf
+    && $tra_de($d_rf, 'tra_comprovante') === $link_rf && $tra_de($r_rf, 'tra_comprovante') === $link_rf
+    && $tra_de($d_rf, 'tra_historico') === 'corrigida depois da noite' && $tra_de($r_rf, 'tra_historico') === 'corrigida depois da noite',
+    var_export(array($tra_de($d_rf, 'tra_comprovante'), $tra_de($r_rf, 'tra_comprovante')), true));
+$c3_rf = $d_rf ? edita_despesa_do_nucleo($d_rf, '2026-11-26', 14.50, 'passagens', '', 'corrigida depois da noite', '', false, '2026-12-01') : false;
+verifica("e vazio ainda apaga, gravando NULL", $c3_rf && $tra_de($d_rf, 'tra_comprovante') === null);
+// 3. A LISTA DE LANÇAMENTOS QUE NÃO CARREGA não segura os comprovantes de cestante: a passada os leva e avisa da falha.
+//    A sombra (TEMPORARY TABLE, sem COMMIT implícito) quebra só a consulta dos lançamentos, e cai antes das asserções.
+$como_pi($fin_pa, $nuc_pa, array(PAP_RESP_FINANCAS_NUCLEO));
+$Q3 = $aprovado_c(33.00, 33.00, '2026-11-28', "NOW() - INTERVAL 30 MINUTE");
+sessao_de_teste(array(PAP_BETA_TESTER, PAP_RESP_FINANCAS), $nuc_cl);
+executa_sql("CREATE TEMPORARY TABLE comprovantes_de_lancamentos (x int) ENGINE=InnoDB");
+$envios_l = array();
+$r_sombra = $tem_pl ? processa_comprovantes(50, $falso_l(3)) : null;
+executa_sql("DROP TEMPORARY TABLE comprovantes_de_lancamentos");
+verifica("lista de lancamentos que nao carrega: os de cestante vao assim mesmo, e a passada diz que a lista falhou",
+    is_array($r_sombra) && !empty($r_sombra['lancamentos_falhou']) && $r_sombra['enviados'] >= 1
+    && $pin_de($Q3['pin'], 'pin_drive') !== null, json_encode($r_sombra));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

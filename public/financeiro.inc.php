@@ -3476,16 +3476,19 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 		$v = (is_string($v) || is_int($v)) ? trim((string)$v) : '';
 		return mb_substr($v, 0, $max, 'UTF-8');
 	};
+	$mantem_comprovante = ($comprovante === null);
 	$favorecido  = $texto($favorecido, 120);
 	$historico   = $texto($historico, 200);
 	$comprovante = $texto($comprovante, 300);
 	if ($historico === '') $historico = $categorias[$categoria];   // o rótulo padrão do lançamento
 
-	// COM CÓPIA ESPERANDO A NOITE (comprovante anexado, 09/12/2026), o comprovante gravado fica: o link do Drive só entra
-	// em campo vazio, e um texto digitado agora o deixaria de fora. Consulta que não roda segue como se não esperasse — a
-	// volta do link anota o conflito, que vira aviso de atraso (lancamentos_com_comprovante_esperando()).
+	// O COMPROVANTE NÃO É TOCADO (09/12/2026) quando a correção não o traz (null: o campo não veio, porque o formulário
+	// mostrava a marca do anexado) ou quando a cópia anexada ainda espera a noite. Fica fora do SET, e não regravado com o
+	// valor lido antes: assim um formulário aberto antes da passada e salvo depois dela não apaga o link que a noite pôs.
+	// Vazio ('') continua apagando. Consulta que não roda segue como se não esperasse — a volta do link anota o conflito,
+	// que vira aviso de atraso (lancamentos_com_comprovante_esperando()).
 	$esperando = lancamentos_com_comprovante_esperando(array($tra_id));
-	if (is_array($esperando) && isset($esperando[$tra_id])) $comprovante = trim((string)$retrato['transacao']['tra_comprovante']);
+	if (is_array($esperando) && isset($esperando[$tra_id])) $mantem_comprovante = true;
 
 	$usr = isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0;
 	if ((!is_string($usr) && !is_int($usr)) || !ctype_digit((string)$usr)) $usr = 0;
@@ -3502,7 +3505,7 @@ function edita_despesa_do_nucleo($tra_id, $dt, $valor, $categoria, $favorecido, 
 		$sql.= "tra_categoria = " . prep_para_bd($categoria) . ", ";
 		$sql.= "tra_favorecido = " . ($favorecido === '' ? "NULL" : prep_para_bd($favorecido)) . ", ";
 		$sql.= "tra_historico = " . prep_para_bd($historico) . ", ";
-		$sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
+		if (!$mantem_comprovante) $sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
 		$sql.= "tra_provisorio = " . ($provisorio ? "1" : "0") . ", ";
 		$sql.= "tra_usr_alteracao = " . prep_para_bd((int)$usr) . ", tra_dt_alteracao = NOW() ";
 		$sql.= "WHERE tra_id = " . prep_para_bd($tra_id);
@@ -5526,17 +5529,20 @@ function edita_despesa_da_rede($tra_id, $dt, $categoria, $valor, $con_origem, $h
 	// O comprovante costuma chegar DEPOIS da despesa, e é por aqui que ele entra. Vazio
 	// grava NULL, e não string vazia: "ainda não veio" e "veio em branco" seriam a mesma
 	// coisa na tela, mas só a primeira é verdade.
+	$mantem_comprovante = ($comprovante === null);
 	$comprovante = (is_string($comprovante) || is_int($comprovante)) ? trim((string)$comprovante) : '';
 
-	// COM CÓPIA ESPERANDO A NOITE (comprovante anexado, 09/12/2026), o comprovante gravado fica: o link do Drive só entra
-	// em campo vazio, e um texto digitado agora o deixaria de fora. Consulta que não roda segue como se não esperasse — a
-	// volta do link anota o conflito, que vira aviso de atraso (lancamentos_com_comprovante_esperando()).
+	// O COMPROVANTE NÃO É TOCADO (09/12/2026) quando a correção não o traz (null: o campo não veio, porque o formulário
+	// mostrava a marca do anexado) ou quando a cópia anexada ainda espera a noite. Fica fora do SET, e não regravado com o
+	// valor lido antes: assim um formulário aberto antes da passada e salvo depois dela não apaga o link que a noite pôs.
+	// Vazio ('') continua apagando. Consulta que não roda segue como se não esperasse — a volta do link anota o conflito,
+	// que vira aviso de atraso (lancamentos_com_comprovante_esperando()).
 	$esperando = lancamentos_com_comprovante_esperando(array($tra_id));
-	if (is_array($esperando) && isset($esperando[$tra_id])) $comprovante = trim((string)$retrato['transacao']['tra_comprovante']);
+	if (is_array($esperando) && isset($esperando[$tra_id])) $mantem_comprovante = true;
 
 	$sql = "UPDATE transacoes SET tra_dt = " . prep_para_bd($dt) . ", ";
 	$sql.= "tra_historico = " . prep_para_bd(trim((string)$historico)) . ", ";
-	$sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
+	if (!$mantem_comprovante) $sql.= "tra_comprovante = " . ($comprovante === '' ? "NULL" : prep_para_bd($comprovante)) . ", ";
 	$sql.= "tra_categoria = " . prep_para_bd($categoria) . ", ";
 	// null = "deixe a marca como está": depois do prazo a caixa some do formulário, e uma correção
 	// que não a mostrou não pode apagar o "não confirmado" que ficou.

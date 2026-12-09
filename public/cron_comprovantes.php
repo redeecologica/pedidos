@@ -41,10 +41,15 @@ if ($simulacao || !$ligado)
 {
 	$lista = comprovantes_a_enviar();
 	// os comprovantes de lançamento do núcleo e da Rede (09/12/2026), com o que sobra do limite, como na passada
-	$lanc  = ($lista === null) ? null : comprovantes_de_lancamentos_a_enviar(max(0, COMPROVANTES_POR_PASSADA - count($lista)));
-	if ($lista === null || $lanc === null) {
+	if ($lista === null) {
 		fwrite(STDERR, "cron_comprovantes: não foi possível ler a lista dos comprovantes.\n");
 		exit(1);
+	}
+	$lanc = comprovantes_de_lancamentos_a_enviar(max(0, COMPROVANTES_POR_PASSADA - count($lista)));
+	$lanc_falhou = ($lanc === null);
+	if ($lanc_falhou) {   // não segura a lista dos cestantes
+		fwrite(STDERR, "cron_comprovantes: não foi possível ler a lista dos comprovantes de lançamento.\n");
+		$lanc = array();
 	}
 	if ($simulacao) {
 		if (!$ligado) echo "(DRIVE_SCRIPT_URL ou DRIVE_SCRIPT_SEGREDO vazias no settings.php: a passada de verdade não enviaria nada)\n";
@@ -59,7 +64,7 @@ if ($simulacao || !$ligado)
 			   . $n['base'] . "/" . ($n['nucleo'] !== null ? $n['nucleo'] . "/" : "") . $n['mes'] . "/" . $n['nome'] . "\n";
 		}
 		echo (count($lista) + count($lanc)) . " comprovante(s) nesta passada.\n";
-		exit(0);
+		exit($lanc_falhou ? 1 : 0);
 	}
 	if (count($lista) + count($lanc)) {
 		fwrite(STDERR, "cron_comprovantes: DRIVE_SCRIPT_URL ou DRIVE_SCRIPT_SEGREDO vazias no settings.php, e "
@@ -77,9 +82,11 @@ if ($r === null) {
 foreach ($r['falhas'] as $f)
 	fwrite(STDERR, "cron_comprovantes: o comprovante " . (isset($f['tra_id']) ? "do lançamento " . $f['tra_id'] : "do aviso " . $f['pin_id'])
 	             . " não foi para o Drive: " . $f['erro'] . "\n");
+if (!empty($r['lancamentos_falhou']))
+	fwrite(STDERR, "cron_comprovantes: não foi possível ler a lista dos comprovantes de lançamento; os de cestante foram.\n");
 if (!empty($r['lancamentos_adiados']))
 	fwrite(STDERR, "cron_comprovantes: o script do Drive não confirmou a versão 3; os comprovantes de lançamento esperam.\n");
 if ($r['parou'])
 	fwrite(STDERR, "cron_comprovantes: " . FALHAS_SEGUIDAS_PARA_PARAR . " falhas seguidas; a passada parou, e o resto fica para a noite seguinte.\n");
 
-exit((count($r['falhas']) || !empty($r['lancamentos_adiados'])) ? 1 : 0);
+exit((count($r['falhas']) || !empty($r['lancamentos_adiados']) || !empty($r['lancamentos_falhou'])) ? 1 : 0);

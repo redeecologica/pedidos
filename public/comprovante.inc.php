@@ -336,9 +336,10 @@ function campo_de_anexo($id_texto, $ligado = null)
 	echo('<div class="cda-anexo" data-texto="' . h($id) . '" style="margin-top:6px;">');
 	echo('<input type="hidden" name="anexo_tipo" value="" class="cda-tipo" />');
 	echo('<input type="hidden" name="anexo" value="" class="cda-conteudo" />');
-	echo('<input type="file" id="' . h($id) . '-arq" class="cda-arquivo sr-only" accept="image/*,application/pdf"'
-	   . ' aria-label="anexar o comprovante: foto ou PDF" />');
-	echo('<label for="' . h($id) . '-arq" class="btn btn-default btn-sm cda-anexar" title="foto ou PDF, até 2 MB; vai ao Drive à noite">'
+	// o arquivo DENTRO do botão, sem id nem for: A Pagar Produtores tem um formulário (escondido) por produtor na mesma
+	// página, e um id repetido faria o botão de um produtor abrir o arquivo do primeiro
+	echo('<label class="btn btn-default btn-sm cda-anexar" title="foto ou PDF, até 2 MB; vai ao Drive à noite">'
+	   . '<input type="file" class="cda-arquivo sr-only" accept="image/*,application/pdf" aria-label="anexar o comprovante: foto ou PDF" />'
 	   . '<i class="glyphicon glyphicon-paperclip" aria-hidden="true"></i> <span class="cda-nome">anexar foto ou PDF</span></label> ');
 	echo('<button type="button" class="btn btn-link btn-sm cda-tirar hidden">tirar</button>');
 	echo(' <small class="text-danger cda-erro" role="alert"></small>');
@@ -364,7 +365,9 @@ function script_do_campo_de_anexo()
       if (!arq.classList || !arq.classList.contains("cda-arquivo")) return;
       var c = campo(arq); if (!c) return;
       var tem = !!(arq.files && arq.files.length);
-      var texto = document.getElementById(c.getAttribute("data-texto"));
+      // o campo de texto do MESMO formulário: a página pode ter vários, com o mesmo id
+      var form = c.closest("form"), id_texto = c.getAttribute("data-texto");
+      var texto = form ? form.querySelector('[id="' + id_texto + '"]') : document.getElementById(id_texto);
       c.querySelector(".cda-nome").textContent = tem ? arq.files[0].name : "anexar foto ou PDF";
       c.querySelector(".cda-tirar").classList.toggle("hidden", !tem);
       c.querySelector(".cda-erro").textContent = "";
@@ -823,15 +826,20 @@ function grava_envio_ao_drive($pin, $url)
 // antigo não os põe na pasta dos cestantes. O de cestante não muda: vai sem base, e as duas versões o guardam no mesmo
 // lugar.
 //
+// A LISTA DE LANÇAMENTOS QUE NÃO CARREGA não segura os de cestante, que já estão no ar: eles vão, e a passada diz que a
+// lista falhou ('lancamentos_falhou'), para o cron avisar.
+//
 // CONTRATO: array('enviados' => int, 'falhas' => lista de array('pin_id', 'erro') ou array('tra_id', 'erro'), 'parou' =>
 // bool — três falhas seguidas encerraram a passada antes do fim —, 'lancamentos_adiados' => bool — havia comprovante de
-// lançamento e a sonda não confirmou a versão 3); null quando uma das listas não carrega, e aí nada vai.
+// lançamento e a sonda não confirmou a versão 3 —, 'lancamentos_falhou' => bool — a lista dos lançamentos não carregou);
+// null quando a lista dos cestantes não carrega, e aí nada vai.
 function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null)
 {
 	$lista = comprovantes_a_enviar($limite);
 	if ($lista === null) return null;
 	$lancamentos = comprovantes_de_lancamentos_a_enviar(max(0, (int)$limite - count($lista)));
-	if ($lancamentos === null) return null;
+	$lanc_falhou = ($lancamentos === null);
+	if ($lanc_falhou) $lancamentos = array();
 	if ($envia === null) $envia = 'envia_ao_drive';
 
 	$enviados = 0;
@@ -903,7 +911,8 @@ function processa_comprovantes($limite = COMPROVANTES_POR_PASSADA, $envia = null
 			$seguidas++;
 		}
 
-	return array('enviados' => $enviados, 'falhas' => $falhas, 'parou' => $parou, 'lancamentos_adiados' => $adiados);
+	return array('enviados' => $enviados, 'falhas' => $falhas, 'parou' => $parou, 'lancamentos_adiados' => $adiados,
+	             'lancamentos_falhou' => $lanc_falhou);
 }
 
 
