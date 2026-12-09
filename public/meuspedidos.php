@@ -16,7 +16,7 @@
 ?>
     <div class="well well-sm hidden-print" id="saldo-do-dia">
 <?php if ($texto_saldo !== null) { ?>
-      Seu saldo hoje: <strong><?php echo(h($texto_saldo)); ?></strong> · <a href="conta_cestante.php"><?php echo(h($link_saldo)); ?></a>
+      Seu saldo hoje: <strong><?php echo(h($texto_saldo)); ?></strong> <small class="text-muted">(em teste)</small> · <a href="conta_cestante.php"><?php echo(h($link_saldo)); ?></a>
 <?php } else { ?>
       Consulte o seu saldo: <a href="conta_cestante.php"><?php echo(h($link_saldo)); ?></a>
 <?php } ?>
