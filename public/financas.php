@@ -4,8 +4,9 @@
   verifica_seguranca($_SESSION[PAP_RESP_FINANCAS]);
   top();
 
-  // A barra sai de abas_financeiras(), e não escrita aqui: são sete telas, e sete cópias
-  // da mesma barra divergem na primeira que alguém esquecer de atualizar.
+  // A barra sai de abas_financeiras(), e não escrita aqui: são seis telas, e seis cópias
+  // da mesma barra divergem na primeira que alguém esquecer de atualizar. A Confirmação
+  // Recebido final e A Pagar Produtores moram em Finanças Produtores desde 10/12/2026.
   //
   // UMA VERSÃO SÓ DESDE 05/12/2026. Quem não tinha Beta Tester via aqui a barra antiga, de
   // duas abas, e as instruções de antes do módulo; a versão antiga saiu, e quem chega a esta
@@ -18,9 +19,10 @@
       <div class="panel-body">
          <ul>
           <li>
-          <strong>Confirmação Recebido dos Produtores</strong> — registre o total que os
-          produtores entregaram. É a base do pagamento a eles, e o número que Finanças
-          confirma depois de ler as justificativas de divergência.
+          <strong>Confirmação Recebido e A Pagar Produtores</strong> — agora no menu ADM, em
+          <a href="recebimento.php?action=0&amp;recebimento=final">Finanças Produtores</a>. Lá
+          Finanças da Rede confirma o total que cada produtor entregou e registra os pagamentos;
+          Acompanhamento de Produtor e Responsável Finanças do Núcleo veem só para leitura.
           </li>
 
           <br>
@@ -29,12 +31,6 @@
           congelamento, na mesma tela. Enquanto o prazo não vence, os núcleos ainda anotam
           e corrigem; depois dele os números param, e aí se congela o que a chamada mexeu —
           o estoque de secos e o débito de cada cestante. Uma chamada por vez.
-          </li>
-          <br>
-          <li>
-          <strong>A Pagar Produtores</strong> — a quem a Rede deve, e quanto. Traz quem tem
-          conta aberta mesmo sem movimento no mês, porque quem espera não some da fila. É
-          daqui que se registra um pagamento já feito — o sistema anota, não transfere.
           </li>
           <br>
           <li>
