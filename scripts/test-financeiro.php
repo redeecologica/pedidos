@@ -8335,6 +8335,13 @@ $txt_cd = function ($nome, $conteudo, $html = 0) {
     insere("INSERT INTO textos (txt_modo_html, txt_nome_curto, txt_nome_completo, txt_conteudo_rascunho, txt_conteudo_publicado, txt_usr_atualizacao) VALUES ("
          . (int)$html . ", " . prep_para_bd($nome) . ", 'teste', " . prep_para_bd($conteudo) . ", " . prep_para_bd($conteudo) . ", 1)");
 };
+// TEXTOS É MyISAM: o rollback da suíte não o desfaz. Os textos deste teste (txt_nome_completo 'teste') se apagam
+// antes — os de rodadas antigas casariam quando os ids da suíte se repetem, e o teste falharia numa rodada e passaria
+// na outra — e depois do teste, para não deixar cinco linhas por rodada.
+$limpa_txt_cd = function () {
+    executa_sql("DELETE FROM textos WHERE txt_nome_completo = 'teste' AND txt_nome_curto LIKE 'txt\\_confirma\\_destino\\_%'");
+};
+$limpa_txt_cd();
 $txt_cd('txt_confirma_destino_' . $conA . '_' . (int)$nuc_cl, "Confere a conta A?\nMesmo?");
 $txt_cd('txt_confirma_destino_' . $conB . '_' . (int)$nuc_cl, '<p>Confere a <strong>conta B</strong>?</p>', 1);
 $txt_cd('txt_confirma_destino_' . $conA . '_' . (int)$nuc_pa, 'Do outro núcleo.');
@@ -8355,6 +8362,8 @@ verifica("informar: a conta com confirmacao leva o texto na opcao, so ela, e a p
     strpos($h_cd, 'value="' . $conA . '" data-confirma="Confere &quot;A&quot;?"') !== false
     && substr_count($h_cd, '" data-confirma="') === 1 && strpos($h_cd, 'getAttribute("data-confirma")') !== false,
     substr_count($h_cd, '" data-confirma="') . ' / conta A no html: ' . (strpos($h_cd, 'value="' . $conA . '"') !== false ? 'sim' : 'nao'));
+$limpa_txt_cd();   // os textos da confirmação do destino não ficam no banco (MyISAM)
+
 // MARGEM RECOMENDADA DO PRODUTOR (10/12/2026, a pedido da coordenação): a margem sobre a compra que a Rede põe no
 // preço de venda de um produtor (o frete que ela paga à parte). A conta da sugestão, o número do formulário e a
 // gravação no produtor.
