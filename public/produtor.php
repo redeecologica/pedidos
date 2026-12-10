@@ -98,11 +98,20 @@
 		}
 		
 		
-		// APLICAR A MARGEM RECOMENDADA aos produtos marcados no quadro (10/12/2026). Só por POST: um link não muda preço.
+		// APLICAR A MARGEM RECOMENDADA aos produtos marcados no quadro (10/12/2026). Só por POST, e só do próprio site: a
+		// página exige o papel (no topo), mas o sistema não tem token contra CSRF; a origem do envio passa pela mesma
+		// conferência do "Informar pagamento" (origem_do_proprio_site, em financeiro.inc.php).
 		if ($action == ACAO_EXIBIR_LEITURA && $_SERVER["REQUEST_METHOD"] === "POST" && request_get("o_que", "") === "aplicar_margem")
 		{
-			$am = aplica_margem_recomendada($forn_id, isset($_POST["prod_ids"]) ? $_POST["prod_ids"] : array());
-			adiciona_mensagem_status($am["ok"] ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $am["mensagem"]);
+			if (!origem_do_proprio_site(isset($_SERVER["HTTP_ORIGIN"]) ? $_SERVER["HTTP_ORIGIN"] : null,
+			                            isset($_SERVER["HTTP_REFERER"]) ? $_SERVER["HTTP_REFERER"] : null,
+			                            isset($_SERVER["HTTP_HOST"]) ? $_SERVER["HTTP_HOST"] : null))
+				adiciona_mensagem_status(MSG_TIPO_ERRO, "Envio recusado: abra a página do produtor de novo e aplique pelo botão.");
+			else
+			{
+				$am = aplica_margem_recomendada($forn_id, isset($_POST["prod_ids"]) ? $_POST["prod_ids"] : array());
+				adiciona_mensagem_status($am["ok"] ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $am["mensagem"]);
+			}
 			escreve_mensagem_status();
 		}
 

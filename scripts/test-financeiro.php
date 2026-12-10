@@ -8493,7 +8493,7 @@ verifica("margem: a versão anterior fecha no início da nova, e a nova mantém 
     && $velha_mg === $v1_mg[0]['ini'] && $v1_mg[0]['fim'] === '2030-01-01 00:00:00', json_encode(array($velha_mg, $v1_mg)));
 $v7_mg = $vig_mg(900107); $v4_mg = $vig_mg(900104);
 verifica("margem: o produto com duas versões abertas termina com uma só; o Pepino também subiu",
-    count($v7_mg) === 1 && $v7_mg[0]['v'] === '4.40' && count($v4_mg) === 1 && $v4_mg[0]['v'] === '5.50',
+    count($v7_mg) === 1 && $v7_mg[0]['v'] === '4.40' && $v7_mg[0]['n'] === '8.00' && count($v4_mg) === 1 && $v4_mg[0]['v'] === '5.50',
     json_encode(array($v7_mg, $v4_mg)));
 verifica("margem: os pulados ficaram como estavam",
     (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900102") === 1
@@ -8564,6 +8564,27 @@ verifica("margem: o script da tela do produto leva as margens, e o motivo não f
     strpos($sp_mg, 'js/margem.js') !== false && strpos($sp_mg, 'var MARGENS') !== false
     && strpos($sp_mg, 'alert(1)') !== false && strpos($sp_mg, '</script><script>alert') === false,
     substr($sp_mg, 0, 200));
+// A VERSÃO MAIS NOVA MANDA (revisão final, 10/12/2026). A lista e a aplicação olham a versão mais nova do produto,
+// de qualquer produtor, e só seguem se ela é deste produtor e está aberta agora. Sem isso, um produto que passou a
+// outro produtor voltava ao antigo com dados velhos, e um produto salvo por alguém durante o lote ganhava uma versão
+// velha com o preço sugerido no meio.
+echo "\nmargem recomendada: a versão mais nova manda\n";
+$prod_mg(900110, $forn_mg2, 'Couve troca', '3.00', '3.00', '6.00');                                   // 2020, deste produtor
+$prod_mg(900110, $forn_mg_outro, 'Couve troca B', '3.00', '3.00', '6.00', "'2021-01-01 00:00:00'");   // a mais nova, de outro
+$prod_mg(900111, $forn_mg2, 'Agrião salvo', '3.00', '3.00', '6.00', "'2020-01-01 00:00:00'", "NOW() + INTERVAL 1 HOUR");
+$prod_mg(900111, $forn_mg2, 'Agrião salvo', '3.00', '9.99', '6.00', "NOW() + INTERVAL 1 HOUR");      // salva por alguém: começa depois
+$lista_fix = $abaixo($forn_mg2);
+$ids_fix = is_array($lista_fix) ? array_map(function ($l) { return $l['prod_id']; }, $lista_fix) : $lista_fix;
+verifica("margem: a lista não traz o produto que passou a outro produtor nem o que já tem versão mais nova",
+    is_array($ids_fix) && !in_array(900110, $ids_fix, true) && !in_array(900111, $ids_fix, true), json_encode($ids_fix));
+$ap_fix = $aplica_mg($forn_mg2, array(900110, 900111));
+verifica("margem: aplicar pula os dois, sem fechar a versão do outro produtor nem criar versão no meio",
+    is_array($ap_fix) && $ap_fix['aplicados'] === 0 && $ap_fix['pulados'] === 2
+    && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900110") === 2
+    && valor_escalar("SELECT prod_fim_validade FROM produtos WHERE prod_id = 900110 AND prod_forn = " . (int)$forn_mg_outro) === '9999-12-31 00:00:00'
+    && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900111") === 2,
+    json_encode(array($ap_fix, valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900110"),
+                      valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900111"))));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

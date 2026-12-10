@@ -107,9 +107,10 @@ function salva_margem_do_produtor($forn_id, $texto_margem, $motivo)
 }
 
 
-// OS PRODUTOS ABAIXO DA MARGEM: os da versão vigente do produtor, com compra, cuja venda está abaixo da sugerida.
-// Quando há mais de uma versão vigente do mesmo produto (a tela do produto fecha uma e abre a outra no mesmo segundo,
-// e há dado antigo com duas abertas), vale a mais nova — a de maior prod_auto_inc —, como na aplicação.
+// OS PRODUTOS ABAIXO DA MARGEM: os do produtor, com compra, cuja venda está abaixo da sugerida. Decide a versão MAIS
+// NOVA do produto (maior prod_auto_inc), de qualquer produtor: ela tem de ser deste produtor e estar aberta agora. Assim
+// um produto que passou a outro produtor não aparece no antigo, o que já ganhou versão nova não aparece pela velha, e o
+// dado antigo com duas versões abertas aparece uma vez só — a mesma regra da aplicação.
 //
 // CONTRATO: lista de array('prod_id' => int, 'nome' => string, 'unidade' => string, 'compra' => float,
 // 'venda' => float, 'margem_atual' => float (porcento, uma casa), 'sugerido' => float), em ordem de nome;
@@ -122,9 +123,10 @@ function produtos_abaixo_da_margem($forn_id)
 	$id = margem_id($forn_id);
 
 	$sql = "SELECT p.prod_id, p.prod_nome, p.prod_unidade, p.prod_valor_compra, p.prod_valor_venda FROM produtos p ";
-	$sql.= "JOIN (SELECT prod_id, MAX(prod_auto_inc) mais_nova FROM produtos WHERE prod_forn = " . $id . " ";
-	$sql.= "      AND prod_ini_validade <= NOW() AND prod_fim_validade >= NOW() GROUP BY prod_id) v ";
+	$sql.= "JOIN (SELECT prod_id, MAX(prod_auto_inc) mais_nova FROM produtos ";
+	$sql.= "      WHERE prod_id IN (SELECT prod_id FROM produtos WHERE prod_forn = " . $id . ") GROUP BY prod_id) v ";
 	$sql.= "  ON v.mais_nova = p.prod_auto_inc ";
+	$sql.= "WHERE p.prod_forn = " . $id . " AND p.prod_ini_validade <= NOW() AND p.prod_fim_validade > NOW() ";
 	$sql.= "ORDER BY p.prod_nome, p.prod_id";
 	$res = executa_sql($sql);
 	if (!$res) return null;
@@ -179,8 +181,9 @@ function chamadas_afetadas_pela_margem($forn_id)
 
 
 // APLICAR A MARGEM DE UMA VEZ aos produtos escolhidos. Para cada um, numa transação só e com uma hora só para o lote:
-// relê a versão vigente mais nova com trava; se ainda está abaixo da margem, fecha as versões vigentes (como a tela
-// do produto faz ao salvar) e abre outra igual, com a venda sugerida e o mesmo fim que estava planejado. O preço de
+// relê com trava a versão MAIS NOVA do produto, de qualquer produtor, e só segue se ela é deste produtor e está aberta
+// agora; se ainda está abaixo da margem, fecha as versões vigentes (como a tela do produto faz ao salvar) e abre outra
+// igual, com a venda sugerida e o mesmo fim que estava planejado. O preço de
 // quem não é associado é copiado como está. Produto que mudou desde a lista e não está mais abaixo, de outro produtor
 // ou sem compra é pulado — nunca rebaixado. Qualquer falha desfaz o lote inteiro.
 //
@@ -233,19 +236,22 @@ function aplica_margem_recomendada($forn_id, $prod_ids)
 	$res = executa_sql("SELECT NOW() agora");
 	$row = $res ? mysqli_fetch_array($res, MYSQLI_ASSOC) : null;
 	if (!$row) { $desfaz(); return $saida(false, 0, 0, $falhou); }
-	$agora = prep_para_bd($row['agora']);
+	$hora  = (string)$row['agora'];
+	$agora = prep_para_bd($hora);
 
 	$aplicados = 0; $pulados = 0;
 	foreach ($ids as $pid)
 	{
-		$sql = "SELECT prod_auto_inc, prod_valor_compra, prod_valor_venda, prod_fim_validade FROM produtos ";
-		$sql.= "WHERE prod_id = " . $pid . " AND prod_forn = " . $forn . " ";
-		$sql.= "AND prod_ini_validade <= " . $agora . " AND prod_fim_validade >= " . $agora . " ";
-		$sql.= "ORDER BY prod_auto_inc DESC LIMIT 1 FOR UPDATE";
+		// A versão mais nova decide. Pula o produto que passou a outro produtor, o que alguém salvou depois da hora do
+		// lote (a versão nova começa depois) e o que está sendo salvo neste segundo (a mais nova já fechou): sem isso,
+		// entraria uma cópia velha com o preço sugerido, contada como aplicada.
+		$sql = "SELECT prod_auto_inc, prod_forn, prod_valor_compra, prod_valor_venda, prod_ini_validade, prod_fim_validade ";
+		$sql.= "FROM produtos WHERE prod_id = " . $pid . " ORDER BY prod_auto_inc DESC LIMIT 1 FOR UPDATE";
 		$res = executa_sql($sql);
 		if (!$res) { $desfaz(); return $saida(false, 0, 0, $falhou); }
 		$v = mysqli_fetch_array($res, MYSQLI_ASSOC);
-		$sug = $v ? preco_sugerido_centavos(centavos_de($v['prod_valor_compra']), $mg['margem']) : null;
+		$aberta = $v && (int)$v['prod_forn'] === $forn && $v['prod_ini_validade'] <= $hora && $v['prod_fim_validade'] > $hora;
+		$sug = $aberta ? preco_sugerido_centavos(centavos_de($v['prod_valor_compra']), $mg['margem']) : null;
 		if ($sug === null || centavos_de($v['prod_valor_venda']) >= $sug) { $pulados++; continue; }
 
 		$fecha = "UPDATE produtos SET prod_fim_validade = " . $agora . " WHERE prod_id = " . $pid . " ";
@@ -257,7 +263,9 @@ function aplica_margem_recomendada($forn_id, $prod_ids)
 		$abre.= sprintf('%d.%02d', intdiv($sug, 100), $sug % 100) . ", prod_valor_venda_margem, prod_descricao, ";
 		$abre.= $agora . ", " . prep_para_bd($v['prod_fim_validade']) . ", prod_multiplo_venda, prod_peso_bruto, prod_retornavel ";
 		$abre.= "FROM produtos WHERE prod_auto_inc = " . (int)$v['prod_auto_inc'];
-		if (executa_sql($fecha) !== true || executa_sql($abre) !== true) { $desfaz(); return $saida(false, 0, 0, $falhou); }
+		// a mais nova está aberta, então o fechamento muda ao menos uma linha
+		if (executa_sql($fecha) !== true || mysqli_affected_rows($conn_link) < 1 || executa_sql($abre) !== true)
+		{ $desfaz(); return $saida(false, 0, 0, $falhou); }
 		$aplicados++;
 	}
 
