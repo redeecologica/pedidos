@@ -268,3 +268,63 @@ function aplica_margem_recomendada($forn_id, $prod_ids)
 	else if ($pulados > 1) $msg .= ' ' . $pulados . ' não precisaram de ajuste.';
 	return $saida(true, $aplicados, $pulados, $msg);
 }
+
+
+// O QUADRO DA TELA DO PRODUTOR: os produtos abaixo da margem, cada um com a sua caixa (todas marcadas: dá para tirar,
+// por exemplo, um item em promoção), a venda atual com a margem atual e a sugerida; o aviso das chamadas que passam a
+// cobrar o preço novo; o botão que envia por POST, com a confirmação do navegador contando os marcados.
+//
+// CONTRATO: o HTML do quadro; '' quando o produtor não tem margem recomendada; um aviso quando a leitura não roda.
+function quadro_da_margem_do_produtor($forn_id)
+{
+	$mg = margem_recomendada_do_produtor($forn_id);
+	if ($mg !== null && $mg['margem'] <= 0) return '';
+	$lista = ($mg === null) ? null : produtos_abaixo_da_margem($forn_id);
+	if ($lista === null) return '<p class="text-danger">Não foi possível ler os produtos.</p>';
+
+	$h = '<div class="panel panel-default" id="margem-quadro">';
+	$h.= '<div class="panel-heading"><strong>Produtos abaixo da margem recomendada</strong></div>';
+	$h.= '<div class="panel-body">';
+	$h.= '<p>Margem recomendada sobre a compra: <strong>' . h(formata_margem($mg['margem'])) . '%</strong>';
+	if ($mg['motivo'] !== '') $h.= ' — ' . prep_para_html($mg['motivo']);
+	$h.= '</p>';
+	if (!$lista) return $h . '<p>Nenhum produto abaixo da margem recomendada.</p></div></div>';
+
+	$h.= '<form method="post" action="produtor.php" id="margem-form">';
+	$h.= '<input type="hidden" name="action" value="' . ACAO_EXIBIR_LEITURA . '">';
+	$h.= '<input type="hidden" name="forn_id" value="' . margem_id($forn_id) . '">';
+	$h.= '<input type="hidden" name="o_que" value="aplicar_margem">';
+	$h.= '<div class="table-responsive"><table class="table table-condensed table-striped">';
+	$h.= '<thead><tr><th></th><th>Produto</th><th>Unidade</th><th class="text-right">Compra (R$)</th>';
+	$h.= '<th class="text-right">Venda atual (R$)</th><th class="text-right">Venda sugerida (R$)</th></tr></thead><tbody>';
+	foreach ($lista as $p)
+	{
+		$h.= '<tr><td><input type="checkbox" name="prod_ids[]" value="' . (int)$p['prod_id'] . '" checked aria-label="' . h($p['nome']) . '"></td>';
+		$h.= '<td>' . h($p['nome']) . '</td><td>' . h($p['unidade']) . '</td>';
+		$h.= '<td class="text-right">' . formata_moeda($p['compra']) . '</td>';
+		$h.= '<td class="text-right">' . formata_moeda($p['venda']) . ' <small class="text-muted">(' . h(formata_margem($p['margem_atual'])) . '%)</small></td>';
+		$h.= '<td class="text-right"><strong>' . formata_moeda($p['sugerido']) . '</strong></td></tr>';
+	}
+	$h.= '</tbody></table></div>';
+
+	$chamadas = chamadas_afetadas_pela_margem($forn_id);
+	if ($chamadas === null) $h.= '<p class="text-danger">Não foi possível ler as chamadas com entrega futura.</p>';
+	else if (!$chamadas)    $h.= '<p>Nenhuma chamada com entrega futura oferece produtos deste produtor.</p>';
+	else
+	{
+		$h.= '<p class="text-warning">O preço novo vale a partir de agora. Estas chamadas, com entrega depois de agora, passam a cobrar o preço novo:</p><ul>';
+		foreach ($chamadas as $c)
+			$h.= '<li>' . h($c['tipo'] !== '' ? $c['tipo'] : 'Chamada') . ' — entrega ' . date('d/m/Y', strtotime($c['entrega'])) . ' (' . h($c['situacao']) . ')</li>';
+		$h.= '</ul>';
+	}
+
+	$h.= '<button type="submit" class="btn btn-primary"><i class="glyphicon glyphicon-ok"></i> Aplicar a margem aos selecionados</button>';
+	$h.= '</form>';
+	$h.= '<script>document.getElementById("margem-form").addEventListener("submit", function (ev) {'
+	   . 'var n = this.querySelectorAll(\'input[name="prod_ids[]"]:checked\').length;'
+	   . 'if (!n) { ev.preventDefault(); alert("Escolha ao menos um produto."); return; }'
+	   . 'if (!window.confirm("Aplicar a margem recomendada a " + n + " produto(s)? O preço novo vale a partir de agora.")) ev.preventDefault();'
+	   . '});</script>';
+	$h.= '</div></div>';
+	return $h;
+}

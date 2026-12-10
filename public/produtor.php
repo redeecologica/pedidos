@@ -1,6 +1,7 @@
 <?php  
   require  "common.inc.php"; 
   require  "financeiro.inc.php";
+  require  "margem.inc.php";
   
   $action = request_get("action",-1);
   if($action==-1) redireciona(PAGINAPRINCIPAL);
@@ -28,6 +29,8 @@
 			$forn_id = "";
 			$forn_link_info = "";
 			$forn_info_chamada = "";
+			$forn_margem_recomendada = 0.0;
+			$forn_margem_motivo = "";
 		
 		}
 		else if ($action == ACAO_SALVAR) // salvar formulário preenchido
@@ -81,6 +84,13 @@
 			 {
 				$action=ACAO_EXIBIR_LEITURA; //volta para modo visualização somente leitura
 				adiciona_mensagem_status(MSG_TIPO_SUCESSO,"Informações do produtor " . $_REQUEST["forn_nome_curto"] . " salvas com sucesso.");				
+				// A MARGEM RECOMENDADA (10/12/2026) só se grava quando o formulário a traz: um POST sem o campo não a zera.
+				if (isset($_POST["forn_margem_recomendada"]))
+				{
+					$rm = salva_margem_do_produtor($forn_id, $_POST["forn_margem_recomendada"],
+					                              isset($_POST["forn_margem_motivo"]) ? $_POST["forn_margem_motivo"] : "");
+					if (!$rm["ok"]) adiciona_mensagem_status(MSG_TIPO_ERRO, $rm["mensagem"]);
+				}
 				escreve_mensagem_status();
 			 }		
 			 
@@ -88,6 +98,14 @@
 		}
 		
 		
+		// APLICAR A MARGEM RECOMENDADA aos produtos marcados no quadro (10/12/2026). Só por POST: um link não muda preço.
+		if ($action == ACAO_EXIBIR_LEITURA && $_SERVER["REQUEST_METHOD"] === "POST" && request_get("o_que", "") === "aplicar_margem")
+		{
+			$am = aplica_margem_recomendada($forn_id, isset($_POST["prod_ids"]) ? $_POST["prod_ids"] : array());
+			adiciona_mensagem_status($am["ok"] ? MSG_TIPO_SUCESSO : MSG_TIPO_ERRO, $am["mensagem"]);
+			escreve_mensagem_status();
+		}
+
 		if ($action == ACAO_EXIBIR_LEITURA || $action == ACAO_EXIBIR_EDICAO)  // exibir para visualização, ou exibir para edição
 		{
 		  $sql = "SELECT fornecedores.*, prodt_nome FROM fornecedores ";
@@ -106,6 +124,9 @@
 			$forn_archive = $row["forn_archive"];
 			$forn_link_info = $row["forn_link_info"];
 			$forn_info_chamada = $row["forn_info_chamada"];
+			// a margem recomendada (10/12/2026); o ?? cobre o código no ar antes da migração
+			$forn_margem_recomendada = isset($row["forn_margem_recomendada"]) ? (float)$row["forn_margem_recomendada"] : 0.0;
+			$forn_margem_motivo = isset($row["forn_margem_motivo"]) ? (string)$row["forn_margem_motivo"] : "";
 						
 		   }
 		   
@@ -169,6 +190,9 @@
 				<th>Núcleos que atende:</th><td><?php echo(prep_para_html($nucforn_nucleos)); ?></td>
 			</tr>  
     		<tr>
+				<th>Margem recomendada sobre a compra:</th> <td><?php echo(h(formata_margem($forn_margem_recomendada))); ?>%<?php if ($forn_margem_motivo !== "") echo(" — " . prep_para_html($forn_margem_motivo)); ?></td>
+			</tr>
+    		<tr>
 				<th>Situação:</th> <td><?php echo( ($forn_archive==1)?"Inativo":"Ativo"); ?></td>
 			</tr>                                    
         </tbody>
@@ -190,6 +214,7 @@
 	
 <?php 
 
+	echo(quadro_da_margem_do_produtor($forn_id));   // a margem recomendada (10/12/2026)
 	
  }
  else
@@ -284,6 +309,23 @@
                 <label class="control-label col-sm-2" for="forn_info_chamada">Informações para realizar chamada</label>
                   <div class="col-sm-7">
                     <textarea name="forn_info_chamada" rows="6"  class="form-control" placeholder="Informações do produtor para auxiliar na criação da chamada"><?php echo($forn_info_chamada); ?></textarea>
+                  </div>
+            </div>
+
+            <div class="form-group">
+                <label class="control-label col-sm-2" for="forn_margem_recomendada">Margem recomendada sobre a compra (%)</label>
+                  <div class="col-sm-2">
+                    <input type="text" inputmode="decimal" class="form-control" id="forn_margem_recomendada" name="forn_margem_recomendada" value="<?php echo(h(formata_margem($forn_margem_recomendada))); ?>" placeholder="0" />
+                  </div>
+                  <div class="col-sm-5">
+                    <p class="help-block">A tela do produto sugere a venda com esta margem sobre a compra. Use vírgula nos decimais (ex.: 10 ou 9,5).</p>
+                  </div>
+            </div>
+
+            <div class="form-group">
+                <label class="control-label col-sm-2" for="forn_margem_motivo">Por que essa margem</label>
+                  <div class="col-sm-7">
+                    <textarea name="forn_margem_motivo" id="forn_margem_motivo" rows="3" class="form-control" placeholder="Ex.: frete de R$ 50 por entrega"><?php echo(h($forn_margem_motivo)); ?></textarea>
                   </div>
             </div>              
        

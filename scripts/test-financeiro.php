@@ -8504,6 +8504,42 @@ verifica("margem: recusas (nenhum produto escolhido; produtor sem margem recomen
     && is_array($ap4) && $ap4['ok'] === false && $ap4['mensagem'] === 'Este produtor não tem margem recomendada.'
     && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900109") === 1,
     json_encode(array($ap3, $ap3b, $ap4)));
+// A TELA DO PRODUTOR (10/12/2026): o quadro dos produtos abaixo da margem, com a confirmação e o aviso das chamadas.
+echo "\nmargem recomendada: a tela do produtor\n";
+$forn_mg_q = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1,'fornmargemq','Fornecedor do quadro',0)");
+$forn_mg_q2 = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1,'fornmargemq2','Fornecedor do quadro sem chamada',0)");
+$salva_mg($forn_mg_q, '10', '<b>x</b></td><script>');
+$salva_mg($forn_mg_q2, '10', '');
+$prod_mg(900201, $forn_mg_q, 'Alface quadro', '3.15', '3.15', '6.30');
+$prod_mg(900202, $forn_mg_q2, 'Couve quadro', '2.00', '2.00', '4.00');
+$cha_mg_q = $cha_mg("NOW() + INTERVAL 5 DAY", "NOW() - INTERVAL 1 DAY", "NOW() + INTERVAL 2 DAY");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_mg_q, 900201, 2)");
+$quadro_mg = function ($f) { return function_exists('quadro_da_margem_do_produtor') ? quadro_da_margem_do_produtor($f) : 'sem função'; };
+$q_mg = $quadro_mg($forn_mg_q);
+$dt_q_mg = valor_escalar("SELECT DATE_FORMAT(cha_dt_entrega, '%d/%m/%Y') FROM chamadas WHERE cha_id = " . (int)$cha_mg_q);
+verifica("margem: o quadro do produtor traz os produtos, a sugestão, o formulário e o aviso das chamadas",
+    strpos($q_mg, 'Produtos abaixo da margem recomendada') !== false
+    && strpos($q_mg, 'name="prod_ids[]" value="900201" checked') !== false
+    && strpos($q_mg, '3,47') !== false
+    && strpos($q_mg, 'name="o_que" value="aplicar_margem"') !== false
+    && strpos($q_mg, 'O preço novo vale a partir de agora. Estas chamadas, com entrega depois de agora, passam a cobrar o preço novo:') !== false
+    && strpos($q_mg, (string)$dt_q_mg) !== false
+    && strpos($q_mg, 'Aplicar a margem aos selecionados') !== false
+    && strpos($q_mg, 'Aplicar a margem recomendada a " + n + " produto(s)? O preço novo vale a partir de agora.') !== false,
+    substr(preg_replace('/\s+/', ' ', strip_tags($q_mg)), 0, 400));
+verifica("margem: o motivo aparece escapado no quadro, e o único script é o da confirmação",
+    strpos($q_mg, '&lt;b&gt;x&lt;/b&gt;&lt;/td&gt;&lt;script&gt;') !== false && strpos($q_mg, '<b>x</b>') === false
+    && substr_count($q_mg, '<script') === 1, substr_count($q_mg, '<script') . ' script(s)');
+verifica("margem: sem chamada futura, o quadro diz isso",
+    strpos($quadro_mg($forn_mg_q2), 'Nenhuma chamada com entrega futura oferece produtos deste produtor.') !== false);
+verifica("margem: produtor com margem 0 não tem quadro", $quadro_mg($forn_mg_zero) === '');
+$aplica_mg($forn_mg_q, array(900201));
+$q2_mg = $quadro_mg($forn_mg_q);
+verifica("margem: depois de aplicar, o quadro diz que não há produto abaixo da margem",
+    strpos($q2_mg, 'Nenhum produto abaixo da margem recomendada.') !== false && strpos($q2_mg, 'name="prod_ids[]"') === false,
+    substr(preg_replace('/\s+/', ' ', strip_tags($q2_mg)), 0, 300));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);
