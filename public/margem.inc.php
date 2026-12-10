@@ -105,3 +105,166 @@ function salva_margem_do_produtor($forn_id, $texto_margem, $motivo)
 	$ok = executa_sql($sql) === true;
 	return array('ok' => $ok, 'mensagem' => $ok ? '' : 'Não foi possível salvar a margem recomendada.');
 }
+
+
+// OS PRODUTOS ABAIXO DA MARGEM: os da versão vigente do produtor, com compra, cuja venda está abaixo da sugerida.
+// Quando há mais de uma versão vigente do mesmo produto (a tela do produto fecha uma e abre a outra no mesmo segundo,
+// e há dado antigo com duas abertas), vale a mais nova — a de maior prod_auto_inc —, como na aplicação.
+//
+// CONTRATO: lista de array('prod_id' => int, 'nome' => string, 'unidade' => string, 'compra' => float,
+// 'venda' => float, 'margem_atual' => float (porcento, uma casa), 'sugerido' => float), em ordem de nome;
+// array() quando a margem é 0; null quando o produtor não existe ou a consulta não roda.
+function produtos_abaixo_da_margem($forn_id)
+{
+	$mg = margem_recomendada_do_produtor($forn_id);
+	if ($mg === null) return null;
+	if ($mg['margem'] <= 0) return array();
+	$id = margem_id($forn_id);
+
+	$sql = "SELECT p.prod_id, p.prod_nome, p.prod_unidade, p.prod_valor_compra, p.prod_valor_venda FROM produtos p ";
+	$sql.= "JOIN (SELECT prod_id, MAX(prod_auto_inc) mais_nova FROM produtos WHERE prod_forn = " . $id . " ";
+	$sql.= "      AND prod_ini_validade <= NOW() AND prod_fim_validade >= NOW() GROUP BY prod_id) v ";
+	$sql.= "  ON v.mais_nova = p.prod_auto_inc ";
+	$sql.= "ORDER BY p.prod_nome, p.prod_id";
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$saida = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		$compra = centavos_de($r['prod_valor_compra']);
+		$venda  = centavos_de($r['prod_valor_venda']);
+		$sug    = preco_sugerido_centavos($compra, $mg['margem']);
+		if ($sug === null || $venda >= $sug) continue;
+		$saida[] = array('prod_id' => (int)$r['prod_id'], 'nome' => (string)$r['prod_nome'], 'unidade' => (string)$r['prod_unidade'],
+		                 'compra' => $compra / 100.0, 'venda' => $venda / 100.0,
+		                 'margem_atual' => round(($venda - $compra) * 100 / $compra, 1), 'sugerido' => $sug / 100.0);
+	}
+	return $saida;
+}
+
+
+// AS CHAMADAS QUE PASSAM A COBRAR O PREÇO NOVO: o preço de uma entrega é o vigente na data dela, então aplicar a
+// margem agora muda o que se cobra em toda chamada com entrega depois de agora que oferece produto do produtor —
+// inclusive em pedido já feito. A tela mostra a lista antes de aplicar.
+//
+// CONTRATO: lista de array('cha_id' => int, 'tipo' => string, 'entrega' => 'AAAA-MM-DD HH:MM:SS',
+// 'situacao' => 'pedidos abertos' | 'pedidos fechados' | 'ainda não abriu'), por data de entrega; null quando o
+// produtor não é um id ou a consulta não roda.
+function chamadas_afetadas_pela_margem($forn_id)
+{
+	$id = margem_id($forn_id);
+	if (!$id) return null;
+
+	$sql = "SELECT c.cha_id, COALESCE(pt.prodt_nome, '') tipo, c.cha_dt_entrega, c.cha_dt_min, c.cha_dt_max, NOW() agora ";
+	$sql.= "FROM chamadas c LEFT JOIN produtotipos pt ON pt.prodt_id = c.cha_prodt ";
+	$sql.= "WHERE c.cha_dt_entrega >= NOW() AND EXISTS (SELECT 1 FROM chamadaprodutos cp ";
+	$sql.= "  JOIN produtos p ON p.prod_id = cp.chaprod_prod AND p.prod_forn = " . $id . " ";
+	$sql.= "  WHERE cp.chaprod_cha = c.cha_id AND cp.chaprod_disponibilidade <> '0') ";
+	$sql.= "ORDER BY c.cha_dt_entrega, c.cha_id";
+	$res = executa_sql($sql);
+	if (!$res) return null;
+
+	$saida = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+	{
+		if ($r['cha_dt_min'] !== null && $r['agora'] < $r['cha_dt_min'])      $situacao = 'ainda não abriu';
+		else if ($r['cha_dt_max'] === null || $r['agora'] <= $r['cha_dt_max']) $situacao = 'pedidos abertos';
+		else                                                                    $situacao = 'pedidos fechados';
+		$saida[] = array('cha_id' => (int)$r['cha_id'], 'tipo' => (string)$r['tipo'], 'entrega' => (string)$r['cha_dt_entrega'],
+		                 'situacao' => $situacao);
+	}
+	return $saida;
+}
+
+
+// APLICAR A MARGEM DE UMA VEZ aos produtos escolhidos. Para cada um, numa transação só e com uma hora só para o lote:
+// relê a versão vigente mais nova com trava; se ainda está abaixo da margem, fecha as versões vigentes (como a tela
+// do produto faz ao salvar) e abre outra igual, com a venda sugerida e o mesmo fim que estava planejado. O preço de
+// quem não é associado é copiado como está. Produto que mudou desde a lista e não está mais abaixo, de outro produtor
+// ou sem compra é pulado — nunca rebaixado. Qualquer falha desfaz o lote inteiro.
+//
+// Na transação de outro (a suíte), um SAVEPOINT faz o papel do rollback, como em anexa_depois().
+//
+// CONTRATO: array('ok' => bool, 'aplicados' => int, 'pulados' => int, 'mensagem' => string).
+function aplica_margem_recomendada($forn_id, $prod_ids)
+{
+	$saida = function ($ok, $aplicados, $pulados, $mensagem) {
+		return array('ok' => $ok, 'aplicados' => $aplicados, 'pulados' => $pulados, 'mensagem' => $mensagem);
+	};
+	$falhou = 'Não foi possível aplicar a margem.';
+
+	$mg = margem_recomendada_do_produtor($forn_id);
+	if ($mg === null || $mg['margem'] <= 0) return $saida(false, 0, 0, 'Este produtor não tem margem recomendada.');
+	$forn = margem_id($forn_id);
+
+	$ids = array();
+	foreach (is_array($prod_ids) ? $prod_ids : array() as $p)
+	{
+		$n = margem_id($p);
+		if ($n) $ids[$n] = $n;
+	}
+	if (!$ids) return $saida(false, 0, 0, 'Escolha ao menos um produto.');
+
+	global $conn_link, $financeiro_em_transacao;
+	$nossa = empty($financeiro_em_transacao);
+	if ($nossa) { mysqli_begin_transaction($conn_link); $financeiro_em_transacao = true; }
+	else if (executa_sql("SAVEPOINT aplica_margem") !== true) return $saida(false, 0, 0, $falhou);
+
+	$desfaz = function () use ($nossa) {
+		global $conn_link, $financeiro_em_transacao;
+		if ($nossa) { mysqli_rollback($conn_link); $financeiro_em_transacao = false; }
+		else executa_sql("ROLLBACK TO SAVEPOINT aplica_margem");
+	};
+	$confirma = function () use ($nossa) {
+		global $conn_link, $financeiro_em_transacao;
+		if ($nossa)
+		{
+			$ok = mysqli_commit($conn_link);
+			if (!$ok) mysqli_rollback($conn_link);
+			$financeiro_em_transacao = false;
+			return (bool)$ok;
+		}
+		$ok = executa_sql("RELEASE SAVEPOINT aplica_margem") === true;
+		if (!$ok) executa_sql("ROLLBACK TO SAVEPOINT aplica_margem");
+		return $ok;
+	};
+
+	$res = executa_sql("SELECT NOW() agora");
+	$row = $res ? mysqli_fetch_array($res, MYSQLI_ASSOC) : null;
+	if (!$row) { $desfaz(); return $saida(false, 0, 0, $falhou); }
+	$agora = prep_para_bd($row['agora']);
+
+	$aplicados = 0; $pulados = 0;
+	foreach ($ids as $pid)
+	{
+		$sql = "SELECT prod_auto_inc, prod_valor_compra, prod_valor_venda, prod_fim_validade FROM produtos ";
+		$sql.= "WHERE prod_id = " . $pid . " AND prod_forn = " . $forn . " ";
+		$sql.= "AND prod_ini_validade <= " . $agora . " AND prod_fim_validade >= " . $agora . " ";
+		$sql.= "ORDER BY prod_auto_inc DESC LIMIT 1 FOR UPDATE";
+		$res = executa_sql($sql);
+		if (!$res) { $desfaz(); return $saida(false, 0, 0, $falhou); }
+		$v = mysqli_fetch_array($res, MYSQLI_ASSOC);
+		$sug = $v ? preco_sugerido_centavos(centavos_de($v['prod_valor_compra']), $mg['margem']) : null;
+		if ($sug === null || centavos_de($v['prod_valor_venda']) >= $sug) { $pulados++; continue; }
+
+		$fecha = "UPDATE produtos SET prod_fim_validade = " . $agora . " WHERE prod_id = " . $pid . " ";
+		$fecha.= "AND prod_ini_validade <= " . $agora . " AND prod_fim_validade >= " . $agora;
+		$abre = "INSERT INTO produtos (prod_id, prod_prodt, prod_forn, prod_nome, prod_unidade, prod_valor_compra, ";
+		$abre.= "prod_valor_venda, prod_valor_venda_margem, prod_descricao, prod_ini_validade, prod_fim_validade, ";
+		$abre.= "prod_multiplo_venda, prod_peso_bruto, prod_retornavel) ";
+		$abre.= "SELECT prod_id, prod_prodt, prod_forn, prod_nome, prod_unidade, prod_valor_compra, ";
+		$abre.= sprintf('%d.%02d', intdiv($sug, 100), $sug % 100) . ", prod_valor_venda_margem, prod_descricao, ";
+		$abre.= $agora . ", " . prep_para_bd($v['prod_fim_validade']) . ", prod_multiplo_venda, prod_peso_bruto, prod_retornavel ";
+		$abre.= "FROM produtos WHERE prod_auto_inc = " . (int)$v['prod_auto_inc'];
+		if (executa_sql($fecha) !== true || executa_sql($abre) !== true) { $desfaz(); return $saida(false, 0, 0, $falhou); }
+		$aplicados++;
+	}
+
+	if (!$confirma()) return $saida(false, 0, 0, $falhou);
+	if (!$aplicados) return $saida(true, 0, $pulados, 'Nenhum produto precisou de ajuste.');
+	$msg = 'Margem aplicada a ' . $aplicados . ' produto(s).';
+	if ($pulados == 1) $msg .= ' 1 não precisou de ajuste.';
+	else if ($pulados > 1) $msg .= ' ' . $pulados . ' não precisaram de ajuste.';
+	return $saida(true, $aplicados, $pulados, $msg);
+}

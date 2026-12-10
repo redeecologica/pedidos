@@ -8407,6 +8407,103 @@ $r_mg4 = $salva_mg(999999999, '10', 'x');
 verifica("margem: produtor que não existe",
     is_array($r_mg4) && $r_mg4['ok'] === false && $le_mg(999999999) === null,
     json_encode(array($r_mg4, $le_mg(999999999))));
+// A LISTA DOS ABAIXO DA MARGEM, AS CHAMADAS AFETADAS E A APLICAÇÃO DE UMA VEZ (10/12/2026). Aplicar abre uma versão
+// nova do preço, como a tela do produto faz ao salvar, e não mexe no preço de quem não é associado.
+echo "\nmargem recomendada: a lista e a aplicação\n";
+$forn_mg2 = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1,'fornmargem2','Fornecedor da margem 2',0)");
+$forn_mg_outro = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1,'fornmargem3','Outro fornecedor da margem',0)");
+$forn_mg_zero = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1,'fornmargem0','Fornecedor sem margem',0)");
+$salva_mg($forn_mg2, '10', 'frete');
+$prod_mg = function ($id, $forn, $nome, $compra, $venda, $nao, $ini = "'2020-01-01 00:00:00'", $fim = "'9999-12-31 00:00:00'") {
+    return insere("INSERT INTO produtos (prod_id, prod_prodt, prod_forn, prod_nome, prod_unidade, prod_valor_compra,
+        prod_valor_venda, prod_valor_venda_margem, prod_ini_validade, prod_fim_validade, prod_multiplo_venda, prod_retornavel)
+        VALUES (" . (int)$id . ",1," . (int)$forn . "," . prep_para_bd($nome) . ",'kg',$compra,$venda,$nao,$ini,$fim,1,0)");
+};
+$prod_mg(900101, $forn_mg2, 'Alface margem', '3.15', '3.15', '6.30', "'2020-01-01 00:00:00'", "'2030-01-01 00:00:00'");
+$prod_mg(900102, $forn_mg2, 'Banana margem', '2.00', '2.20', '4.40');
+$prod_mg(900103, $forn_mg2, 'Cota margem', '0.00', '60.00', '60.00');
+$prod_mg(900104, $forn_mg2, 'Pepino margem', '5.00', '5.40', '10.80');
+$prod_mg(900105, $forn_mg2, 'Quiabo margem', '6.00', '6.00', '12.00', "'2020-01-01 00:00:00'", "'2021-01-01 00:00:00'");
+$prod_mg(900106, $forn_mg_outro, 'Outro margem', '3.15', '3.15', '6.30');
+$prod_mg(900107, $forn_mg2, 'Rabanete margem', '4.00', '3.00', '6.00');                                // aberta desde 2020
+$prod_mg(900107, $forn_mg2, 'Rabanete margem', '4.00', '4.00', '8.00', "'2021-01-01 00:00:00'");       // aberta também
+$prod_mg(900108, $forn_mg2, 'Salsa margem', '1.00', '1.00', '2.00');
+$prod_mg(900109, $forn_mg_zero, 'Zero margem', '5.00', '4.00', '8.00');
+$cha_mg = function ($entrega, $min, $max) {
+    return insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES (1, $entrega, $min, $max, 0.05, $entrega + INTERVAL 10 DAY)");
+};
+$cha_mg_fut = $cha_mg("NOW() + INTERVAL 7 DAY", "NOW() - INTERVAL 1 DAY", "NOW() + INTERVAL 3 DAY");
+$cha_mg_pas = $cha_mg("NOW() - INTERVAL 7 DAY", "NOW() - INTERVAL 14 DAY", "NOW() - INTERVAL 10 DAY");
+$cha_mg_out = $cha_mg("NOW() + INTERVAL 7 DAY", "NOW() - INTERVAL 1 DAY", "NOW() + INTERVAL 3 DAY");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_mg_fut, 900101, 2)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_mg_pas, 900101, 2)");
+insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($cha_mg_out, 900106, 2)");
+
+$abaixo = function ($f) { return function_exists('produtos_abaixo_da_margem') ? produtos_abaixo_da_margem($f) : 'sem função'; };
+$lista_mg = $abaixo($forn_mg2);
+$ids_mg = is_array($lista_mg) ? array_map(function ($l) { return $l['prod_id']; }, $lista_mg) : $lista_mg;
+verifica("margem: a lista dos abaixo da margem traz cada produto uma vez, na versão mais nova",
+    $ids_mg === array(900101, 900104, 900107, 900108), json_encode($ids_mg));
+$sug_mg = is_array($lista_mg) ? array_map(function ($l) { return array($l['sugerido'], $l['margem_atual']); }, $lista_mg) : $lista_mg;
+verifica("margem: o sugerido e a margem atual de cada um",
+    $sug_mg === array(array(3.47, 0.0), array(5.5, 8.0), array(4.4, 0.0), array(1.1, 0.0)), json_encode($sug_mg));
+verifica("margem: com margem 0 não há lista; produtor que não existe, null",
+    $abaixo($forn_mg_zero) === array() && $abaixo(999999999) === null);
+$cha_af = function_exists('chamadas_afetadas_pela_margem') ? chamadas_afetadas_pela_margem($forn_mg2) : null;
+verifica("margem: chamadas afetadas são as de entrega futura que oferecem produto do produtor",
+    is_array($cha_af) && count($cha_af) === 1 && $cha_af[0]['cha_id'] === (int)$cha_mg_fut
+    && $cha_af[0]['situacao'] === 'pedidos abertos', json_encode($cha_af));
+
+// MUDOU ENTRE A LISTA E A APLICAÇÃO: alguém subiu a venda da Salsa acima da sugerida.
+executa_sql("UPDATE produtos SET prod_fim_validade = NOW() WHERE prod_id = 900108 AND prod_ini_validade <= NOW() AND prod_fim_validade >= NOW()");
+$prod_mg(900108, $forn_mg2, 'Salsa margem', '1.00', '1.20', '2.00', "NOW()");
+
+$aplica_mg = function ($f, $ids) { return function_exists('aplica_margem_recomendada') ? aplica_margem_recomendada($f, $ids) : null; };
+$ap = $aplica_mg($forn_mg2, array(900101, 900104, 900107, 900102, 900106, 900108));
+verifica("margem: aplicar aos selecionados (3 aplicados; já na margem, de outro produtor e já acima pulados)",
+    is_array($ap) && $ap['ok'] === true && $ap['aplicados'] === 3 && $ap['pulados'] === 3
+    && $ap['mensagem'] === 'Margem aplicada a 3 produto(s). 3 não precisaram de ajuste.', json_encode($ap));
+// As versões vigentes um segundo depois de agora: no segundo da troca, a que fechou e a que abriu valem as duas.
+$vig_mg = function ($id) {
+    $r = executa_sql("SELECT prod_valor_compra c, prod_valor_venda v, prod_valor_venda_margem n, prod_nome, prod_unidade,
+        prod_ini_validade ini, prod_fim_validade fim FROM produtos WHERE prod_id = " . (int)$id . "
+        AND prod_ini_validade <= NOW() + INTERVAL 1 SECOND AND prod_fim_validade >= NOW() + INTERVAL 1 SECOND");
+    $o = array(); while ($r && ($l = mysqli_fetch_array($r, MYSQLI_ASSOC))) $o[] = $l; return $o;
+};
+$v1_mg = $vig_mg(900101);
+verifica("margem: depois de aplicar, uma versão vigente com a venda nova; o não associado e o resto iguais",
+    count($v1_mg) === 1 && $v1_mg[0]['v'] === '3.47' && $v1_mg[0]['n'] === '6.30' && $v1_mg[0]['c'] === '3.15'
+    && $v1_mg[0]['prod_nome'] === 'Alface margem' && $v1_mg[0]['prod_unidade'] === 'kg', json_encode($v1_mg));
+$velha_mg = valor_escalar("SELECT prod_fim_validade FROM produtos WHERE prod_id = 900101 ORDER BY prod_auto_inc LIMIT 1");
+verifica("margem: a versão anterior fecha no início da nova, e a nova mantém o fim que estava planejado",
+    (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900101") === 2 && count($v1_mg) === 1
+    && $velha_mg === $v1_mg[0]['ini'] && $v1_mg[0]['fim'] === '2030-01-01 00:00:00', json_encode(array($velha_mg, $v1_mg)));
+$v7_mg = $vig_mg(900107); $v4_mg = $vig_mg(900104);
+verifica("margem: o produto com duas versões abertas termina com uma só; o Pepino também subiu",
+    count($v7_mg) === 1 && $v7_mg[0]['v'] === '4.40' && count($v4_mg) === 1 && $v4_mg[0]['v'] === '5.50',
+    json_encode(array($v7_mg, $v4_mg)));
+verifica("margem: os pulados ficaram como estavam",
+    (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900102") === 1
+    && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900106") === 1
+    && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900108") === 2);
+$ap2 = $aplica_mg($forn_mg2, array(900101, 900104));
+verifica("margem: aplicar de novo não muda nada",
+    is_array($ap2) && $ap2['ok'] === true && $ap2['aplicados'] === 0 && $ap2['pulados'] === 2
+    && $ap2['mensagem'] === 'Nenhum produto precisou de ajuste.'
+    && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900101") === 2, json_encode($ap2));
+verifica("margem: depois de aplicar, nenhum produto abaixo da margem", $abaixo($forn_mg2) === array(), json_encode($abaixo($forn_mg2)));
+$ap3 = $aplica_mg($forn_mg2, array()); $ap3b = $aplica_mg($forn_mg2, array('abc', '-1'));
+$ap4 = $aplica_mg($forn_mg_zero, array(900109));
+verifica("margem: recusas (nenhum produto escolhido; produtor sem margem recomendada)",
+    is_array($ap3) && $ap3['ok'] === false && $ap3['mensagem'] === 'Escolha ao menos um produto.'
+    && is_array($ap3b) && $ap3b['ok'] === false && $ap3b['mensagem'] === 'Escolha ao menos um produto.'
+    && is_array($ap4) && $ap4['ok'] === false && $ap4['mensagem'] === 'Este produtor não tem margem recomendada.'
+    && (int)valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900109") === 1,
+    json_encode(array($ap3, $ap3b, $ap4)));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);
