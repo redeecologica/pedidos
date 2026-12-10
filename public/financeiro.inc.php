@@ -6370,7 +6370,7 @@ function materializa_debitos_da_chamada($cha_id)
 
 
 // ============================================================================
-// AS DUAS SEQUÊNCIAS DE ABAS DO MÓDULO
+// AS TRÊS SEQUÊNCIAS DE ABAS DO MÓDULO
 //
 // O módulo tem duas audiências que não se misturam: quem cuida das finanças de UM
 // NÚCLEO e quem cuida das finanças DA REDE. Não é a mesma pessoa — a Rede confirmou
@@ -6383,6 +6383,11 @@ function materializa_debitos_da_chamada($cha_id)
 //
 // A sequência mora AQUI, e não copiada em cada tela: com oito cópias, a nona tela
 // nasceria fora da barra, ou a barra ficaria diferente numa delas — e ninguém notaria.
+//
+// FINANÇAS PRODUTORES (10/12/2026, a pedido da coordenação) é a terceira sequência: a
+// Confirmação Recebido final e A Pagar Produtores saíram de Finanças da Rede, que ficou
+// mais leve. Quem acompanha os produtores e quem cuida das finanças de um núcleo as veem
+// só para ler; registrar continua com Finanças da Rede.
 // ============================================================================
 
 
@@ -6405,31 +6410,36 @@ function abas_financeiras_do_grupo($grupo)
 			'resultado'  => array('equilibrio.php',      'Equilíbrio',         'glyphicon-dashboard'),
 		);
 
+	// FINANÇAS PRODUTORES (10/12/2026): as duas telas na ordem do trabalho — confirma-se o
+	// recebido final, paga-se quem entregou. As duas abrem para todos os que alcançam o
+	// grupo (Finanças da Rede edita; os outros só leem), então a barra é a mesma para todos.
+	if ($grupo === 'produtores')
+		return array(
+			'recebimento' => array('recebimento.php?action=0&recebimento=final',
+			                       'Confirmação Recebido dos Produtores', 'glyphicon-road'),
+			'produtores'  => array('contas_produtores.php', 'A Pagar Produtores', 'glyphicon-briefcase'),
+		);
+
 	// UMA BARRA SÓ DESDE 05/12/2026. Até ali, quem não tinha Beta Tester via a barra de antes
 	// do módulo (Finanças, "Confirmação Entrega dos Produtores" e Configuração Prazos), e a
 	// barra se dividia em duas. A versão antiga saiu: o prazo de registro de entrega mora no
 	// Fechamento contábil, e quem tem o papel de finanças da Rede vê tudo, com ou sem o Beta.
 	//
-	// As duas primeiras são as abas de sempre, para quem chega a uma tela do grupo (a
-	// Confirmação de recebimento aceita também Mutirão e Entrega, pelo endereço); as outras, só
-	// para quem as alcança. Oferecer link que a tela vai recusar é pior do que não oferecer — a
-	// pessoa clica, leva "sem permissão" e volta para a página inicial.
+	// O painel é a aba de sempre; as outras, só para quem as alcança. Oferecer link que a tela
+	// vai recusar é pior do que não oferecer — a pessoa clica, leva "sem permissão" e volta para
+	// a página inicial. Desde 10/12/2026 a Confirmação Recebido final e A Pagar Produtores moram
+	// em Finanças Produtores (o grupo 'produtores', acima).
 	$abas = array(
 		'hub'        => array('financas.php',            'Finanças',           ''),
-		'recebimento'=> array('recebimento.php?action=0&recebimento=final',
-		                      'Confirmação Recebido dos Produtores', 'glyphicon-road'),
 	);
 
 	if (pode_ver_financas_da_rede())
 	{
 		// A ORDEM É A DO TRABALHO, não a da construção das telas: fecha-se a chamada,
-		// paga-se quem entregou, lançam-se os custos do mês, confere-se a divisão — e só
-		// então se olha onde o dinheiro parou. Caixa da Rede fica por último porque é
-		// consulta, não tarefa.
+		// lançam-se os custos do mês, confere-se a divisão — e só então se olha onde o
+		// dinheiro parou (pagar quem entregou mora em Finanças Produtores). Caixa da Rede
+		// fica por último porque é consulta, não tarefa.
 		$abas['fechamento'] = array('fechamento_chamada.php', 'Fechamento contábil', 'glyphicon-lock');
-		// Mesma maleta do Caixa da Rede, por decisão de quem usa: as duas respondem
-		// "onde está o dinheiro da Rede". Os rótulos é que separam.
-		$abas['produtores'] = array('contas_produtores.php',  'A Pagar Produtores', 'glyphicon-briefcase');
 		$abas['despesas']   = array('despesas_rede.php',      'Despesas da Rede',   'glyphicon-globe');
 		$abas['quotas']     = array('quotas_rateio.php',      'Quotas de rateio',   'glyphicon-equalizer');
 		// O extrato de cada conta, onde se confere o banco no fim do mês, e os dois
@@ -6478,6 +6488,55 @@ function pode_ver_financas_do_nucleo()
 function pode_ver_financas_da_rede()
 {
 	return financas_da_rede_na_sessao();
+}
+
+
+// FINANÇAS PRODUTORES (10/12/2026, a pedido da coordenação): quem vê e quem edita. Veem Finanças da Rede
+// (Administrador e Responsável Finanças), Acompanhamento de Produtor e Responsável Finanças do Núcleo; edita só
+// Finanças da Rede. As telas do grupo fazem as duas perguntas: a primeira deixa entrar, a segunda mostra os botões e
+// aceita a gravação — esconder o botão não é a trava.
+if (!defined('FINANCAS_PRODUTORES_SO_LEITURA'))
+	define('FINANCAS_PRODUTORES_SO_LEITURA', 'Somente leitura: os pagamentos a produtores e a confirmação final do '
+	     . 'recebido são registrados por Finanças da Rede.');
+
+function pode_ver_financas_produtores()
+{
+	if (empty($_SESSION['usr.id'])) return false;
+	return financas_da_rede_na_sessao() || !empty($_SESSION[PAP_ACOMPANHA_PRODUTOR])
+	    || !empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO]);
+}
+
+function pode_editar_financas_produtores()
+{
+	return financas_da_rede_na_sessao();
+}
+
+
+// A CONFIRMAÇÃO DO RECEBIDO TEM DOIS MODOS. A prévia é o que o Mutirão conta, e segue com os papéis de sempre
+// (Administrador, Mutirão, Entrega e Responsável Finanças). O final é o confirmado por Finanças da Rede, que dá
+// origem ao pagamento ao produtor: abre para quem vê Finanças Produtores e se edita só com Finanças da Rede. Até
+// 10/12/2026 o final abria também para Mutirão e Entrega, pelo endereço.
+function pode_abrir_recebimento($modo)
+{
+	if ($modo === 'final') return pode_ver_financas_produtores();
+	if (empty($_SESSION['usr.id'])) return false;
+	return !empty($_SESSION[PAP_ADM]) || !empty($_SESSION[PAP_RESP_MUTIRAO]) || !empty($_SESSION[PAP_RESP_ENTREGA])
+	    || !empty($_SESSION[PAP_RESP_FINANCAS]);
+}
+
+// A prévia ainda depende do prazo da chamada, que a própria tela confere.
+function pode_editar_recebimento($modo)
+{
+	if ($modo === 'final') return pode_editar_financas_produtores();
+	return pode_abrir_recebimento($modo);
+}
+
+
+// A linha de só leitura das telas de Finanças Produtores: para quem vê e não edita; '' para quem edita ou não vê.
+function aviso_so_leitura_financas_produtores()
+{
+	if (!pode_ver_financas_produtores() || pode_editar_financas_produtores()) return '';
+	return '<p class="text-muted"><i class="glyphicon glyphicon-eye-open"></i> ' . h(FINANCAS_PRODUTORES_SO_LEITURA) . '</p>';
 }
 
 

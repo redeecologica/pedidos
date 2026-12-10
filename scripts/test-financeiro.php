@@ -2952,7 +2952,8 @@ function sessao_de_teste($papeis, $nuc)
     // baixo passa por um motivo que não é o dele. PAP_RESP_ENTREGA e PAP_RESP_FINANCAS_NUCLEO
     // estão na lista pelo mesmo motivo: nenhum teste herda papel do anterior.
     foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO,
-                   PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO) as $p)
+                   PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO,
+                   PAP_ACOMPANHA_PRODUTOR, PAP_RESP_MUTIRAO) as $p)
         unset($_SESSION[$p]);
     // os filtros lembrados entre as abas também não passam de um teste para o seguinte
     unset($_SESSION['fin_nuc_pref'], $_SESSION['fin_mes_pref'], $_SESSION['fin_dia_pref']);
@@ -8920,19 +8921,69 @@ echo "\nFinancas da Rede: so a versao nova (05/12/2026)\n";
 $sessao_abas = $_SESSION;
 sessao_de_teste(array(PAP_RESP_FINANCAS), 1);
 $abas_fin = abas_financeiras_do_grupo('rede');
-verifica("financas, sem Beta, ve a barra nova inteira, sem Configuracao Prazos",
-    isset($abas_fin['fechamento'], $abas_fin['produtores'], $abas_fin['despesas'], $abas_fin['quotas'],
-          $abas_fin['contas'], $abas_fin['caixa'])
-    && !isset($abas_fin['prazos'])
-    && $abas_fin['recebimento'][1] === 'Confirmação Recebido dos Produtores',
+// Desde 10/12/2026 a Confirmação Recebido (final) e A Pagar Produtores moram em Finanças Produtores.
+verifica("financas ve a barra da Rede sem as duas abas de produtor e sem Configuracao Prazos",
+    array_keys($abas_fin) === array('hub', 'fechamento', 'despesas', 'quotas', 'contas', 'caixa'),
     implode(',', array_keys($abas_fin)));
 sessao_de_teste(array(PAP_RESP_ENTREGA), 1);
 $abas_ent = abas_financeiras_do_grupo('rede');
-verifica("sem o papel de financas, so as duas abas de sempre, com o nome novo e sem Configuracao Prazos",
-    array_keys($abas_ent) === array('hub', 'recebimento')
-    && $abas_ent['recebimento'][1] === 'Confirmação Recebido dos Produtores',
-    implode(',', array_keys($abas_ent)) . ' / ' . $abas_ent['recebimento'][1]);
+verifica("sem o papel de financas, a barra da Rede so tem o painel",
+    array_keys($abas_ent) === array('hub'), implode(',', array_keys($abas_ent)));
 $_SESSION = $sessao_abas;
+
+
+// ---------------------------------------------------------------------------
+echo "\nFinancas Produtores: quem ve e quem edita (10/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A Confirmação Recebido (modo final) e A Pagar Produtores saíram de Finanças da Rede para um menu próprio. Finanças
+// da Rede edita; Acompanhamento de Produtor e Responsável Finanças do Núcleo só leem. A prévia do recebimento não muda.
+$sessao_fp = $_SESSION;
+$tem_fp = function_exists('pode_ver_financas_produtores') && function_exists('pode_editar_financas_produtores')
+       && function_exists('pode_abrir_recebimento') && function_exists('pode_editar_recebimento')
+       && function_exists('aviso_so_leitura_financas_produtores');
+$quadro_fp = function () use ($tem_fp) {
+    if (!$tem_fp) return 'sem função';
+    return array('ver' => pode_ver_financas_produtores(), 'editar' => pode_editar_financas_produtores(),
+                 'final_abrir' => pode_abrir_recebimento('final'), 'final_editar' => pode_editar_recebimento('final'),
+                 'previa_abrir' => pode_abrir_recebimento('previa'), 'previa_editar' => pode_editar_recebimento('previa'));
+};
+$todos_fp  = array('ver' => true, 'editar' => true, 'final_abrir' => true, 'final_editar' => true, 'previa_abrir' => true, 'previa_editar' => true);
+$leitor_fp = array('ver' => true, 'editar' => false, 'final_abrir' => true, 'final_editar' => false, 'previa_abrir' => false, 'previa_editar' => false);
+$previa_fp = array('ver' => false, 'editar' => false, 'final_abrir' => false, 'final_editar' => false, 'previa_abrir' => true, 'previa_editar' => true);
+$texto_fp  = 'Somente leitura: os pagamentos a produtores e a confirmação final do recebido são registrados por Finanças da Rede.';
+sessao_de_teste(array(PAP_RESP_FINANCAS), 1);
+verifica("financas da Rede ve e edita tudo, sem o aviso de so leitura",
+    $quadro_fp() === $todos_fp && aviso_so_leitura_financas_produtores() === '', json_encode($quadro_fp()));
+sessao_de_teste(array(PAP_ADM), 1);
+verifica("administrador ve e edita tudo", $quadro_fp() === $todos_fp, json_encode($quadro_fp()));
+sessao_de_teste(array(PAP_ACOMPANHA_PRODUTOR), 1);
+$av_fp = $tem_fp ? aviso_so_leitura_financas_produtores() : '';
+verifica("acompanhamento de produtor ve so para leitura e nao abre a previa",
+    $quadro_fp() === $leitor_fp && strpos($av_fp, $texto_fp) !== false && strpos($av_fp, 'glyphicon-eye-open') !== false,
+    json_encode($quadro_fp()) . ' / ' . $av_fp);
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), 1);
+verifica("responsavel financas do nucleo ve so para leitura e nao abre a previa",
+    $quadro_fp() === $leitor_fp && strpos(aviso_so_leitura_financas_produtores(), $texto_fp) !== false,
+    json_encode($quadro_fp()));
+sessao_de_teste(array(PAP_RESP_ENTREGA), 1);
+verifica("entrega fica com a previa e nao abre o modo final", $quadro_fp() === $previa_fp, json_encode($quadro_fp()));
+sessao_de_teste(array(PAP_RESP_MUTIRAO), 1);
+verifica("mutirao fica com a previa e nao abre o modo final", $quadro_fp() === $previa_fp, json_encode($quadro_fp()));
+sessao_de_teste(array(PAP_ACOMPANHA_PRODUTOR, PAP_RESP_FINANCAS), 1);
+verifica("quem tem os dois papeis edita, sem o aviso",
+    $tem_fp && pode_editar_financas_produtores() === true && aviso_so_leitura_financas_produtores() === '');
+sessao_de_teste(array(PAP_ACOMPANHA_PRODUTOR), 1);
+unset($_SESSION['usr.id']);
+verifica("sem usuario na sessao, nao ve nada",
+    $tem_fp && pode_ver_financas_produtores() === false && pode_abrir_recebimento('final') === false
+    && pode_abrir_recebimento('previa') === false);
+$grupo_fp = abas_financeiras_do_grupo('produtores');
+verifica("a barra de Financas Produtores: a confirmacao final e a pagar, com enderecos, rotulos e icones",
+    $grupo_fp === array(
+        'recebimento' => array('recebimento.php?action=0&recebimento=final', 'Confirmação Recebido dos Produtores', 'glyphicon-road'),
+        'produtores'  => array('contas_produtores.php', 'A Pagar Produtores', 'glyphicon-briefcase')),
+    json_encode($grupo_fp, JSON_UNESCAPED_UNICODE));
+$_SESSION = $sessao_fp;
 
 
 echo "\n";
