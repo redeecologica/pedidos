@@ -2953,7 +2953,7 @@ function sessao_de_teste($papeis, $nuc)
     // estão na lista pelo mesmo motivo: nenhum teste herda papel do anterior.
     foreach (array(PAP_RESP_FINANCAS, PAP_ADM, PAP_RESP_NUCLEO,
                    PAP_RESP_ENTREGA, PAP_BETA_TESTER, PAP_RESP_FINANCAS_NUCLEO,
-                   PAP_ACOMPANHA_PRODUTOR, PAP_RESP_MUTIRAO) as $p)
+                   PAP_ACOMPANHA_PRODUTOR, PAP_RESP_MUTIRAO, PAP_RESP_PEDIDO, PAP_ACOMPANHA_RELATORIOS) as $p)
         unset($_SESSION[$p]);
     // os filtros lembrados entre as abas também não passam de um teste para o seguinte
     unset($_SESSION['fin_nuc_pref'], $_SESSION['fin_mes_pref'], $_SESSION['fin_dia_pref']);
@@ -8983,6 +8983,28 @@ verifica("a barra de Financas Produtores: a confirmacao final e a pagar, com end
         'recebimento' => array('recebimento.php?action=0&recebimento=final', 'Confirmação Recebido dos Produtores', 'glyphicon-road'),
         'produtores'  => array('contas_produtores.php', 'A Pagar Produtores', 'glyphicon-briefcase')),
     json_encode($grupo_fp, JSON_UNESCAPED_UNICODE));
+// O DETALHAMENTO DA PREVISÃO DE PAGAMENTO (revisão final, 10/12/2026): o extrato do produtor só oferece o link a quem
+// o relatório deixa entrar; e o relatório pergunta a mesma regra.
+$pd_fp = function () { return function_exists('pode_abrir_previsao_pagamento_detalhado') ? pode_abrir_previsao_pagamento_detalhado() : 'sem função'; };
+$quem_pd = array();
+foreach (array('fin' => array(PAP_RESP_FINANCAS), 'adm' => array(PAP_ADM), 'acomp' => array(PAP_ACOMPANHA_PRODUTOR),
+               'entrega' => array(PAP_RESP_ENTREGA), 'fin_nucleo' => array(PAP_RESP_FINANCAS_NUCLEO),
+               'mutirao' => array(PAP_RESP_MUTIRAO)) as $k => $papeis) { sessao_de_teste($papeis, 1); $quem_pd[$k] = $pd_fp(); }
+sessao_de_teste(array(PAP_ACOMPANHA_PRODUTOR), 1); unset($_SESSION['usr.id']); $quem_pd['sem_usuario'] = $pd_fp();
+verifica("o detalhamento da previsao abre para a lista da tela e nao para financas do nucleo nem mutirao",
+    $quem_pd === array('fin' => true, 'adm' => true, 'acomp' => true, 'entrega' => true, 'fin_nucleo' => false,
+                       'mutirao' => false, 'sem_usuario' => false), json_encode($quem_pd));
+$lk_fp = function ($cha) { return function_exists('links_da_entrega_no_extrato') ? links_da_entrega_no_extrato($cha) : 'sem função'; };
+sessao_de_teste(array(PAP_RESP_FINANCAS_NUCLEO), 1);
+$lk_nuc = $lk_fp(1179);
+sessao_de_teste(array(PAP_ACOMPANHA_PRODUTOR), 1);
+$lk_acomp = $lk_fp(1179); $lk_esc = $lk_fp('<x>');
+verifica("extrato: a linha de entrega so oferece ver detalhamento a quem o relatorio deixa entrar",
+    strpos($lk_nuc, 'recebimento.php?action=0&amp;recebimento=final&amp;cha_id=1179') !== false
+    && strpos($lk_nuc, 'revisar quantidade') !== false && strpos($lk_nuc, 'rel_previsao_pagamento_detalhado.php') === false
+    && strpos($lk_acomp, 'rel_previsao_pagamento_detalhado.php?cha_id=1179') !== false && strpos($lk_acomp, 'ver detalhamento') !== false
+    && strpos($lk_esc, '&lt;x&gt;') !== false && strpos($lk_esc, '<x>') === false,
+    $lk_nuc . ' || ' . $lk_acomp);
 $_SESSION = $sessao_fp;
 
 

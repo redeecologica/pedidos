@@ -31,8 +31,9 @@
 		$recebimento_campo=$recebimento=="final" ? "chaprod_recebido_confirmado": "chaprod_recebido";
 
 		// SÓ QUEM EDITA (10/12/2026): no modo final, só Finanças da Rede. Quem só lê volta à leitura com o aviso, e nada
-		// se grava — esconder o botão "Editar" não é a trava.
-		if (($action == ACAO_EXIBIR_EDICAO || $action == ACAO_SALVAR) && !pode_editar_recebimento($recebimento))
+		// se grava — esconder o botão "Editar" não é a trava. Vale para QUALQUER ação que não seja a leitura: a tela cai no
+		// formulário de edição com action=3, vazio, texto ou lista, e não só com 1 e 2.
+		if ($action != ACAO_EXIBIR_LEITURA && !pode_editar_recebimento($recebimento))
 		{
 			adiciona_mensagem_status(MSG_TIPO_ERRO, FINANCAS_PRODUTORES_SO_LEITURA);
 			escreve_mensagem_status();

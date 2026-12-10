@@ -121,8 +121,7 @@
               // quantidade — as duas mudam este valor. O número fica no título, para quem precisar.
             ?>
             <?php echo(h($l['descricao'] . ' ' . date('d/m/Y', strtotime($l['dt'])))); ?>
-            &middot; <a href="rel_previsao_pagamento_detalhado.php?cha_id=<?php echo(h($l['cha'])); ?>" title="o que foi confirmado nesta entrega (chamada <?php echo(h($l['cha'])); ?>)">ver detalhamento</a>
-            &middot; <a href="recebimento.php?action=0&amp;recebimento=final&amp;cha_id=<?php echo(h($l['cha'])); ?>" title="a Confirmação Recebido dos Produtores desta entrega (chamada <?php echo(h($l['cha'])); ?>)">revisar quantidade</a>
+            <?php echo(links_da_entrega_no_extrato($l['cha']));   // "ver detalhamento" só para quem o relatório deixa entrar ?>
           <?php } else { ?>
             <?php echo(h($tipo)); ?>
             <?php if ($l['descricao'] !== '' && $l['descricao'] !== $tipo) { ?>

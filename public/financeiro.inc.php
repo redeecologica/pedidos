@@ -6540,6 +6540,35 @@ function aviso_so_leitura_financas_produtores()
 }
 
 
+// O DETALHAMENTO DA PREVISÃO DE PAGAMENTO (rel_previsao_pagamento_detalhado.php): a lista de papéis da tela, que pergunta
+// aqui desde 10/12/2026. O extrato do produtor só oferece o link a quem a tela deixa entrar: o Responsável Finanças do
+// Núcleo, que passou a ver o extrato, não está na lista, e o link o levaria a "sem permissão".
+function pode_abrir_previsao_pagamento_detalhado()
+{
+	if (empty($_SESSION['usr.id'])) return false;
+	foreach (array(PAP_ADM, PAP_RESP_PEDIDO, PAP_RESP_NUCLEO, PAP_ACOMPANHA_PRODUTOR, PAP_ACOMPANHA_RELATORIOS,
+	               PAP_RESP_ENTREGA, PAP_RESP_FINANCAS) as $p)
+		if (!empty($_SESSION[$p])) return true;
+	return false;
+}
+
+
+// OS LINKS DA LINHA DE ENTREGA NO EXTRATO DO PRODUTOR (05/12/2026): o detalhe do que foi confirmado, só para quem o
+// relatório deixa entrar, e a Confirmação Recebido final, onde se revisa a quantidade — que abre para todos que veem o
+// extrato (para quem só lê, em leitura). CONTRATO: o HTML dos links, cada um começando com "&middot; ".
+function links_da_entrega_no_extrato($cha)
+{
+	$c = h((string)$cha);
+	$h = '';
+	if (pode_abrir_previsao_pagamento_detalhado())
+		$h .= '&middot; <a href="rel_previsao_pagamento_detalhado.php?cha_id=' . $c . '" title="o que foi confirmado nesta entrega (chamada '
+		    . $c . ')">ver detalhamento</a>' . "\n";
+	$h .= '&middot; <a href="recebimento.php?action=0&amp;recebimento=final&amp;cha_id=' . $c . '" title="a Confirmação Recebido dos '
+	    . 'Produtores desta entrega (chamada ' . $c . ')">revisar quantidade</a>';
+	return $h;
+}
+
+
 // O RESULTADO DA REDE, mês a mês do ano: a operação inteira se paga?
 //
 // É o equilíbrio do núcleo olhado de cima. A receita é a MESMA — associação, taxa e
