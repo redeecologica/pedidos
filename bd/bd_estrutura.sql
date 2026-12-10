@@ -165,6 +165,8 @@ CREATE TABLE IF NOT EXISTS `fornecedores` (
   `forn_archive` tinyint(2) DEFAULT '0',
   `forn_link_info` VARCHAR(200) DEFAULT NULL,
   `forn_info_chamada` TEXT,  
+  `forn_margem_recomendada` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  `forn_margem_motivo` TEXT,
   PRIMARY KEY (`forn_id`),
   KEY `fk_fornecedor_tipo_idx` (`forn_prodt`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;

@@ -8355,6 +8355,58 @@ verifica("informar: a conta com confirmacao leva o texto na opcao, so ela, e a p
     strpos($h_cd, 'value="' . $conA . '" data-confirma="Confere &quot;A&quot;?"') !== false
     && substr_count($h_cd, '" data-confirma="') === 1 && strpos($h_cd, 'getAttribute("data-confirma")') !== false,
     substr_count($h_cd, '" data-confirma="') . ' / conta A no html: ' . (strpos($h_cd, 'value="' . $conA . '"') !== false ? 'sim' : 'nao'));
+// MARGEM RECOMENDADA DO PRODUTOR (10/12/2026, a pedido da coordenação): a margem sobre a compra que a Rede põe no
+// preço de venda de um produtor (o frete que ela paga à parte). A conta da sugestão, o número do formulário e a
+// gravação no produtor.
+echo "\nmargem recomendada: a conta e o produtor\n";
+if (is_file("/var/www/html/margem.inc.php")) require_once "/var/www/html/margem.inc.php";
+$tem_mg = function_exists('preco_sugerido_centavos');
+$sug = function ($c, $m) use ($tem_mg) { return $tem_mg ? preco_sugerido_centavos($c, $m) : 'sem função'; };
+verifica("margem: a conta do sugerido, em centavos e com metade para cima",
+    $sug(315, 10) === 347 && $sug(205, 10) === 226 && $sug(900, 0) === 900 && $sug(1000, 9.5) === 1095
+    && $sug(333, '12.34') === 374,
+    json_encode(array($sug(315, 10), $sug(205, 10), $sug(900, 0), $sug(1000, 9.5), $sug(333, '12.34'))));
+verifica("margem: sem compra, ou com margem fora de 0 a 100, não há sugestão",
+    $tem_mg && $sug(0, 10) === null && $sug(315, -1) === null && $sug(315, 100.01) === null,
+    json_encode(array($sug(0, 10), $sug(315, -1), $sug(315, 100.01))));
+verifica("margem: o decimal do banco em centavos",
+    function_exists('centavos_de') && centavos_de('3.15') === 315 && centavos_de(3.15) === 315
+    && centavos_de('1143.50') === 114350 && centavos_de('0.00') === 0);
+$mf = function ($t) { return function_exists('margem_do_formulario') ? margem_do_formulario($t) : 'sem função'; };
+verifica("margem: o número do formulário (vírgula decimal; vazio vale 0)",
+    $mf('10') === 10.0 && $mf('10,5') === 10.5 && $mf('') === 0.0 && $mf(' 9,75 ') === 9.75 && $mf('100') === 100.0,
+    json_encode(array($mf('10'), $mf('10,5'), $mf(''), $mf(' 9,75 '), $mf('100'))));
+verifica("margem: o formulário recusa ponto decimal, negativo, acima de 100 e texto",
+    $mf('10.5') === null && $mf('-1') === null && $mf('100,01') === null && $mf('abc') === null && $mf('1.000') === null,
+    json_encode(array($mf('10.5'), $mf('-1'), $mf('100,01'), $mf('abc'), $mf('1.000'))));
+verifica("margem: o número na tela",
+    function_exists('formata_margem') && formata_margem(10.0) === '10' && formata_margem(9.5) === '9,5'
+    && formata_margem(9.75) === '9,75');
+
+$forn_mg = insere("INSERT INTO fornecedores (forn_prodt, forn_nome_curto, forn_nome_completo, forn_archive)
+    VALUES (1,'fornmargem','Fornecedor da margem',0)");
+$le_mg = function ($f) { return function_exists('margem_recomendada_do_produtor') ? margem_recomendada_do_produtor($f) : 'sem função'; };
+$salva_mg = function ($f, $m, $t) { return function_exists('salva_margem_do_produtor') ? salva_margem_do_produtor($f, $m, $t) : null; };
+$r_mg = $salva_mg($forn_mg, '10', '  frete de 50 por entrega  ');
+verifica("margem: gravar e ler a margem do produtor",
+    is_array($r_mg) && $r_mg['ok'] === true
+    && $le_mg($forn_mg) === array('margem' => 10.0, 'motivo' => 'frete de 50 por entrega'),
+    json_encode(array($r_mg, $le_mg($forn_mg))));
+$r_mg2 = $salva_mg($forn_mg, 'abc', 'x');
+verifica("margem: valor inválido não grava nada e diz por quê",
+    is_array($r_mg2) && $r_mg2['ok'] === false
+    && $r_mg2['mensagem'] === 'A margem recomendada precisa ser um número de 0 a 100, com vírgula nos decimais (ex.: 10 ou 9,5). Ela não foi salva.'
+    && $le_mg($forn_mg) === array('margem' => 10.0, 'motivo' => 'frete de 50 por entrega'),
+    json_encode(array($r_mg2, $le_mg($forn_mg))));
+$r_mg3 = $salva_mg($forn_mg, '9,5', '');
+verifica("margem: motivo vazio vira NULL no banco",
+    is_array($r_mg3) && $r_mg3['ok'] === true && $le_mg($forn_mg) === array('margem' => 9.5, 'motivo' => '')
+    && valor_escalar("SELECT forn_margem_motivo IS NULL FROM fornecedores WHERE forn_id = " . (int)$forn_mg) == 1,
+    json_encode(array($r_mg3, $le_mg($forn_mg))));
+$r_mg4 = $salva_mg(999999999, '10', 'x');
+verifica("margem: produtor que não existe",
+    is_array($r_mg4) && $r_mg4['ok'] === false && $le_mg(999999999) === null,
+    json_encode(array($r_mg4, $le_mg(999999999))));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);
