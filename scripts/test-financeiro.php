@@ -8549,6 +8549,21 @@ $q2_mg = $quadro_mg($forn_mg_q);
 verifica("margem: depois de aplicar, o quadro diz que não há produto abaixo da margem",
     strpos($q2_mg, 'Nenhum produto abaixo da margem recomendada.') !== false && strpos($q2_mg, 'name="prod_ids[]"') === false,
     substr(preg_replace('/\s+/', ' ', strip_tags($q2_mg)), 0, 300));
+// A TELA DO PRODUTO (10/12/2026): as margens vão para a tela num JSON, que o motivo não consegue fechar.
+echo "\nmargem recomendada: a tela do produto\n";
+$mp_mg = function_exists('margens_dos_produtores') ? margens_dos_produtores() : 'sem função';
+verifica("margem: as margens dos produtores (só as maiores que 0)",
+    is_array($mp_mg) && isset($mp_mg[(int)$forn_mg2]) && $mp_mg[(int)$forn_mg2] === array('margem' => 10.0, 'motivo' => 'frete')
+    && !isset($mp_mg[(int)$forn_mg_zero]),
+    json_encode(is_array($mp_mg) && isset($mp_mg[(int)$forn_mg2]) ? $mp_mg[(int)$forn_mg2] : $mp_mg));
+$salva_mg($forn_mg_q2, '10', '</script><script>alert(1)</script>');
+ob_start();
+if (function_exists('script_da_margem_no_produto')) script_da_margem_no_produto();
+$sp_mg = ob_get_clean();
+verifica("margem: o script da tela do produto leva as margens, e o motivo não fecha o script",
+    strpos($sp_mg, 'js/margem.js') !== false && strpos($sp_mg, 'var MARGENS') !== false
+    && strpos($sp_mg, 'alert(1)') !== false && strpos($sp_mg, '</script><script>alert') === false,
+    substr($sp_mg, 0, 200));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
 mysqli_rollback($conn_link);

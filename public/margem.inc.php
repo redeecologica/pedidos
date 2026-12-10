@@ -328,3 +328,84 @@ function quadro_da_margem_do_produtor($forn_id)
 	$h.= '</div></div>';
 	return $h;
 }
+
+
+// AS MARGENS DOS PRODUTORES, para a tela do produto: só as maiores que 0 (sem margem, a sugestão é a própria compra,
+// e a tela não precisa de dado nenhum para isso). Inclui os produtores arquivados, que o formulário também lista.
+//
+// CONTRATO: array(forn_id => array('margem' => float, 'motivo' => string)); null quando a consulta não roda.
+function margens_dos_produtores()
+{
+	$res = executa_sql("SELECT forn_id, forn_margem_recomendada, forn_margem_motivo FROM fornecedores WHERE forn_margem_recomendada > 0");
+	if (!$res) return null;
+	$saida = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC))
+		$saida[(int)$r['forn_id']] = array('margem' => (float)$r['forn_margem_recomendada'], 'motivo' => (string)$r['forn_margem_motivo']);
+	return $saida;
+}
+
+
+// A VENDA SUGERIDA NA TELA DO PRODUTO: debaixo da Venda, "Sugerido: R$ X (compra + M%, …)", com o motivo, e o botão
+// "usar o sugerido", que preenche só a Venda (o preço de quem não é associado não muda). A sugestão acompanha a compra
+// digitada e o produtor escolhido; sem produtor ou sem compra, nada aparece. Ao salvar com outra venda, a tela
+// pergunta, mostrando a margem que o preço digitado dá; Cancelar volta ao formulário. Nada é forçado.
+//
+// O submit novo é ligado depois de validaProduto (este script vem depois do da página) e sai quieto quando o envio já
+// foi barrado. As margens vão num JSON com < > & ' " escapados: um motivo não fecha o <script>. Sem as margens (a
+// consulta não rodou), a página fica sem sugestão e sem pergunta, melhor do que perguntar com a margem errada.
+function script_da_margem_no_produto()
+{
+	$margens = margens_dos_produtores();
+	if ($margens === null) return;
+	$dados = array();
+	foreach ($margens as $forn => $m)
+		$dados[(string)$forn] = array('margem' => $m['margem'], 'rotulo' => formata_margem($m['margem']), 'motivo' => $m['motivo']);
+	$json = json_encode($dados, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_FORCE_OBJECT);
+	if ($json === false) return;
+?>
+<script src="js/margem.js"></script>
+<script>
+var MARGENS = <?php echo($json); ?>;
+$(function () {
+	var M = window.MargemProduto;
+	if (!M) return;
+	var $forn = $("#prod_forn"), $compra = $("#prod_valor_compra"), $venda = $("#prod_valor_venda");
+	var $sug = $("#margem-sugestao"), $usar = $("#margem-usar");
+	var atual = null;
+
+	function atualiza() {
+		atual = null;
+		var forn = String($forn.val() || "");
+		var compra = M.centavosComoGravado($compra.val());
+		var info = Object.prototype.hasOwnProperty.call(MARGENS, forn) ? MARGENS[forn] : { margem: 0, rotulo: "0", motivo: "" };
+		var s = (forn === "" || forn === "-1" || compra === null) ? null : M.sugeridoCentavos(compra, info.margem);
+		if (s === null) { $sug.hide().empty(); $usar.hide(); return; }
+		atual = { sugerido: s, compra: compra, rotulo: info.rotulo };
+		$sug.empty().append(document.createTextNode("Sugerido: R$ " + M.formataCentavos(s)
+			+ (info.margem > 0 ? " (compra + " + info.rotulo + "%, margem recomendada do produtor)" : " (igual à compra)")));
+		if (info.motivo) $sug.append(document.createElement("br"), document.createTextNode(info.motivo));
+		$sug.show();
+		$usar.show();
+	}
+
+	$compra.on("input change", atualiza);
+	$forn.on("change", atualiza);
+	$usar.on("click", function () {
+		if (atual) $venda.val(M.formataCentavos(atual.sugerido)).trigger("change");
+	});
+	$("#form_produto").on("submit", function (ev) {
+		if (ev.isDefaultPrevented()) return;
+		atualiza();
+		if (!atual) return;
+		var venda = M.centavosComoGravado($venda.val());
+		if (venda === null || venda === atual.sugerido) return;
+		var msg = "A venda (R$ " + M.formataCentavos(venda) + ") dá margem de " + M.margemPercentual(venda, atual.compra)
+			+ "% sobre a compra; a recomendada para este produtor é " + atual.rotulo + "% (sugerido R$ "
+			+ M.formataCentavos(atual.sugerido) + "). Salvar mesmo assim?";
+		if (!window.confirm(msg)) ev.preventDefault();
+	});
+	atualiza();
+});
+</script>
+<?php
+}

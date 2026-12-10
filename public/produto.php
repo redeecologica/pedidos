@@ -1,5 +1,6 @@
 <?php  
   require  "common.inc.php"; 
+  require  "margem.inc.php";
   $action = request_get("action",-1);
   if($action==-1) redireciona(PAGINAPRINCIPAL);
   verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR]);
@@ -326,7 +327,7 @@
              <div class="form-group">
                 <label class="control-label col-sm-2" for="prod_valor_compra">Compra (R$)</label>
                   <div class="col-sm-2">
-                   <input type="text" required="required"  class="form-control numero" name="prod_valor_compra" value="<?php echo($prod_valor_compra); ?>"/>
+                   <input type="text" required="required"  class="form-control numero" id="prod_valor_compra" name="prod_valor_compra" value="<?php echo($prod_valor_compra); ?>"/>
                   </div>
              </div>
 
@@ -334,7 +335,11 @@
              <div class="form-group">
                 <label class="control-label col-sm-2" for="prod_valor_venda">Venda (R$)</label>
                   <div class="col-sm-2">                    
-					<input type="text" required="required"  class="form-control numero" name="prod_valor_venda" value="<?php echo($prod_valor_venda); ?>" />                    
+					<input type="text" required="required"  class="form-control numero" id="prod_valor_venda" name="prod_valor_venda" value="<?php echo($prod_valor_venda); ?>" />                    
+                  </div>
+                  <div class="col-sm-8">
+                    <p class="help-block" id="margem-sugestao" style="display:none"></p>
+                    <button type="button" class="btn btn-default btn-xs" id="margem-usar" style="display:none">usar o sugerido</button>
                   </div>
             </div>
             
@@ -399,7 +404,8 @@
 		$(".numero").on('keydown', keyCheck);
 		$(".numero").on('blur', validaNumero);
 	}); 
-</script> 
+</script>
+<?php script_da_margem_no_produto();   // a venda sugerida pela margem recomendada do produtor (10/12/2026) ?> 
     
     <?php  
    }
