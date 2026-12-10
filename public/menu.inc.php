@@ -122,7 +122,8 @@
 			  ?>
 
     		  <?php 
-			  		if($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_RESP_NUCLEO]   || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS] || !empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO]))			  
+			  		if($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_RESP_NUCLEO]   || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS] || !empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO])
+			  		   || pode_ver_financas_produtores())   // 10/12/2026: o Acompanhamento de Produtor só vê, aqui, Finanças Produtores			  
 					{
 			   ?>               		
                     
@@ -180,6 +181,17 @@
 			                    <li><a href="financas.php"><i class="glyphicon glyphicon-usd"></i> Finanças da Rede</a></li>    
                       <?php 
                             } 			  
+                      ?>
+					  <?php 
+                            // FINANÇAS PRODUTORES (10/12/2026): a Confirmação Recebido final e A Pagar Produtores,
+                            // fora de Finanças da Rede. Finanças da Rede edita; Acompanhamento de Produtor e
+                            // Responsável Finanças do Núcleo só leem. As telas refazem a pergunta por dentro.
+                            if (pode_ver_financas_produtores())
+                            {
+                       ?>
+			                    <li><a href="recebimento.php?action=0&amp;recebimento=final"><i class="glyphicon glyphicon-grain"></i> Finanças Produtores</a></li>
+                      <?php 
+                            } 
                       ?>
 
 					  <?php 

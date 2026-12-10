@@ -8,7 +8,7 @@
   // A mesma audiência de A Pagar Produtores, de onde esta tela se abre: é dinheiro da Rede.
   // A trava do módulo não passa por verifica_seguranca(): aquela função valida qualquer
   // chamada de PAP_ADM sem olhar o parâmetro (common.inc.php:103-110).
-  if (!pode_ver_financas_da_rede())
+  if (!pode_ver_financas_produtores())
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
       redireciona(PAGINAPRINCIPAL);
@@ -20,8 +20,9 @@
   $ext     = extrato_do_produtor($forn_id);
 
   top();
-  aviso_da_correcao_livre();
-  abas_financeiras('rede', 'produtores');
+  if (pode_editar_financas_produtores()) aviso_da_correcao_livre();   // quem só lê não corrige nada aqui
+  abas_financeiras('produtores', 'produtores');   // Finanças Produtores (10/12/2026)
+  echo(aviso_so_leitura_financas_produtores());
 
   // Os rótulos de cada tipo de lançamento, no vocabulário da tela.
   $rotulo_tipo = array(
@@ -96,7 +97,8 @@
       // Correção na avaliação: quem pode apagar o quê, numa pergunta para a página inteira.
       $ids_pagina = array();
       foreach ($ext['linhas'] as $l_) if (!empty($l_['tra_id'])) $ids_pagina[] = $l_['tra_id'];
-      $apag = apagaveis($ids_pagina);
+      // Quem só lê não exclui nada por aqui, nem os lançamentos do próprio núcleo (10/12/2026).
+      $apag = pode_editar_financas_produtores() ? apagaveis($ids_pagina) : array();
       $esperando = lancamentos_com_comprovante_esperando($ids_pagina);   // o comprovante anexado que espera a noite
       $volta_pr = "conta_produtor.php?forn_id=" . urlencode($forn_id);
     ?>

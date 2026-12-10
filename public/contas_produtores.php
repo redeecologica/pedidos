@@ -5,12 +5,16 @@
 
   verifica_seguranca();
 
-  if (!pode_ver_financas_da_rede())
+  // FINANÇAS PRODUTORES (10/12/2026): veem Finanças da Rede, Acompanhamento de Produtor e Responsável Finanças do
+  // Núcleo; só Finanças da Rede paga ($pode_pagar). Quem só lê não tem o botão, nem a linha do formulário, e o POST
+  // dele volta com o aviso, sem gravar.
+  if (!pode_ver_financas_produtores())
   {
       adiciona_mensagem_status(MSG_TIPO_ERRO, "Usuário não possui permissão para a ação executada.");
       redireciona(PAGINAPRINCIPAL);
       exit();
   }
+  $pode_pagar = pode_editar_financas_produtores();
 
   function campo_prod($nome)
   {
@@ -50,6 +54,12 @@
   if (request_get("action", "") == ACAO_SALVAR
       && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST')
   {
+      if (!$pode_pagar)
+      {
+          adiciona_mensagem_status(MSG_TIPO_ERRO, FINANCAS_PRODUTORES_SO_LEITURA);
+          redireciona("contas_produtores.php?ano=" . urlencode($ano) . "&mes=" . urlencode($mes));
+          exit();
+      }
       $data = data_digitada(campo_prod("dt"));   // como no pagamento: 31/02 é recusado
 
       // O COMPROVANTE ANEXADO (09/12/2026): como em Despesas da Rede — o pagamento e a cópia gravam juntos
@@ -83,12 +93,14 @@
   }
 
   top();
-  abas_financeiras('rede', 'produtores');
+  abas_financeiras('produtores', 'produtores');   // Finanças Produtores (10/12/2026)
+  echo(aviso_so_leitura_financas_produtores());
 
   // o produtor cuja linha está aberta para pagamento
   $pagar = request_get("pagar", "");
   if (!is_string($pagar) && !is_int($pagar)) $pagar = "";
   if (!ctype_digit((string)$pagar) || (int)$pagar <= 0) $pagar = "";
+  if (!$pode_pagar) $pagar = "";   // quem só lê não abre a linha de pagamento
 
   $origens = contas_de_destino_do_tipo('rede');
   // a conta de passagem não paga produtor: ela é para custo da Rede pago a quem não é produtor
@@ -274,7 +286,8 @@
         <?php } ?>
       </td>
       <td class="hidden-print text-right">
-        <?php if (!$tem_conta) { ?>
+        <?php if (!$pode_pagar) { ?>
+        <?php } else if (!$tem_conta) { ?>
           <span class="text-muted small" title="produtor sem conta no razão: crie em Contas, no botão de criar as que faltam">sem conta</span>
         <?php } else { ?>
           <?php
@@ -300,7 +313,7 @@
         <strong><?php echo(h(formata_moeda($a['saldo']))); ?></strong>
       </td>
     </tr>
-    <?php if ($tem_conta) { ?>
+    <?php if ($tem_conta && $pode_pagar) { ?>
     <tr class="linha-pagamento" data-forn="<?php echo(h($f['forn_id'])); ?>"<?php echo($em_pagamento ? '' : ' style="display:none;"'); ?>>
       <td colspan="8" style="background:#f7f7f7;">
         <?php if (!count((array)$origens)) { ?>
