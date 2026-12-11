@@ -8778,21 +8778,16 @@ verifica("lista vazia continua vazia, e null (consulta que nao rodou) continua n
 
 
 // ---------------------------------------------------------------------------
-echo "\naviso da correcao livre: o texto do topo das telas\n";
+echo "\naviso da correcao livre: desligado a pedido da coordenacao (11/12/2026)\n";
 // ---------------------------------------------------------------------------
-// Até o prazo, o aviso diz o que vem depois dele: o congelamento dos valores passados dos
-// cestantes, e não mais "as regras de sempre". O dia entra por parâmetro, como em
-// correcao_livre(), para o teste não depender da data de hoje.
+// O aviso do topo saiu das cinco telas: poluía demais, e o prazo vai ser comunicado de outro jeito. A correção em si
+// continua aberta até o prazo (correcao_livre()). O dia entra por parâmetro, para o teste não depender de hoje.
 require_once "/var/www/html/correcao.inc.php";
 $aviso = function ($hoje) { ob_start(); aviso_da_correcao_livre($hoje); return ob_get_clean(); };
-$av_dentro = $aviso('2026-12-01');
-verifica("dentro do prazo, o aviso diz ate quando se corrige (excluir, e nao apagar)",
-    strpos($av_dentro, 'Até 31/12, lançamentos podem ser corrigidos ou excluídos.') !== false, $av_dentro);
-verifica("e diz que depois vem o congelamento dos valores passados dos cestantes",
-    strpos($av_dentro, 'Depois dessa data, adotaremos um padrão de congelamento para evitar mudanças em '
-                     . 'valores passados de débitos e créditos de cestantes.') !== false
-    && strpos($av_dentro, 'regras de sempre') === false, $av_dentro);
+verifica("dentro do prazo, o aviso do topo nao sai mais", $aviso('2026-12-01') === '', $aviso('2026-12-01'));
 verifica("depois do prazo, nenhum aviso", $aviso('2027-01-01') === '', $aviso('2027-01-01'));
+verifica("so o aviso saiu: a correcao continua aberta ate o prazo e fecha depois",
+    correcao_livre('2026-12-01') === true && correcao_livre('2027-01-01') === false);
 
 
 // ---------------------------------------------------------------------------

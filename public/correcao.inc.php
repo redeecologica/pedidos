@@ -10,20 +10,15 @@
 // Spec: docs/superpowers/specs/2026-11-30-correcao-na-avaliacao-design.md
 
 
-// O aviso no topo das telas, só enquanto a correção está aberta. A data vem da constante, para o
-// texto acompanhar se o prazo for prorrogado. Depois do prazo vem o congelamento dos valores
-// passados dos cestantes, e o aviso já diz isso. O texto é longo para o celular, então sai em letra
-// um pouco menor que a da tela (13px em vez de 14px) e com menos margem interna.
+// O AVISO NO TOPO DAS TELAS ESTÁ DESLIGADO desde 11/12/2026, a pedido da coordenação: nas cinco telas onde aparecia
+// (extrato do cestante, do núcleo e do produtor, Contas da Rede e Despesas da Rede) ele poluía demais, e o prazo da
+// correção vai ser comunicado de outro jeito. As chamadas ficam, para religar num lugar só; o texto que saía (o prazo
+// e o congelamento dos valores passados depois dele) está no histórico do git. A correção em si não muda:
+// correcao_livre() e o "excluir" seguem até o prazo.
 //
 // $hoje ('Y-m-d') existe para os testes, como em correcao_livre().
 function aviso_da_correcao_livre($hoje = null)
 {
-	if (!correcao_livre($hoje)) return;
-
-	$ate = date('d/m', strtotime(CORRECAO_LIVRE_ATE));
-	echo('<div class="alert alert-info cna-aviso" style="font-size: 13px; padding: 10px 15px;">Até ' . h($ate)
-	   . ', lançamentos podem ser corrigidos ou excluídos. Depois dessa data, adotaremos um padrão de '
-	   . 'congelamento para evitar mudanças em valores passados de débitos e créditos de cestantes.</div>');
 }
 
 
