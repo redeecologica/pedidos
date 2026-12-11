@@ -196,6 +196,21 @@
       <?php } ?>
     </select>
   </div>
+  &nbsp;&nbsp;
+  <?php
+    // A ORDEM DA TABELA (11/12/2026): três ordens fixas, sem crescente nem decrescente, para não poluir de opções. O
+    // clique reordena no lugar, sem recarregar (js/ordem-produtores.js), e a escolha fica lembrada no navegador. O
+    // grupo só aparece quando o script roda: sem ele, o botão não faria nada. Falta acumulada vem apertada porque é
+    // nessa ordem que o servidor manda a tabela.
+  ?>
+  <div class="form-group cp-ordem-grupo" style="display:none">
+    <label id="cp-ordem-rotulo">Ordenar por:&nbsp;</label>
+    <div class="btn-group btn-group-sm" role="group" aria-labelledby="cp-ordem-rotulo">
+      <button type="button" class="btn btn-default cp-ordem" data-ordem="nome" aria-pressed="false">Nome</button>
+      <button type="button" class="btn btn-default cp-ordem" data-ordem="mes" aria-pressed="false">Falta no mês</button>
+      <button type="button" class="btn btn-primary active cp-ordem" data-ordem="acumulado" aria-pressed="true">Falta acumulada</button>
+    </div>
+  </div>
 </form>
 <p id="cp-carregando" class="text-info hidden-print" style="display: none; margin: 10px 0 0;" role="status" aria-live="polite">
   <i class="glyphicon glyphicon-refresh cp-gira"></i> <span class="cp-texto">carregando…</span>
@@ -213,6 +228,11 @@
   #cp-conteudo .falta-a-pagar     { background-color: #fcf8e3; }
   #cp-conteudo .falta-pago-a-mais { background-color: #dff0d8; }
 </style>
+<?php
+  // A versão no endereço do script é a data do arquivo: cada deploy que o muda faz o navegador buscar o novo.
+  $v_ordem = is_file(__DIR__ . '/js/ordem-produtores.js') ? filemtime(__DIR__ . '/js/ordem-produtores.js') : false;
+?>
+<script src="js/ordem-produtores.js<?php echo($v_ordem ? '?v=' . (int)$v_ordem : ''); ?>"></script>
 <div id="cp-conteudo">
 
 <?php if ($mesa === null || $desde === null) { ?>
@@ -227,7 +247,11 @@
 <table class="table table-bordered table-condensed table-striped">
   <thead>
     <tr>
-      <th rowspan="2">Produtor</th>
+      <?php
+        // A MARCA DA ORDEM no título da coluna usada, só indicativa: "Falta" aparece duas vezes, e o botão sozinho não
+        // diz qual delas. O script mostra a da ordem que vale; sem ele, fica a da Falta acumulada, a ordem do servidor.
+      ?>
+      <th rowspan="2">Produtor <i class="glyphicon glyphicon-sort-by-alphabet cp-ordem-icone" data-ordem="nome" title="em ordem de nome" aria-hidden="true" style="display:none"></i></th>
       <th rowspan="2" class="hidden-print"></th>
       <th colspan="3" class="text-center">No mês</th>
       <th colspan="3" class="text-center">Acumulado desde <?php echo(h(date('m/Y', strtotime(DATA_CORTE_FINANCEIRO)))); ?></th>
@@ -235,10 +259,10 @@
     <tr>
       <th class="text-right">A pagar</th>
       <th class="text-right">Pago</th>
-      <th class="text-right">Falta</th>
+      <th class="text-right"><i class="glyphicon glyphicon-sort-by-attributes-alt cp-ordem-icone" data-ordem="mes" title="da maior para a menor" aria-hidden="true" style="display:none"></i> Falta</th>
       <th class="text-right">A pagar</th>
       <th class="text-right">Pago</th>
-      <th class="text-right">Falta</th>
+      <th class="text-right"><i class="glyphicon glyphicon-sort-by-attributes-alt cp-ordem-icone" data-ordem="acumulado" title="da maior para a menor" aria-hidden="true"></i> Falta</th>
     </tr>
   </thead>
   <tbody>
@@ -260,7 +284,12 @@
       // adiantamento existem.
       $sugerido_pg = ($a['saldo'] > 0.005) ? formata_moeda($a['saldo']) : '';
     ?>
-    <tr class="linha-produtor<?php echo($em_pagamento ? ' info' : ($f['arquivado'] ? ' text-muted' : '')); ?>" data-forn="<?php echo(h($f['forn_id'])); ?>">
+    <?php
+      // O QUE A ORDEM PRECISA, em data-*: o nome e as duas faltas, com ponto decimal (%F não segue a localidade do PHP),
+      // para o script reordenar no lugar sem ler o texto formatado das células.
+    ?>
+    <tr class="linha-produtor<?php echo($em_pagamento ? ' info' : ($f['arquivado'] ? ' text-muted' : '')); ?>" data-forn="<?php echo(h($f['forn_id'])); ?>"
+        data-nome="<?php echo(h($f['nome'])); ?>" data-mes="<?php echo(h(sprintf('%.2F', $f['saldo']))); ?>" data-acumulado="<?php echo(h(sprintf('%.2F', $a['saldo']))); ?>">
       <td>
         <?php
           // O nome abre o extrato do produtor: cada entrega e cada pagamento, com o saldo.
@@ -413,6 +442,7 @@
   <?php } ?>
   </tbody>
 </table>
+<script>if (window.OrdemProdutores) OrdemProdutores.inicia(document);</script>
 
 <p class="small text-muted">
   <strong>A pagar</strong> é o que o produtor entregou e Finanças confirmou — o mesmo

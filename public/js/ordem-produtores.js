@@ -60,6 +60,71 @@
 		try { armazem.setItem(CHAVE, criterio); } catch (e) { /* não deixa guardar: vale só a visita */ }
 	}
 
+	// A LIGAÇÃO COM A TABELA (contas_produtores.php). Cada linha de produtor traz o que a ordem precisa em data-*: o
+	// nome, a falta do mês e a acumulada, com ponto decimal. A linha do pagamento, quando há, vem logo depois e anda
+	// junto. Ordenar é mover os nós que já estão na página: o que está aberto continua aberto, e a rolagem fica onde
+	// está. O total, a última linha, continua no fim.
+	function liga(el, classe, sim) {
+		if (sim) el.classList.add(classe); else el.classList.remove(classe);
+	}
+
+	function marca(doc, c) {
+		var botoes = doc.querySelectorAll("button.cp-ordem");
+		for (var i = 0; i < botoes.length; i++) {
+			var ativo = botoes[i].getAttribute("data-ordem") === c;
+			liga(botoes[i], "btn-primary", ativo);
+			liga(botoes[i], "active", ativo);
+			liga(botoes[i], "btn-default", !ativo);
+			botoes[i].setAttribute("aria-pressed", ativo ? "true" : "false");
+		}
+		// por style.display, e não pelo atributo hidden: no Bootstrap 3 a classe .glyphicon vence o [hidden]
+		var icones = doc.querySelectorAll(".cp-ordem-icone");
+		for (var j = 0; j < icones.length; j++)
+			icones[j].style.display = (icones[j].getAttribute("data-ordem") === c) ? "" : "none";
+	}
+
+	function aplica(doc, criterio) {
+		var c = criterioValido(criterio);
+		var produtores = doc.querySelectorAll("tr.linha-produtor");
+		if (produtores.length) {
+			var corpo = produtores[0].parentNode;
+			var itens = [];
+			for (var i = 0; i < produtores.length; i++) {
+				var tr = produtores[i];
+				var forn = tr.getAttribute("data-forn");
+				var par = tr.nextElementSibling;
+				if (!(par && par.classList.contains("linha-pagamento") && par.getAttribute("data-forn") === forn)) par = null;
+				itens.push({ forn: Number(forn), nome: tr.getAttribute("data-nome") || "",
+				             mes: tr.getAttribute("data-mes"), acumulado: tr.getAttribute("data-acumulado"), tr: tr, par: par });
+			}
+			var ultima = corpo.lastElementChild;
+			var total = (ultima && ultima.classList.contains("active")) ? ultima : null;   // null: entra no fim
+			var ordenados = ordena(itens, c);
+			for (var k = 0; k < ordenados.length; k++) {
+				corpo.insertBefore(ordenados[k].tr, total);
+				if (ordenados[k].par) corpo.insertBefore(ordenados[k].par, total);
+			}
+		}
+		marca(doc, c);
+		return c;
+	}
+
+	// Chamado logo depois da tabela: aplica a ordem lembrada (mesmo a inicial, para o empate entre nomes acentuados
+	// ser o mesmo do clique), mostra os botões e liga o clique. O próprio acesso ao localStorage pode lançar erro.
+	function inicia(doc) {
+		var armazem = null;
+		try { armazem = raiz.localStorage; } catch (e) { armazem = null; }
+		aplica(doc, lembrada(armazem));
+		var grupo = doc.querySelector(".cp-ordem-grupo");
+		if (grupo) grupo.style.display = "";
+		var botoes = doc.querySelectorAll("button.cp-ordem");
+		for (var i = 0; i < botoes.length; i++) {
+			botoes[i].addEventListener("click", function () {
+				lembra(armazem, aplica(doc, this.getAttribute("data-ordem")));
+			});
+		}
+	}
+
 	raiz.OrdemProdutores = {
 		CRITERIOS: CRITERIOS,
 		INICIAL: INICIAL,
@@ -67,6 +132,8 @@
 		criterioValido: criterioValido,
 		ordena: ordena,
 		lembrada: lembrada,
-		lembra: lembra
+		lembra: lembra,
+		aplica: aplica,
+		inicia: inicia
 	};
 })(window);
