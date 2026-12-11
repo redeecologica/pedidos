@@ -136,7 +136,7 @@
               'taxa'                 => 'taxa sobre pedidos de associados',
               'taxa_nucleo'          => 'taxa do núcleo sobre pedidos de associados',
               'margem_nao_associado' => 'margem de não associados',
-              'margem_produto'       => 'margem no produto',
+              'margem_produto'       => 'margem no produto (ex.: para cobrir frete adicional)',
               'outras'               => 'doações e outras receitas do núcleo',
           );
 
@@ -149,6 +149,13 @@
                   . 'não. A taxa do núcleo é uma estratégia que pode ser usada para aumentar a '
                   . 'arrecadação para os núcleos que não atingem o ponto de equilíbrio. A taxa incide '
                   . 'sobre o valor dos produtos, e assim quem compra mais paga um pouquinho mais.'),
+              // A MARGEM NO PRODUTO (11/12/2026, a pedido da coordenação) é quase sempre zero, porque a Rede repassa a
+              // custo, e zerada a linha some. Quando aparece, em geral é o frete que o produtor cobra em nota à parte,
+              // coberto pela margem recomendada no cadastro dele (produtor.php).
+              'margem_produto' => array('Margem no produto',
+                  'Alguns produtores emitem uma nota separada para o frete, à parte do valor dos produtos. Nesse caso, '
+                  . 'a Rede coloca uma margem no preço de venda ao associado para cobrir esse custo extra, estimada pela '
+                  . 'média histórica do frete em relação ao volume dos pedidos.'),
           );
 
           foreach ($r['receita'] as $chave_r => $valor_r)
