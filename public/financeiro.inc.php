@@ -7102,6 +7102,28 @@ function posicao_dos_produtores($de, $ate, $com_abertura = false)
 	return array_values($linhas);
 }
 
+// A FILA DE QUEM ESPERA RECEBER, a ordem em que A Pagar Produtores sai do servidor (11/12/2026): a falta acumulada, da
+// maior para a menor. Antes a tela trocava de critério conforme os dados (a ordem do mês, quando ninguém aparecia só pelo
+// acumulado) e não dizia qual valia. Agora quem escolhe a ordem é a pessoa, no lugar, no navegador
+// (js/ordem-produtores.js), e esta é a inicial. Quem não está em $acum conta zero. Diferença abaixo de meio centavo é
+// empate, que vai pelo nome e por fim pelo número do produtor.
+function ordena_pela_fila_de_quem_espera(array $linhas, array $acum)
+{
+	$falta = function ($l) use ($acum) {
+		$id = isset($l['forn_id']) ? (int)$l['forn_id'] : 0;
+		return isset($acum[$id]['saldo']) ? (float)$acum[$id]['saldo'] : 0.0;
+	};
+	usort($linhas, function ($a, $b) use ($falta) {
+		$fa = $falta($a);
+		$fb = $falta($b);
+		if (abs($fa - $fb) >= 0.005) return ($fa > $fb) ? -1 : 1;
+		$pelo_nome = strcasecmp((string)$a['nome'], (string)$b['nome']);
+		if ($pelo_nome !== 0) return $pelo_nome;
+		return (int)$a['forn_id'] - (int)$b['forn_id'];
+	});
+	return array_values($linhas);
+}
+
 
 
 

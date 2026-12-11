@@ -9008,6 +9008,33 @@ verifica("extrato: a linha de entrega so oferece ver detalhamento a quem o relat
 $_SESSION = $sessao_fp;
 
 
+// ---------------------------------------------------------------------------
+echo "\nA Pagar Produtores: a fila do servidor (11/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A tela ordena no lugar, no navegador (js/ordem-produtores.js). O servidor manda sempre a fila de quem espera, a falta
+// acumulada da maior para a menor, e não mais a ordem do mês quando ninguém aparece só pelo acumulado.
+$tem_fq = function_exists('ordena_pela_fila_de_quem_espera');
+$l_fq   = function ($id, $nome, $saldo_mes) { return array('forn_id' => $id, 'nome' => $nome, 'saldo' => $saldo_mes); };
+$ac_fq  = function ($saldos) { $r = array(); foreach ($saldos as $id => $s) $r[$id] = array('saldo' => $s); return $r; };
+$ids_fq = function ($linhas, $acum) use ($tem_fq) {
+    if (!$tem_fq) return 'sem função';
+    return array_map(function ($x) { return $x['forn_id']; }, ordena_pela_fila_de_quem_espera($linhas, $acum));
+};
+$r_fq = $ids_fq(array($l_fq(1, 'Produtor A', 30.0), $l_fq(2, 'Produtor B', 10.0), $l_fq(3, 'Produtor C', -5.0)),
+                $ac_fq(array(1 => 0.0, 2 => 50.0, 3 => 20.0)));
+verifica("sem pendencias, a tela ainda vem pela falta acumulada", $r_fq === array(2, 3, 1), json_encode($r_fq));
+$r_fq = $ids_fq(array($l_fq(9, 'Produtor B', 0.0), $l_fq(4, 'Produtor A', 0.0), $l_fq(8, 'Produtor A', 0.0),
+                      $l_fq(5, 'Produtor C', 0.0)),
+                $ac_fq(array(5 => 10.001, 9 => 10.004)));
+verifica("quem nao esta no acumulado conta zero; empate pelo nome, depois pelo numero, e ruido de centavo e empate",
+    $r_fq === array(9, 5, 4, 8), json_encode($r_fq));
+$vazia_fq = $tem_fq ? ordena_pela_fila_de_quem_espera(array(), array()) : 'sem função';
+$tres_fq  = $tem_fq ? ordena_pela_fila_de_quem_espera(array(5 => $l_fq(5, 'Produtor C', 0.0), 7 => $l_fq(7, 'Produtor A', 0.0),
+                                                            2 => $l_fq(2, 'Produtor B', 0.0)), array()) : array();
+verifica("lista vazia fica vazia e a lista sai reindexada",
+    $vazia_fq === array() && array_keys($tres_fq) === array(0, 1, 2), json_encode(array($vazia_fq, array_keys($tres_fq))));
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";

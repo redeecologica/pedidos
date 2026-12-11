@@ -159,17 +159,10 @@
       );
   }
 
-  if (is_array($mesa) && count($pendentes))
-  {
-      $mesa = array_merge($mesa, $pendentes);
-      // a fila de quem espera primeiro, e o resto pela ordem que já vinha
-      usort($mesa, function ($a, $b) use ($acum) {
-          $sa = isset($acum[$a['forn_id']]) ? $acum[$a['forn_id']]['saldo'] : 0.0;
-          $sb = isset($acum[$b['forn_id']]) ? $acum[$b['forn_id']]['saldo'] : 0.0;
-          if (abs($sa - $sb) < 0.005) return strcasecmp($a['nome'], $b['nome']);
-          return ($sa > $sb) ? -1 : 1;
-      });
-  }
+  if (is_array($mesa) && count($pendentes)) $mesa = array_merge($mesa, $pendentes);
+  // A FILA DE QUEM ESPERA, SEMPRE (11/12/2026): a tabela sai do servidor pela falta acumulada, da maior para a menor,
+  // que é a ordem inicial. A pessoa troca no lugar, por Nome ou Falta no mês (js/ordem-produtores.js).
+  if (is_array($mesa)) $mesa = ordena_pela_fila_de_quem_espera($mesa, $acum);
 
   $nome_mes = array(1=>'janeiro',2=>'fevereiro',3=>'março',4=>'abril',5=>'maio',6=>'junho',
                     7=>'julho',8=>'agosto',9=>'setembro',10=>'outubro',11=>'novembro',12=>'dezembro');
