@@ -360,7 +360,14 @@
           <span class="text-muted">&mdash; <?php echo(h($nome_completo_pg)); ?></span>
           <?php } ?>
         </p>
-        <form method="post" action="contas_produtores.php" style="margin:8px 0;">
+        <?php
+          // AUTOCOMPLETE="OFF" (revisão final, 11/12/2026): ao Voltar para esta tela, o navegador devolve o que se
+          // digitou pela POSIÇÃO dos formulários, que são todos iguais. Com a ordem trocada entre a saída e a volta
+          // (outra aba, a ordem do servidor depois de um pagamento, navegador que não guarda a escolha), o valor e o
+          // histórico de um produtor reapareciam no formulário de outro — e pagamento lançado no produtor errado é dos
+          // erros mais caros de desfazer. O preço: o que se digitou não volta nem no formulário certo.
+        ?>
+        <form method="post" action="contas_produtores.php" autocomplete="off" style="margin:8px 0;">
           <input type="hidden" name="action" value="<?php echo(ACAO_SALVAR); ?>" />
           <input type="hidden" name="ano" value="<?php echo(h($ano)); ?>" />
           <input type="hidden" name="mes" value="<?php echo(h($mes)); ?>" />
