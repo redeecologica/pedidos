@@ -1,8 +1,9 @@
 // A ORDEM DE A PAGAR PRODUTORES (11/12/2026, a pedido da coordenação).
 //
-// Três ordens fixas, sem crescente nem decrescente, para não poluir de opções: o nome de A a Z, e a falta do mês e a
-// falta acumulada da maior para a menor. A tela reordena no lugar, sem recarregar: a rolagem fica onde está, e um
-// formulário de pagamento aberto continua aberto. A escolha fica lembrada neste navegador.
+// Três ordens fixas, sem crescente nem decrescente, para não poluir de opções: o nome de A a Z, e o pendente do mês e o
+// pendente acumulado do maior para o menor (na tela, as colunas "Pendente"). A tela reordena no lugar, sem recarregar:
+// a rolagem fica onde está, e um formulário de pagamento aberto continua aberto. A escolha fica lembrada neste
+// navegador.
 //
 // Primeiro as funções puras, que scripts/test-ordem-produtores.mjs confere no Node.
 (function (raiz) {

@@ -161,7 +161,7 @@
 
   if (is_array($mesa) && count($pendentes)) $mesa = array_merge($mesa, $pendentes);
   // A FILA DE QUEM ESPERA, SEMPRE (11/12/2026): a tabela sai do servidor pela falta acumulada, da maior para a menor,
-  // que é a ordem inicial. A pessoa troca no lugar, por Nome ou Falta no mês (js/ordem-produtores.js).
+  // que é a ordem inicial. A pessoa troca no lugar, por Nome ou Pendente no mês (js/ordem-produtores.js).
   if (is_array($mesa)) $mesa = ordena_pela_fila_de_quem_espera($mesa, $acum);
 
   $nome_mes = array(1=>'janeiro',2=>'fevereiro',3=>'março',4=>'abril',5=>'maio',6=>'junho',
@@ -200,15 +200,15 @@
   <?php
     // A ORDEM DA TABELA (11/12/2026): três ordens fixas, sem crescente nem decrescente, para não poluir de opções. O
     // clique reordena no lugar, sem recarregar (js/ordem-produtores.js), e a escolha fica lembrada no navegador. O
-    // grupo só aparece quando o script roda: sem ele, o botão não faria nada. Falta acumulada vem apertada porque é
+    // grupo só aparece quando o script roda: sem ele, o botão não faria nada. Pendente acumulado vem apertado porque é
     // nessa ordem que o servidor manda a tabela.
   ?>
   <div class="form-group cp-ordem-grupo" style="display:none">
     <label id="cp-ordem-rotulo">Ordenar por:&nbsp;</label>
     <div class="btn-group btn-group-sm" role="group" aria-labelledby="cp-ordem-rotulo">
       <button type="button" class="btn btn-default cp-ordem" data-ordem="nome" aria-pressed="false">Nome</button>
-      <button type="button" class="btn btn-default cp-ordem" data-ordem="mes" aria-pressed="false">Falta no mês</button>
-      <button type="button" class="btn btn-primary active cp-ordem" data-ordem="acumulado" aria-pressed="true">Falta acumulada</button>
+      <button type="button" class="btn btn-default cp-ordem" data-ordem="mes" aria-pressed="false">Pendente no mês</button>
+      <button type="button" class="btn btn-primary active cp-ordem" data-ordem="acumulado" aria-pressed="true">Pendente acumulado</button>
     </div>
   </div>
 </form>
@@ -223,7 +223,7 @@
   .cp-gira { display: inline-block; animation: cp-gira 1s linear infinite; }
   @keyframes cp-gira { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .cp-gira { animation: none; } #cp-conteudo.cp-esmaecido { transition: none; } }
-  /* A cor da Falta do mês (classe_da_falta_no_mes). O id na frente vence o azul da linha do produtor
+  /* A cor do Pendente do mês (classe_da_falta_no_mes). O id na frente vence o azul da linha do produtor
      aberto, que no Bootstrap cobriria a cor da célula; vale também para as amostras do texto. */
   #cp-conteudo .falta-a-pagar     { background-color: #fcf8e3; }
   #cp-conteudo .falta-pago-a-mais { background-color: #dff0d8; }
@@ -248,8 +248,9 @@
   <thead>
     <tr>
       <?php
-        // A MARCA DA ORDEM no título da coluna usada, só indicativa: "Falta" aparece duas vezes, e o botão sozinho não
-        // diz qual delas. O script mostra a da ordem que vale; sem ele, fica a da Falta acumulada, a ordem do servidor.
+        // A MARCA DA ORDEM no título da coluna usada, só indicativa: "Pendente" aparece duas vezes, e o botão sozinho
+        // não diz qual delas. O script mostra a da ordem que vale; sem ele, fica a do Pendente acumulado, a ordem do
+        // servidor. (A coluna se chamava "Falta" até 11/12/2026.)
       ?>
       <th rowspan="2">Produtor <i class="glyphicon glyphicon-sort-by-alphabet cp-ordem-icone" data-ordem="nome" title="em ordem de nome" aria-hidden="true" style="display:none"></i></th>
       <th rowspan="2" class="hidden-print"></th>
@@ -259,10 +260,10 @@
     <tr>
       <th class="text-right">A pagar</th>
       <th class="text-right">Pago</th>
-      <th class="text-right"><i class="glyphicon glyphicon-sort-by-attributes-alt cp-ordem-icone" data-ordem="mes" title="da maior para a menor" aria-hidden="true" style="display:none"></i> Falta</th>
+      <th class="text-right"><i class="glyphicon glyphicon-sort-by-attributes-alt cp-ordem-icone" data-ordem="mes" title="do maior para o menor" aria-hidden="true" style="display:none"></i> Pendente</th>
       <th class="text-right">A pagar</th>
       <th class="text-right">Pago</th>
-      <th class="text-right"><i class="glyphicon glyphicon-sort-by-attributes-alt cp-ordem-icone" data-ordem="acumulado" title="da maior para a menor" aria-hidden="true"></i> Falta</th>
+      <th class="text-right"><i class="glyphicon glyphicon-sort-by-attributes-alt cp-ordem-icone" data-ordem="acumulado" title="do maior para o menor" aria-hidden="true"></i> Pendente</th>
     </tr>
   </thead>
   <tbody>
@@ -450,10 +451,10 @@
   gravado: acompanha a confirmação e não pode divergir dela.
   <br><strong>Pago</strong> vem do razão, e junta os dois caminhos: o cestante que pagou
   direto ao produtor e o núcleo que pagou por ele.
-  <br>Na <strong>Falta</strong> do mês, <span class="falta-a-pagar">&nbsp;amarelo&nbsp;</span> é o que ainda falta pagar
+  <br>No <strong>Pendente</strong> do mês, <span class="falta-a-pagar">&nbsp;amarelo&nbsp;</span> é o que ainda falta pagar
   das entregas do mês, e <span class="falta-pago-a-mais">&nbsp;verde&nbsp;</span> é quando se pagou mais do que elas pediram —
   pagamento de entrega de outro mês, adiantamento ou produtor errado.
-  <br><strong>Falta</strong> acumulado é a fila de quem espera receber. Negativo quer dizer
+  <br><strong>Pendente</strong> acumulado é a fila de quem espera receber. Negativo quer dizer
   que se pagou mais do que foi confirmado — adiantamento, ou pagamento lançado no produtor
   errado; nos dois casos vale olhar.
   <br>Produtor que aparece só na coluna de pago não entregou no período: recebeu por
