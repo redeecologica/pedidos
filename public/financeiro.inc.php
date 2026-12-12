@@ -1073,6 +1073,42 @@ function pode_ver_o_proprio_saldo($lista = null)
 }
 
 
+// AS ABAS DO SALDO (12/12/2026, a pedido da coordenação): Equilíbrio do núcleo e Caixa da Rede, só leitura, ao lado do
+// próprio extrato. A CHAVE é a constante ABAS_DO_SALDO, no settings.php, no padrão de INFORMAR_PAGAMENTO: 'beta' abre só
+// para quem tem Beta Tester, 'todos' para todos — sempre só para quem já vê o próprio Saldo —, e qualquer outro valor,
+// inclusive a constante ausente, deixa desligado. Ausente é desligado de propósito: o código sobe sem a constante, e as
+// abas só aparecem quando alguém a escreve no servidor. Aparada e sem diferença de maiúsculas, como o 'todos' do Saldo.
+//
+// É UMA PORTA SÓ DE LEITURA, separada das de Finanças: pode_lancar_no_caixa() e nucleo_do_caixa_em_foco() também
+// autorizam lançar, e alargá-las para o cestante abriria o caixa dos núcleos. A barra do Saldo e as duas páginas das abas
+// perguntam aqui. $chave e $lista_saldo são injetáveis para a suíte (constante não se redefine).
+//
+// CONTRATO: bool. Sem login, ou sem ver o próprio Saldo, nega.
+function pode_ver_abas_do_saldo($chave = null, $lista_saldo = null)
+{
+	if ($chave === null) $chave = defined('ABAS_DO_SALDO') ? ABAS_DO_SALDO : '';
+	if (!is_string($chave)) return false;
+	$chave = strtolower(trim($chave));
+
+	if ($chave === 'beta')
+	{
+		if (!beta_tester_na_sessao()) return false;
+	}
+	else if ($chave !== 'todos') return false;
+
+	return pode_ver_o_proprio_saldo($lista_saldo);
+}
+
+
+// O aviso de novidade das duas abas, como o do Saldo (conta_cestante.php): em teste, e a quem avisar.
+function aviso_das_abas_do_saldo()
+{
+	echo('<div class="alert alert-info hidden-print"><strong>Novidade em teste:</strong> o Equilíbrio do núcleo e o Caixa da '
+	   . 'Rede abriram para todos os cestantes, em teste e validação. Se algum valor parecer errado, avise quem cuida das '
+	   . 'finanças do seu núcleo.</div>' . "\n");
+}
+
+
 // Quem alcança a conta de quem. Escopo por núcleo IMPOSTO, não sugerido: em
 // cestantes.php:18 o núcleo é um padrão vindo de request_get, que outro núcleo na URL
 // contorna. Numa tela de dinheiro isso não serve, então o vínculo é conferido no banco.
@@ -6462,6 +6498,16 @@ function materializa_debitos_da_chamada($cha_id)
 // As telas de cada grupo, na ordem em que se usa.
 function abas_financeiras_do_grupo($grupo)
 {
+	// AS ABAS DO SALDO (12/12/2026): o próprio extrato e as duas telas só de leitura. "Meu saldo" sem ícone: o dele é o do
+	// item Saldo no menu principal, como o cofrinho de "Finanças do núcleo". As outras duas levam o ícone da tela de
+	// Finanças que mostram.
+	if ($grupo === 'saldo')
+		return array(
+			'meu'        => array('conta_cestante.php',   'Meu saldo',            ''),
+			'equilibrio' => array('saldo_equilibrio.php', 'Equilíbrio do núcleo', 'glyphicon-dashboard'),
+			'caixa'      => array('saldo_caixa_rede.php', 'Caixa da Rede',        'glyphicon-briefcase'),
+		);
+
 	if ($grupo === 'nucleo')
 		return array(
 			'hub'        => array('financas_nucleo.php',  'Finanças do núcleo', ''),
@@ -7592,6 +7638,101 @@ function ano_da_tela($hoje = null)
 	if ($pedido === null) return $padrao;
 	$a = numero_do_pedido_na_faixa($pedido, 2000, 2200);
 	if ($a === null) return (int)substr($hoje, 0, 4);
+	if ($a !== $padrao) lembra_ano_do_fluxo($a, $hoje);
+	return $a;
+}
+
+
+// O NÚCLEO DA ABA EQUILÍBRIO DO SALDO (12/12/2026): qualquer um da lista que Finanças vê ($lista, nuc_id => nome, de
+// nucleos_com_caixa()). O pedido no endereço, se é um deles; senão o do cadastro da pessoa (o da sessão); senão o primeiro
+// da lista. Nunca recusa por causa do pedido, e não lembra nada: o "núcleo lembrado" é de Finanças (lembra_nucleo()).
+// Só string e int passam: ?nuc_id[]=1 entrega array.
+//
+// CONTRATO: o nuc_id (int); 0 com a lista vazia; null quando a lista não carregou.
+function nucleo_das_abas_do_saldo($pedido, $lista, $nuc_sessao = null)
+{
+	if (!is_array($lista)) return null;
+	if (!count($lista)) return 0;
+	if ($nuc_sessao === null) $nuc_sessao = isset($_SESSION['usr.nuc']) ? $_SESSION['usr.nuc'] : '';
+
+	foreach (array($pedido, $nuc_sessao) as $c)
+		if ((is_string($c) || is_int($c)) && ctype_digit((string)$c) && (int)$c > 0 && isset($lista[(int)$c]))
+			return (int)$c;
+
+	$ids = array_keys($lista);
+	return (int)$ids[0];
+}
+
+// O PERÍODO DAS ABAS DO SALDO (12/12/2026). Quem vê pelo Saldo só escolhe período com dado: do corte do razão
+// (DATA_CORTE_FINANCEIRO) ao corrente. Antes do corte o custo do núcleo não existe no razão e a receita sim, e o
+// equilíbrio sairia "contribuiu mais do que custou" sem custo nenhum por trás — o mesmo motivo pelo qual o Desempenho do
+// Caixa da Rede pula esses meses. As telas de Finanças seguem oferecendo tudo. $hoje e $corte são injetáveis para a suíte.
+//
+// Os meses, 'AAAA-MM', do corrente ao do corte, o mais recente primeiro. Nunca vazia: com hoje antes do corte, só o dele.
+function meses_das_abas_do_saldo($hoje = null, $corte = null)
+{
+	$hoje  = ($hoje === null) ? date('Y-m-d') : $hoje;
+	$corte = ($corte === null) ? DATA_CORTE_FINANCEIRO : $corte;
+	$ini = substr($corte, 0, 7);
+	$m   = substr($hoje, 0, 7);
+	if ($m < $ini) return array($ini);
+
+	$meses = array();
+	while ($m >= $ini)
+	{
+		$meses[] = $m;
+		$a = (int)substr($m, 0, 4);
+		$n = (int)substr($m, 5, 2) - 1;
+		if ($n === 0) { $a--; $n = 12; }
+		$m = sprintf('%04d-%02d', $a, $n);
+	}
+	return $meses;
+}
+
+// O mês da aba Equilíbrio, 'AAAA-MM'. O padrão é o lembrado entre as abas (o mesmo de Finanças) ou o corrente, levado para
+// dentro da faixa. O pedido no endereço manda quando é mês válido: fora da faixa vai à ponta mais próxima, sem gravar;
+// dentro e diferente do padrão, vira o lembrado, como em mes_e_ano_da_tela() — o formulário reenvia o mês em todo envio, e
+// esse eco não é escolha. O lembrado fora da faixa (Finanças olhou um mês antes do corte) não é reescrito.
+function mes_das_abas_do_saldo($pedido, $hoje = null, $corte = null)
+{
+	$hoje  = ($hoje === null) ? date('Y-m-d') : $hoje;
+	$meses = meses_das_abas_do_saldo($hoje, $corte);
+	$max = $meses[0];
+	$min = $meses[count($meses) - 1];
+	$dentro = function ($m) use ($min, $max) { return ($m < $min) ? $min : (($m > $max) ? $max : $m); };
+
+	$padrao = mes_lembrado();
+	$padrao = $dentro($padrao !== '' ? $padrao : substr($hoje, 0, 7));
+
+	if (!mes_valido($pedido)) return $padrao;
+	if ($pedido < $min || $pedido > $max) return $dentro($pedido);
+	if ($pedido !== $padrao) lembra_mes($pedido);
+	return $pedido;
+}
+
+// Os anos da aba Caixa da Rede, do corrente ao do corte. Nunca vazia.
+function anos_das_abas_do_saldo($hoje = null, $corte = null)
+{
+	$hoje  = ($hoje === null) ? date('Y-m-d') : $hoje;
+	$corte = ($corte === null) ? DATA_CORTE_FINANCEIRO : $corte;
+	$ini = (int)substr($corte, 0, 4);
+	$fim = (int)substr($hoje, 0, 4);
+	return ($fim < $ini) ? array($ini) : range($fim, $ini);
+}
+
+// O ano da aba Caixa da Rede: a regra de mes_das_abas_do_saldo(), com o ano do mês lembrado (ano_padrao_do_fluxo()) de
+// padrão e lembra_ano_do_fluxo() para gravar. Só int e string de dígitos são pedido.
+function ano_das_abas_do_saldo($pedido, $hoje = null, $corte = null)
+{
+	$hoje = ($hoje === null) ? date('Y-m-d') : $hoje;
+	$anos = anos_das_abas_do_saldo($hoje, $corte);
+	$max = $anos[0];
+	$min = $anos[count($anos) - 1];
+	$padrao = min($max, max($min, ano_padrao_do_fluxo($hoje)));
+
+	if (!is_int($pedido) && !(is_string($pedido) && ctype_digit($pedido))) return $padrao;
+	$a = (int)$pedido;
+	if ($a < $min || $a > $max) return min($max, max($min, $a));
 	if ($a !== $padrao) lembra_ano_do_fluxo($a, $hoje);
 	return $a;
 }

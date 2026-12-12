@@ -54,6 +54,11 @@ define('INFORMAR_NUCLEOS', '');
 // Tester. Abrir o Saldo não abre o informe: ele tem a lista própria, INFORMAR_NUCLEOS.
 define('SALDO_NUCLEOS', '');
 
+// Abas do Saldo (desde 12/12/2026): Equilíbrio do núcleo e Caixa da Rede, só leitura, ao lado do próprio extrato. 'beta'
+// abre só para quem tem o papel Beta Tester, 'todos' abre para todos — sempre só para quem já vê o Saldo (SALDO_NUCLEOS) —,
+// e qualquer outro valor (vazio, ou a linha ausente) deixa desligado.
+define('ABAS_DO_SALDO', '');
+
 // Comprovante do pagamento informado (etapa 2): o endereço do app da Web do script do Google
 // (scripts/google/comprovantes.gs) e o segredo combinado com ele, o mesmo das Propriedades do script
 // (32 caracteres aleatórios ou mais). As duas preenchidas: quem informa anexa o comprovante, que passa a

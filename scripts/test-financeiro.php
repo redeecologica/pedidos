@@ -9260,6 +9260,89 @@ verifica("nenhum texto velho de aviso sobrou nessas telas", $sobram_inf === arra
 
 
 
+// ---------------------------------------------------------------------------
+echo "\nabas do Saldo: a chave, o nucleo e o periodo (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação: o Saldo ganha as abas Equilíbrio do núcleo e Caixa da Rede, só leitura, para quem vê o Saldo,
+// ligadas pela chave ABAS_DO_SALDO do settings.php ('beta', 'todos'; o resto desliga). A aba Equilíbrio abre no núcleo da
+// pessoa e deixa escolher qualquer um da lista; o período vai do corte do razão ao mês corrente. Nada aqui grava no banco;
+// a sessão volta como estava no fim da seção.
+$tem_pvas = function_exists('pode_ver_abas_do_saldo');
+$pvas = function ($c, $l) use ($tem_pvas) { return $tem_pvas ? pode_ver_abas_do_saldo($c, $l) : null; };
+sessao_de_teste(array(), 5);
+verifica("chave ausente, vazia ou estranha: ninguém vê as abas", $pvas('', '5') === false && $pvas('sim', '5') === false && $pvas(array('todos'), '5') === false);
+verifica("'todos' (aparado, qualquer caixa): quem vê o Saldo vê as abas", $pvas('todos', '5') === true && $pvas(' Todos ', '5') === true && $pvas('todos', 'todos') === true);
+verifica("'todos' não abre a quem não vê o Saldo", $pvas('todos', '7') === false && $pvas('todos', '') === false);
+verifica("'beta' sem Beta Tester: não", $pvas('beta', '5') === false);
+sessao_de_teste(array(PAP_BETA_TESTER), 5);
+verifica("'beta' com Beta Tester: sim", $pvas('beta', '') === true && $pvas(' BETA ', '') === true);
+sessao_de_teste(array(), '');
+verifica("sessão sem núcleo não vê", $pvas('todos', 'todos') === false);
+sessao_de_teste(array(), 'abc');
+verifica("núcleo da sessão que não é número não vê", $pvas('todos', 'todos') === false);
+unset($_SESSION['usr.id']);
+verifica("sem login não vê", $pvas('todos', 'todos') === false);
+
+$tem_nas = function_exists('nucleo_das_abas_do_saldo');
+$nas = function ($p, $l, $s) use ($tem_nas) { return $tem_nas ? nucleo_das_abas_do_saldo($p, $l, $s) : 'sem a função'; };
+$l_nas = array(7 => 'A', 5 => 'B', 9 => 'C');   // a primeira chave (7) não é a da sessão (5)
+verifica("núcleo: sem pedido, o da sessão", $nas('', $l_nas, 5) === 5 && $nas(null, $l_nas, '9') === 9);
+verifica("núcleo: outro da lista, em texto ou inteiro", $nas('9', $l_nas, 5) === 9 && $nas(7, $l_nas, 5) === 7);
+verifica("núcleo: fora da lista, texto, zero, negativo, espaço e array caem no da sessão",
+    $nas('999999', $l_nas, 5) === 5 && $nas('abc', $l_nas, 5) === 5 && $nas('0', $l_nas, 5) === 5
+    && $nas('-9', $l_nas, 5) === 5 && $nas(' 9', $l_nas, 5) === 5 && $nas(array('9'), $l_nas, 5) === 5);
+verifica("núcleo: o da sessão fora da lista ou inválido cai no primeiro", $nas('', $l_nas, 99) === 7 && $nas('', $l_nas, '') === 7 && $nas('x', $l_nas, array(5)) === 7);
+verifica("núcleo: lista vazia dá 0; lista que não carregou, null", $nas('', array(), 5) === 0 && $nas('', null, 5) === null);
+sessao_de_teste(array(), 9);
+verifica("núcleo: sem o terceiro argumento, o da sessão", $tem_nas && nucleo_das_abas_do_saldo('', $l_nas) === 9);
+
+$tem_mas = function_exists('meses_das_abas_do_saldo') && function_exists('mes_das_abas_do_saldo');
+$corte_t = '2026-09-01 00:00:00';
+verifica("meses: do corrente ao do corte, o mais recente primeiro", $tem_mas
+    && meses_das_abas_do_saldo('2026-12-12', $corte_t) === array('2026-12', '2026-11', '2026-10', '2026-09')
+    && meses_das_abas_do_saldo('2027-02-01', $corte_t) === array('2027-02', '2027-01', '2026-12', '2026-11', '2026-10', '2026-09')
+    && meses_das_abas_do_saldo('2026-09-30', $corte_t) === array('2026-09')
+    && meses_das_abas_do_saldo('2026-08-31', $corte_t) === array('2026-09'));
+$mas = function ($p) use ($tem_mas, $corte_t) { return $tem_mas ? mes_das_abas_do_saldo($p, '2026-12-12', $corte_t) : 'sem a função'; };
+sessao_de_teste(array(), 5);
+verifica("mês: sem pedido nem lembrado, o corrente, sem gravar", $mas(null) === '2026-12' && mes_lembrado() === '');
+verifica("mês: o padrão pedido de novo não grava", $mas('2026-12') === '2026-12' && mes_lembrado() === '');
+verifica("mês: outro mês da faixa abre e vira o lembrado", $mas('2026-10') === '2026-10' && mes_lembrado() === '2026-10');
+verifica("mês: sem pedido, abre o lembrado", $mas(null) === '2026-10');
+verifica("mês: antes do corte ou depois do corrente vai à ponta, sem gravar",
+    $mas('2025-03') === '2026-09' && $mas('2027-01') === '2026-12' && mes_lembrado() === '2026-10');
+verifica("mês: formato errado, texto e array dão o padrão, sem gravar",
+    $mas('2026-13') === '2026-10' && $mas('2026-1') === '2026-10' && $mas('abc') === '2026-10'
+    && $mas(array('2026-11')) === '2026-10' && mes_lembrado() === '2026-10');
+lembra_mes('2025-06');
+verifica("mês: lembrado antes do corte abre setembro de 2026 e segue lembrado", $mas(null) === '2026-09' && mes_lembrado() === '2025-06');
+lembra_mes('2027-03');
+verifica("mês: lembrado no futuro abre o corrente e segue lembrado", $mas(null) === '2026-12' && mes_lembrado() === '2027-03');
+
+$tem_aas = function_exists('anos_das_abas_do_saldo') && function_exists('ano_das_abas_do_saldo');
+verifica("anos: do corrente ao do corte", $tem_aas && anos_das_abas_do_saldo('2026-12-12', $corte_t) === array(2026)
+    && anos_das_abas_do_saldo('2028-01-05', $corte_t) === array(2028, 2027, 2026) && anos_das_abas_do_saldo('2025-05-01', $corte_t) === array(2026));
+$aas = function ($p) use ($tem_aas, $corte_t) { return $tem_aas ? ano_das_abas_do_saldo($p, '2027-03-10', $corte_t) : 'sem a função'; };
+sessao_de_teste(array(), 5);
+verifica("ano: sem pedido nem lembrado, o corrente, sem gravar", $aas(null) === 2027 && mes_lembrado() === '');
+verifica("ano: outro ano da faixa abre e grava no mês lembrado", $aas('2026') === 2026 && substr(mes_lembrado(), 0, 4) === '2026');
+verifica("ano: antes do corte ou no futuro vai à ponta, sem gravar", $aas('2024') === 2026 && $aas(2031) === 2027 && substr(mes_lembrado(), 0, 4) === '2026');
+verifica("ano: texto e array dão o padrão", $aas('abc') === 2026 && $aas(array('2027')) === 2026);
+
+ob_start(); if (function_exists('abas_financeiras')) abas_financeiras('saldo', 'equilibrio'); $barra_s = ob_get_clean();
+verifica("barra do Saldo: as três abas, com Equilíbrio ativa",
+    strpos($barra_s, '<a href="conta_cestante.php">Meu saldo</a>') !== false
+    && strpos($barra_s, '<li class="active"><a href="#"><i class="glyphicon glyphicon-dashboard"></i> Equilíbrio do núcleo</a></li>') !== false
+    && strpos($barra_s, '<a href="saldo_caixa_rede.php"><i class="glyphicon glyphicon-briefcase"></i> Caixa da Rede</a>') !== false, $barra_s);
+ob_start(); if (function_exists('aviso_das_abas_do_saldo')) aviso_das_abas_do_saldo(); $aviso_s = ob_get_clean();
+verifica("o aviso de novidade das abas", strpos($aviso_s, '<strong>Novidade em teste:</strong> o Equilíbrio do núcleo e o Caixa da Rede abriram para todos os cestantes, em teste e validação. Se algum valor parecer errado, avise quem cuida das finanças do seu núcleo.') !== false, $aviso_s);
+
+// a sessão volta como estava: os papéis e usr.*, e o mês lembrado limpo
+foreach ($papeis_guardados as $pg_p => $pg_v) { if ($pg_v === null) unset($_SESSION[$pg_p]); else $_SESSION[$pg_p] = $pg_v; }
+foreach ($sessao_guardada as $pg_p => $pg_v)  { if ($pg_v === null) unset($_SESSION[$pg_p]); else $_SESSION[$pg_p] = $pg_v; }
+unset($_SESSION['fin_mes_pref']);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
