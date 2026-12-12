@@ -63,6 +63,7 @@ if (file_exists("/var/www/html/comprovante.inc.php")) require_once "/var/www/htm
 if (file_exists("/var/www/html/informar.inc.php"))    require_once "/var/www/html/informar.inc.php";
 // O desenho do Equilíbrio (12/12/2026, as abas do Saldo), em arquivo próprio; guardado como os de cima.
 if (file_exists("/var/www/html/equilibrio.inc.php"))  require_once "/var/www/html/equilibrio.inc.php";
+if (file_exists("/var/www/html/caixa_rede.inc.php"))  require_once "/var/www/html/caixa_rede.inc.php";
 // O papel Responsável Finanças do Núcleo vem de common.inc.php. Guardado ANTES da reserva abaixo,
 // para o teste do nome exato não passar por causa dela; a reserva só deixa a suíte rodar, e
 // falhar teste a teste, num código que ainda não define o papel.
@@ -9379,6 +9380,55 @@ $l_dq = nucleos_com_caixa(); $nuc_dq = $l_dq ? array_keys($l_dq)[0] : 0;
 $d_dq = function_exists('dados_do_equilibrio') ? dados_do_equilibrio($nuc_dq, 2026, 6) : null;
 verifica("os dados do equilíbrio: resultado, categorias, quota e pagas pelo fundo", is_array($d_dq) && is_array($d_dq['r'])
     && $d_dq['categorias'] === categorias_de_despesa() && array_key_exists('quota', $d_dq) && array_key_exists('pagas_fundo', $d_dq));
+
+
+// ---------------------------------------------------------------------------
+echo "\nabas do Saldo: o desenho do Caixa da Rede (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// O desenho de caixa_rede.php numa função, desenha_caixa_da_rede(), que a aba do Saldo também chama. Números de teste, no
+// formato de posicao_da_rede() e de resultado_da_rede(), sem banco.
+$tem_dcx = function_exists('desenha_caixa_da_rede');
+$dcx = function ($pos, $des, $ano, $modo) use ($tem_dcx) {
+    if (!$tem_dcx) return array('sem a função', array('sem a função'));
+    $erros = array(); set_error_handler(function ($n, $s) use (&$erros) { $erros[] = $s; return true; });
+    ob_start(); desenha_caixa_da_rede($pos, $des, $ano, $modo); $html = ob_get_clean(); restore_error_handler();
+    return array($html, $erros);
+};
+$pos_f = array('caixa' => array('contas' => array(array('con_id' => 901, 'nome' => 'Conta <b>A</b> (Banco)', 'em_caixa' => 10.0)),
+        'em_contas' => 10.0, 'nucleos' => 5.0, 'total' => 15.0,
+        'por_nucleo' => array(array('nuc_id' => 1, 'nome' => 'Núcleo F', 'valor' => 5.0), array('nuc_id' => 2, 'nome' => 'Núcleo Z', 'valor' => 0.0))),
+    'pendurado' => array('cestantes_devem' => 30.0, 'cestantes_quantos' => 2,
+        'devem_por_nucleo' => array(array('nuc_id' => 1, 'nome' => 'Núcleo F', 'quantos' => 2, 'valor' => 30.0)),
+        'credito_por_nucleo' => array(array('nuc_id' => 1, 'nome' => 'Núcleo F', 'quantos' => 1, 'valor' => 4.0)),
+        'a_pagar_por_produtor' => array(array('forn_id' => 77, 'nome' => 'Produtor <i>P</i>', 'valor' => 50.0)),
+        'adiantado_por_produtor' => array(array('forn_id' => 78, 'nome' => 'Produtor Q', 'valor' => 6.0)),
+        'cestantes_credito' => 4.0, 'credito_quantos' => 1, 'produtores_a_pagar' => 50.0, 'produtores_quantos' => 1,
+        'produtores_adiantado' => 6.0, 'adiantado_quantos' => 1, 'estoque' => 7.0, 'passagem_a_casar' => 3.0, 'passagem_con_id' => 902),
+    'resultado' => 0.0);
+$mz = array('associacao' => 0.0, 'taxa' => 0.0, 'taxa_nucleos' => 0.0, 'margem_nao_associado' => 0.0, 'margem_produto' => 0.0,
+    'outras' => 0.0, 'receitas_rede' => 0.0, 'receita' => 0.0, 'despesas_nucleos' => 0.0, 'despesas_rede' => 0.0, 'custo' => 0.0,
+    'rateado' => 0.0, 'sobra' => 0.0, 'pago_pelo_fundo' => 0.0, 'resultado' => 0.0, 'antes_do_corte' => false,
+    'provisorio_nucleos' => false, 'provisorio_rede' => false);
+$des_f = array('ano' => 2026, 'meses' => array(), 'corte' => '2026-09-01 00:00:00', 'provisorio_ano' => array('nucleos' => false, 'rede' => false),
+    'ano_total' => array_merge($mz, array('associacao' => 60.0, 'receita' => 60.0, 'resultado' => 60.0)));
+for ($m = 1; $m <= 12; $m++) $des_f['meses'][$m] = array_merge($mz, array('antes_do_corte' => $m < 9));
+$des_f['meses'][11] = array_merge($mz, array('associacao' => 60.0, 'receita' => 60.0, 'resultado' => 60.0));
+list($h_cf, $e_cf) = $dcx($pos_f, $des_f, 2026, 'financas');
+verifica("Caixa (Finanças): os links de sempre",
+    strpos($h_cf, '<a href="contas_produtores.php">a pagar a produtores</a>') !== false && strpos($h_cf, 'href="conta_produtor.php?forn_id=77"') !== false
+    && strpos($h_cf, 'href="conta_produtor.php?forn_id=78"') !== false && strpos($h_cf, '<a href="fechamento_chamada.php">estoque guardado</a>') !== false
+    && strpos($h_cf, 'href="contas_rede.php?con=902"') !== false && strpos($h_cf, 'em <a href="contas_rede.php">Contas da Rede</a>') !== false);
+verifica("Caixa (Finanças): nomes escapados", strpos($h_cf, 'Conta &lt;b&gt;A&lt;/b&gt; (Banco)') !== false
+    && strpos($h_cf, 'Produtor &lt;i&gt;P&lt;/i&gt;') !== false && strpos($h_cf, '<b>A</b>') === false);
+verifica("Caixa (Finanças): o formulário volta a caixa_rede.php, anos do próximo a 2024", strpos($h_cf, 'action="caixa_rede.php"') !== false
+    && strpos($h_cf, '<option value="' . ((int)date('Y') + 1) . '"') !== false && strpos($h_cf, '<option value="2024"') !== false);
+verifica("Caixa (Finanças): o desempenho do ano", strpos($h_cf, 'Desempenho de 2026') !== false && strpos($h_cf, 'novembro') !== false
+    && strpos($h_cf, '8 mês(es) deste ano ficaram de fora') !== false);
+verifica("Caixa (Finanças): nenhum aviso do PHP", $e_cf === array(), json_encode($e_cf, JSON_UNESCAPED_UNICODE));
+list($h_cn, $e_cn) = $dcx(null, null, 2026, 'financas');
+verifica("Caixa sem posição: o aviso, e nada de desempenho", strpos($h_cn, 'Não foi possível montar a posição da Rede.') !== false && strpos($h_cn, 'Desempenho de') === false && $e_cn === array());
+list($h_cd, $e_cd) = $dcx($pos_f, null, 2026, 'financas');
+verifica("Caixa sem desempenho: o aviso do ano", strpos($h_cd, 'Não foi possível montar o desempenho do ano.') !== false && $e_cd === array());
 
 
 echo "\n";
