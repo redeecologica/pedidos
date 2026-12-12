@@ -9429,6 +9429,30 @@ list($h_cn, $e_cn) = $dcx(null, null, 2026, 'financas');
 verifica("Caixa sem posição: o aviso, e nada de desempenho", strpos($h_cn, 'Não foi possível montar a posição da Rede.') !== false && strpos($h_cn, 'Desempenho de') === false && $e_cn === array());
 list($h_cd, $e_cd) = $dcx($pos_f, null, 2026, 'financas');
 verifica("Caixa sem desempenho: o aviso do ano", strpos($h_cd, 'Não foi possível montar o desempenho do ano.') !== false && $e_cd === array());
+// O modo do cestante (a aba do Saldo): as mesmas linhas e os mesmos números, sem os links para telas de Finanças e sem a
+// instrução que é de Finanças; o ano vai do corrente ao do corte, e o formulário volta à aba.
+list($h_cc, $e_cc) = $dcx($pos_f, $des_f, 2026, 'cestante');
+$lk_fin = array(); foreach (array('contas_produtores.php', 'conta_produtor.php', 'fechamento_chamada.php', 'contas_rede.php') as $lk)
+    if (strpos($h_cc, 'href="' . $lk) !== false) $lk_fin[] = $lk;
+verifica("Caixa (cestante): nenhum link para tela de Finanças", $lk_fin === array(), implode(', ', $lk_fin));
+verifica("Caixa (cestante): as linhas e os nomes continuam, como texto", strpos($h_cc, 'a pagar a produtores') !== false
+    && strpos($h_cc, 'Produtor &lt;i&gt;P&lt;/i&gt;') !== false && strpos($h_cc, 'Produtor Q') !== false && strpos($h_cc, 'estoque guardado') !== false
+    && strpos($h_cc, 'a casar na conta de passagem') !== false && strpos($h_cc, 'Conta &lt;b&gt;A&lt;/b&gt; (Banco)') !== false);
+verifica("Caixa (Finanças): a instrução do ajuste de contabilidade está lá", strpos($h_cf, 'Diferença com o banco que o sistema não explica se corrige com o <strong>ajuste de') !== false);
+verifica("Caixa (cestante): sem a instrução do ajuste de contabilidade", strpos($h_cc, 'Diferença com o banco que o sistema não explica') === false
+    && strpos($h_cc, 'ajuste de') === false);
+verifica("Caixa (cestante): a nota diz só que por núcleo e por produtor abrem o total",
+    strpos($h_cc, '<br>"Por núcleo" e "por produtor" abrem o total ali mesmo.') !== false && strpos($h_cc, 'As linhas com link') === false);
+// Os anos são os de anos_das_abas_do_saldo(), do corrente ao do corte (a faixa é testada acima, com o corte de produção);
+// aqui o corte é o da suíte, 2014.
+preg_match_all('/<option value="(\d{4})"/', $h_cc, $anos_cc);
+verifica("Caixa (cestante): o formulário volta à aba, com os anos do corrente ao do corte", strpos($h_cc, 'action="saldo_caixa_rede.php"') !== false
+    && function_exists('anos_das_abas_do_saldo') && array_map('intval', $anos_cc[1]) === anos_das_abas_do_saldo()
+    && strpos($h_cc, '<option value="' . ((int)date('Y') + 1) . '"') === false, json_encode($anos_cc[1]));
+preg_match_all('/\d{1,3}(?:\.\d{3})*,\d{2}/', $h_cf, $num_f); preg_match_all('/\d{1,3}(?:\.\d{3})*,\d{2}/', $h_cc, $num_c);
+verifica("Caixa (cestante): os mesmos valores, na mesma ordem, que Finanças vê", $num_f[0] === $num_c[0] && count($num_f[0]) > 10,
+    count($num_f[0]) . ' × ' . count($num_c[0]));
+verifica("Caixa (cestante): nenhum aviso do PHP", $e_cc === array(), json_encode($e_cc, JSON_UNESCAPED_UNICODE));
 
 
 echo "\n";

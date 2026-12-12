@@ -10,6 +10,16 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
 {
 	$nome_mes = array(1=>'janeiro',2=>'fevereiro',3=>'março',4=>'abril',5=>'maio',6=>'junho',
 	                  7=>'julho',8=>'agosto',9=>'setembro',10=>'outubro',11=>'novembro',12=>'dezembro');
+
+	// O MODO DO CESTANTE (a aba do Saldo) só tira: os links para telas de Finanças viram texto, a instrução do ajuste de
+	// contabilidade sai, e o ano vai do corrente ao do corte, com o formulário voltando à aba. Número nenhum muda.
+	// O modo de Finanças sai byte a byte como antes. Por isso as linhas que terminam numa marca do PHP imprimem a
+	// própria quebra ("\n"): o PHP come a quebra que vem logo depois da marca que fecha o código.
+	$cestante = ($modo === 'cestante');
+	$anos     = $cestante ? anos_das_abas_do_saldo() : range((int)date('Y') + 1, 2024);
+	$link_ou_texto = function ($href, $texto_html) use ($cestante) {
+		return $cestante ? $texto_html : '<a href="' . h($href) . '">' . $texto_html . '</a>';
+	};
 ?>
 <style>
   /* as sublinhas "por núcleo": recuadas e um tom abaixo da linha que as abre */
@@ -99,8 +109,10 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
       pessoa tem na conta dela, mais o que está com os núcleos.
       <br>Conta com valor <strong>negativo</strong> pagou mais do que recebeu — adiantou
       dinheiro próprio, e a Rede deve isso a ela.
+<?php if (!$cestante) { ?>
       <br>Diferença com o banco que o sistema não explica se corrige com o <strong>ajuste de
       contabilidade</strong>, em <a href="contas_rede.php">Contas da Rede</a>, ao lado do extrato da conta.
+<?php } ?>
       <br>O que um núcleo ou um cestante pagou por conta da Rede (o apoio logístico, por
       exemplo) não entra aqui: passa pela conta de passagem e aparece ao lado, em "O que está
       pendurado", enquanto não estiver casado com a despesa da Rede.
@@ -169,7 +181,7 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
         ?>
         <tr>
           <td>
-            <a href="contas_produtores.php">a pagar a produtores</a>
+            <?php echo($link_ou_texto('contas_produtores.php', 'a pagar a produtores') . "\n"); ?>
             <?php if ($p['produtores_quantos']) { ?>
             <small class="text-muted">&mdash; <?php echo(h($p['produtores_quantos'])); ?> produtor(es)</small>
             <?php } ?>
@@ -182,7 +194,7 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
         </tr>
         <?php foreach ($p['a_pagar_por_produtor'] as $x) { ?>
         <tr class="sub-a-pagar-produtores sub-linha" style="display:none;">
-          <td><a href="conta_produtor.php?forn_id=<?php echo(h($x['forn_id'])); ?>"><?php echo(h($x['nome'])); ?></a></td>
+          <td><?php echo($link_ou_texto('conta_produtor.php?forn_id=' . $x['forn_id'], h($x['nome']))); ?></td>
           <td class="text-right" data-valor="<?php echo(h(sprintf('%.2f', $x['valor']))); ?>"><?php echo(h(formata_moeda($x['valor']))); ?></td>
         </tr>
         <?php } ?>
@@ -204,14 +216,14 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
         </tr>
         <?php foreach ($p['adiantado_por_produtor'] as $x) { ?>
         <tr class="sub-adiantado-produtores sub-linha" style="display:none;">
-          <td><a href="conta_produtor.php?forn_id=<?php echo(h($x['forn_id'])); ?>"><?php echo(h($x['nome'])); ?></a></td>
+          <td><?php echo($link_ou_texto('conta_produtor.php?forn_id=' . $x['forn_id'], h($x['nome']))); ?></td>
           <td class="text-right" data-valor="<?php echo(h(sprintf('%.2f', $x['valor']))); ?>"><?php echo(h(formata_moeda($x['valor']))); ?></td>
         </tr>
         <?php } ?>
         <?php } ?>
         <tr>
           <td>
-            <a href="fechamento_chamada.php">estoque guardado</a>
+            <?php echo($link_ou_texto('fechamento_chamada.php', 'estoque guardado') . "\n"); ?>
             <small class="text-muted">&mdash; produto pago que ainda não saiu</small>
           </td>
           <td class="text-right"><?php echo(h(formata_moeda($p['estoque']))); ?></td>
@@ -226,7 +238,7 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
             // que lado está, a frase ao lado diz; o sinal continua no saldo de Contas da Rede.
           ?>
           <td>
-            <a href="contas_rede.php?con=<?php echo(h($id_pas)); ?>">a casar na conta de passagem</a>
+            <?php echo($link_ou_texto('contas_rede.php?con=' . $id_pas, 'a casar na conta de passagem') . "\n"); ?>
             <small class="text-muted">&mdash; <?php echo($p['passagem_a_casar'] > 0
               ? 'pago por núcleo ou cestante, falta lançar a despesa da Rede'
               : 'despesa da Rede lançada, falta o registro de quem pagou'); ?></small>
@@ -242,7 +254,11 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
       lados juntos mostram o giro — quando os cestantes têm muito débito e os produtores
       esperam muito ao mesmo tempo, a Rede está financiando os dois com o mesmo dinheiro.
       <br>O saldo de cada cestante é o mesmo que ele vê na tela Saldo: conta também as entregas das chamadas que ainda não foram fechadas.
+<?php if ($cestante) { ?>
+      <br>"Por núcleo" e "por produtor" abrem o total ali mesmo.
+<?php } else { ?>
       <br>As linhas com link levam à tela que as detalha; "por núcleo" e "por produtor" abrem o total ali mesmo.
+<?php } ?>
     </p>
 
   </div>
@@ -256,12 +272,12 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
 ?>
 <legend style="font-size:medium;">Desempenho de <?php echo(h($ano)); ?></legend>
 
-<form id="cx-periodo" class="form-inline hidden-print" method="get" action="caixa_rede.php" style="margin-bottom:10px;"
+<form id="cx-periodo" class="form-inline hidden-print" method="get" action="<?php echo($cestante ? 'saldo_caixa_rede.php' : 'caixa_rede.php'); ?>" style="margin-bottom:10px;"
       autocomplete="off" data-ano="<?php echo(h($ano)); ?>">
   <div class="form-group">
     <label for="ano">Ano:&nbsp;</label>
     <select id="ano" name="ano" class="form-control">
-      <?php for ($a = (int)date('Y') + 1; $a >= 2024; $a--) { ?>
+      <?php foreach ($anos as $a) { ?>
       <option value="<?php echo(h($a)); ?>"<?php echo($a === $ano ? ' selected' : ''); ?>><?php echo(h($a)); ?></option>
       <?php } ?>
     </select>
