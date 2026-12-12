@@ -61,6 +61,8 @@ require "/var/www/html/financeiro.inc.php";
 // suíte rodar, e falhar teste a teste, antes de o arquivo existir.
 if (file_exists("/var/www/html/comprovante.inc.php")) require_once "/var/www/html/comprovante.inc.php";
 if (file_exists("/var/www/html/informar.inc.php"))    require_once "/var/www/html/informar.inc.php";
+// O desenho do Equilíbrio (12/12/2026, as abas do Saldo), em arquivo próprio; guardado como os de cima.
+if (file_exists("/var/www/html/equilibrio.inc.php"))  require_once "/var/www/html/equilibrio.inc.php";
 // O papel Responsável Finanças do Núcleo vem de common.inc.php. Guardado ANTES da reserva abaixo,
 // para o teste do nome exato não passar por causa dela; a reserva só deixa a suíte rodar, e
 // falhar teste a teste, num código que ainda não define o papel.
@@ -9341,6 +9343,42 @@ verifica("o aviso de novidade das abas", strpos($aviso_s, '<strong>Novidade em t
 foreach ($papeis_guardados as $pg_p => $pg_v) { if ($pg_v === null) unset($_SESSION[$pg_p]); else $_SESSION[$pg_p] = $pg_v; }
 foreach ($sessao_guardada as $pg_p => $pg_v)  { if ($pg_v === null) unset($_SESSION[$pg_p]); else $_SESSION[$pg_p] = $pg_v; }
 unset($_SESSION['fin_mes_pref']);
+
+
+// ---------------------------------------------------------------------------
+echo "\nabas do Saldo: o desenho do Equilibrio (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// O desenho de equilibrio.php numa função, desenha_equilibrio(), que a aba do Saldo também chama: números de teste, sem
+// banco. A descrição de cada despesa da Rede sai como foi lançada (decisão de transparência da coordenação) e escapada.
+$tem_deq = function_exists('desenha_equilibrio');
+$deq = function ($d, $mes, $ano) use ($tem_deq) {
+    if (!$tem_deq) return array('sem a função', array('sem a função'));
+    $erros = array(); set_error_handler(function ($n, $s) use (&$erros) { $erros[] = $s; return true; });
+    ob_start(); desenha_equilibrio($d, $mes, $ano); $html = ob_get_clean(); restore_error_handler();
+    return array($html, $erros);
+};
+$r_f = array('situacao' => 'deficitario', 'resultado' => -12.5, 'fundo_reserva' => 4.0,
+    'receita' => array('associacao' => 60.0, 'taxa' => 10.0, 'taxa_nucleo' => 0.0, 'margem_nao_associado' => 0.0, 'total' => 70.0),
+    'custo' => array('proprias' => array('motorista' => 30.0), 'provisorias' => array(), 'total_rateio' => 48.5, 'total' => 78.5,
+        'rateio' => array(array('dt' => '2026-12-01 00:00:00', 'categoria_rotulo' => 'Finanças',
+            'historico' => 'Resp. financeiro (teste) <b>x</b>', 'provisorio' => false, 'total' => 970.0, 'valor' => 48.5))));
+$pf_f = array(array('dt' => '2026-12-04 00:00:00', 'categoria_rotulo' => 'Mutirão', 'historico' => 'Despesa sem rateio de teste', 'provisorio' => false, 'valor' => 25.0));
+$d_f = array('r' => $r_f, 'categorias' => categorias_de_despesa(), 'quota' => 1.5, 'pagas_fundo' => $pf_f);
+list($h_eq, $e_eq) = $deq($d_f, 12, 2026);
+verifica("Equilíbrio: o mês e o número do déficit", strpos($h_eq, 'Equilíbrio de dezembro de 2026:') !== false && strpos($h_eq, '&minus;R$ 12,50') !== false, substr($h_eq, 0, 300));
+verifica("Equilíbrio: a descrição do rateio como foi lançada, escapada", strpos($h_eq, 'Resp. financeiro (teste) &lt;b&gt;x&lt;/b&gt;') !== false && strpos($h_eq, '<b>x</b>') === false);
+verifica("Equilíbrio: o total da despesa, o que coube e o percentual", strpos($h_eq, '970,00') !== false && strpos($h_eq, '48,50') !== false && strpos($h_eq, '5,0%') !== false);
+verifica("Equilíbrio: as pagas pelo fundo de reserva", strpos($h_eq, 'Pagas pelo fundo de reserva (sem rateio)') !== false && strpos($h_eq, 'Despesa sem rateio de teste') !== false);
+verifica("Equilíbrio: a quota do núcleo na nota", strpos($h_eq, '1,5 quota(s)') !== false);
+verifica("Equilíbrio: nenhum aviso do PHP ao desenhar", $e_eq === array(), json_encode($e_eq, JSON_UNESCAPED_UNICODE));
+list($h_eqn, $e_eqn) = $deq(array_merge($d_f, array('r' => null)), 12, 2026);
+verifica("Equilíbrio sem número: o aviso, e nada da conta", strpos($h_eqn, 'Não foi possível calcular o equilíbrio.') !== false && strpos($h_eqn, 'A conta do equilíbrio') === false && $e_eqn === array());
+list($h_eqp, $e_eqp) = $deq(array_merge($d_f, array('pagas_fundo' => null)), 12, 2026);
+verifica("Equilíbrio: pagas pelo fundo que não carregaram dizem isso", strpos($h_eqp, 'Não foi possível carregar as despesas pagas pelo fundo de reserva.') !== false && $e_eqp === array());
+$l_dq = nucleos_com_caixa(); $nuc_dq = $l_dq ? array_keys($l_dq)[0] : 0;
+$d_dq = function_exists('dados_do_equilibrio') ? dados_do_equilibrio($nuc_dq, 2026, 6) : null;
+verifica("os dados do equilíbrio: resultado, categorias, quota e pagas pelo fundo", is_array($d_dq) && is_array($d_dq['r'])
+    && $d_dq['categorias'] === categorias_de_despesa() && array_key_exists('quota', $d_dq) && array_key_exists('pagas_fundo', $d_dq));
 
 
 echo "\n";
