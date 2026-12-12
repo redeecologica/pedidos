@@ -105,8 +105,10 @@ CREATE TABLE IF NOT EXISTS `chamadas` (
   `cha_dt_max` datetime DEFAULT NULL,
   `cha_taxa_percentual` DECIMAL(4,2) NOT NULL DEFAULT '0', 
   `cha_dt_prazo_contabil` DATETIME DEFAULT NULL,
+  `cha_aplica_taxa_nucleo` TINYINT(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'copia do tipo na criacao: 1 = o acrescimo do nucleo vale',
   PRIMARY KEY (`cha_id`),
-  KEY `fk_chamada_tipo_idx` (`cha_prodt`)
+  KEY `fk_chamada_tipo_idx` (`cha_prodt`),
+  KEY `chamada_dt_entrega_idx` (`cha_dt_entrega`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
 
 -- --------------------------------------------------------
@@ -163,6 +165,8 @@ CREATE TABLE IF NOT EXISTS `fornecedores` (
   `forn_archive` tinyint(2) DEFAULT '0',
   `forn_link_info` VARCHAR(200) DEFAULT NULL,
   `forn_info_chamada` TEXT,  
+  `forn_margem_recomendada` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  `forn_margem_motivo` TEXT,
   PRIMARY KEY (`forn_id`),
   KEY `fk_fornecedor_tipo_idx` (`forn_prodt`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
@@ -203,6 +207,27 @@ CREATE TABLE IF NOT EXISTS `nucleos` (
   KEY `nuc_id` (`nuc_id`),
   KEY `nuc_id_2` (`nuc_id`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `nucleotaxas`
+--
+-- O acrescimo de cada nucleo sobre a taxa da chamada, uma linha por mudanca. Vale para as
+-- chamadas com cha_dt_min a partir de nuctx_vigencia; empate na vigencia, vale a de maior
+-- nuctx_id. As linhas nunca se editam nem se apagam. Ver bd/migracao-taxa-do-nucleo.sql.
+--
+
+CREATE TABLE IF NOT EXISTS `nucleotaxas` (
+  `nuctx_id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `nuctx_nuc` mediumint(6) unsigned NOT NULL,
+  `nuctx_percentual` decimal(4,2) NOT NULL COMMENT 'fracao, como cha_taxa_percentual: 0.02 = 2%',
+  `nuctx_vigencia` datetime NOT NULL,
+  `nuctx_usr` mediumint(6) unsigned NOT NULL,
+  `nuctx_dt_registro` datetime NOT NULL,
+  PRIMARY KEY (`nuctx_id`),
+  KEY `nuctx_nuc_vigencia` (`nuctx_nuc`,`nuctx_vigencia`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- --------------------------------------------------------
 
@@ -249,10 +274,140 @@ CREATE TABLE IF NOT EXISTS `pedidos` (
   `ped_dt_envio` timestamp NULL DEFAULT NULL COMMENT 'primeiro envio do pedido; NULL = nunca enviado',
   `ped_dt_lembrete` timestamp NULL DEFAULT NULL COMMENT 'ultimo lembrete de pedido nao enviado',
   PRIMARY KEY (`ped_id`),
+  UNIQUE KEY `ped_usr` (`ped_usr`,`ped_cha`),
   KEY `fk_pedido_usuario_idx` (`ped_usr`),
   KEY `fk_pedido_nucleo_idx` (`ped_nuc`),
   KEY `fk_pedido_chamada_idx` (`ped_cha`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `contas`
+--
+
+CREATE TABLE IF NOT EXISTS `contas` (
+  `con_id`      mediumint(6) unsigned NOT NULL AUTO_INCREMENT,
+  `con_tipo`    varchar(10) NOT NULL COMMENT 'cestante | nucleo | produtor | rede',
+  `con_usr`     mediumint(6) unsigned DEFAULT NULL COMMENT 'usuarios.usr_id quando cestante',
+  `con_nuc`     mediumint(6) unsigned DEFAULT NULL COMMENT 'nucleos.nuc_id quando nucleo',
+  `con_forn`    mediumint(6) unsigned DEFAULT NULL COMMENT 'fornecedores.forn_id quando produtor',
+  `con_nome`    varchar(120) DEFAULT NULL COMMENT 'rotulo de exibicao; obrigatorio no tipo rede',
+  `con_chave`   varchar(30) CHARACTER SET utf8 COLLATE utf8_bin DEFAULT NULL COMMENT 'identidade estavel, nao e rotulo; utf8_bin: byte a byte, sem dobrar caixa nem acento',
+  `con_archive` tinyint(1) NOT NULL DEFAULT '0',
+  PRIMARY KEY (`con_id`),
+  UNIQUE KEY `conta_usuario`    (`con_usr`),
+  UNIQUE KEY `conta_nucleo`     (`con_nuc`),
+  UNIQUE KEY `conta_fornecedor` (`con_forn`),
+  UNIQUE KEY `conta_chave`      (`con_chave`),
+  KEY `conta_tipo` (`con_tipo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `transacoes`
+--
+
+CREATE TABLE IF NOT EXISTS `transacoes` (
+  `tra_id`           int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `tra_dt`           datetime NOT NULL COMMENT 'data do fato, nao a da digitacao',
+  `tra_tipo`         varchar(20) NOT NULL COMMENT 'debito_entrega | pagamento | ajuste',
+  `tra_cha`          mediumint(6) unsigned DEFAULT NULL COMMENT 'procedencia, so em debito_entrega',
+  `tra_historico`    varchar(200) DEFAULT NULL,
+  `tra_comprovante`  varchar(300) DEFAULT NULL,
+  `tra_obs`          varchar(400) DEFAULT NULL,
+  `tra_usr_registro` mediumint(6) unsigned NOT NULL,
+  `tra_dt_registro`  timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `tra_usr_alteracao` mediumint(6) unsigned DEFAULT NULL COMMENT 'quem editou a descricao; nulo = nunca editada',
+  `tra_dt_alteracao`  datetime DEFAULT NULL COMMENT 'quando a descricao foi editada',
+  `tra_provisorio`    tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = valor ainda podera ser alterado',
+  PRIMARY KEY (`tra_id`),
+  KEY `transacao_data`    (`tra_dt`),
+  KEY `transacao_chamada` (`tra_cha`),
+  KEY `transacao_tipo`    (`tra_tipo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- O retrato de um lançamento ANTES de ser corrigido ou apagado (bd/migracao-correcao-na-avaliacao.sql).
+CREATE TABLE IF NOT EXISTS `transacoes_historico` (
+  `trh_id`     int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `trh_tra`    int(10) unsigned NOT NULL COMMENT 'o lancamento; depois de apagado, nao existe mais',
+  `trh_acao`   varchar(10) NOT NULL COMMENT 'corrigido | apagado',
+  `trh_usr`    mediumint(6) unsigned NOT NULL,
+  `trh_dt`     timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `trh_motivo` varchar(200) DEFAULT NULL,
+  `trh_antes`  mediumtext NOT NULL COMMENT 'JSON: a transacao, as pernas e o rateio, como eram',
+  PRIMARY KEY (`trh_id`),
+  KEY `trh_tra` (`trh_tra`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- O pagamento que o cestante informa, fora do razão até ser aprovado, e a cópia do comprovante
+-- enquanto o aviso precisa dela (bd/migracao-pagamento-informado.sql).
+CREATE TABLE IF NOT EXISTS `pagamentos_informados` (
+  `pin_id`               int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `pin_usr`              mediumint(6) unsigned NOT NULL COMMENT 'quem pagou e informou',
+  `pin_valor`            decimal(10,2) NOT NULL COMMENT 'como a pessoa informou',
+  `pin_dt`               date NOT NULL COMMENT 'dia do pagamento, como a pessoa informou',
+  `pin_obs`              varchar(400) DEFAULT NULL,
+  `pin_destino`          mediumint(6) unsigned DEFAULT NULL COMMENT 'para onde foi o dinheiro, como a pessoa informou (con_id)',
+  `pin_despesa`          varchar(200) DEFAULT NULL COMMENT 'o que a pessoa pagou, quando o destino e a conta de passagem',
+  `pin_origem`           varchar(8) NOT NULL DEFAULT 'cestante' COMMENT 'cestante (informou) ou nucleo (anexado ao registrar)',
+  `pin_situacao`         varchar(12) NOT NULL DEFAULT 'aguardando' COMMENT 'aguardando | aprovado | recusado | cancelado',
+  `pin_motivo`           varchar(200) DEFAULT NULL COMMENT 'motivo da recusa',
+  `pin_tra`              int(10) unsigned DEFAULT NULL COMMENT 'pagamento criado na aprovacao',
+  `pin_dt_registro`      timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `pin_usr_decisao`      mediumint(6) unsigned DEFAULT NULL,
+  `pin_dt_decisao`       datetime DEFAULT NULL,
+  `pin_drive`            varchar(300) DEFAULT NULL COMMENT 'link no Drive, depois do envio',
+  `pin_drive_tentativas` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `pin_drive_erro`       varchar(200) DEFAULT NULL COMMENT 'ultima falha do envio',
+  PRIMARY KEY (`pin_id`),
+  KEY `pin_situacao` (`pin_situacao`),
+  KEY `pin_usr` (`pin_usr`),
+  KEY `pin_tra` (`pin_tra`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE IF NOT EXISTS `comprovantes_temporarios` (
+  `cpt_pin`      int(10) unsigned NOT NULL,
+  `cpt_tipo`     varchar(20) NOT NULL COMMENT 'image/jpeg | image/png | application/pdf',
+  `cpt_bytes`    int(10) unsigned NOT NULL,
+  `cpt_conteudo` mediumblob NOT NULL,
+  PRIMARY KEY (`cpt_pin`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- A cópia do comprovante anexado a um lançamento do núcleo ou da Rede, até a passada da noite levá-la ao Drive
+-- (bd/migracao-comprovante-de-lancamento.sql). Sai junto com o lançamento.
+CREATE TABLE IF NOT EXISTS `comprovantes_de_lancamentos` (
+  `cdl_tra`         int(10) unsigned NOT NULL COMMENT 'o lancamento; a copia sai com ele',
+  `cdl_base`        varchar(8) NOT NULL COMMENT 'nucleos | rede',
+  `cdl_nuc`         mediumint(6) unsigned DEFAULT NULL COMMENT 'o nucleo do caixa, na base nucleos',
+  `cdl_tipo`        varchar(20) NOT NULL COMMENT 'image/jpeg | image/png | application/pdf',
+  `cdl_bytes`       int(10) unsigned NOT NULL,
+  `cdl_conteudo`    mediumblob NOT NULL,
+  `cdl_tentativas`  tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `cdl_erro`        varchar(200) DEFAULT NULL COMMENT 'ultima falha do envio',
+  `cdl_dt_registro` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`cdl_tra`),
+  CONSTRAINT `fk_comprovante_lancamento` FOREIGN KEY (`cdl_tra`) REFERENCES `transacoes` (`tra_id`) ON DELETE CASCADE ON UPDATE NO ACTION
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `lancamentos`
+--
+
+CREATE TABLE IF NOT EXISTS `lancamentos` (
+  `lan_id`    int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `lan_tra`   int(10) unsigned NOT NULL,
+  `lan_con`   mediumint(6) unsigned NOT NULL,
+  `lan_valor` decimal(10,2) NOT NULL COMMENT 'com sinal; negativo debita a conta',
+  PRIMARY KEY (`lan_id`),
+  KEY `lancamento_conta` (`lan_con`),
+  KEY `lancamento_transacao` (`lan_tra`),
+  CONSTRAINT `fk_lancamento_conta` FOREIGN KEY (`lan_con`) REFERENCES `contas` (`con_id`) ON DELETE NO ACTION ON UPDATE NO ACTION,
+  CONSTRAINT `fk_lancamento_transacao` FOREIGN KEY (`lan_tra`) REFERENCES `transacoes` (`tra_id`) ON DELETE NO ACTION ON UPDATE NO ACTION
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- --------------------------------------------------------
 
@@ -295,6 +450,7 @@ CREATE TABLE IF NOT EXISTS `produtotipos` (
   `prodt_nome` varchar(50) NOT NULL,
   `prodt_mutirao` TINYINT( 2 ) UNSIGNED NOT NULL DEFAULT '0',
   `prodt_taxa_percentual_padrao` DECIMAL(4,2) NOT NULL DEFAULT '0', 
+  `prodt_aplica_taxa_nucleo` TINYINT(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT '1 = a chamada deste tipo leva o acrescimo do nucleo',
   PRIMARY KEY (`prodt_id`)
 ) ENGINE=InnoDB  DEFAULT CHARSET=utf8;
 

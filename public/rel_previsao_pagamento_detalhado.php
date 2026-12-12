@@ -1,6 +1,9 @@
 <?php  
   require  "common.inc.php"; 
-  verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR] || $_SESSION[PAP_ACOMPANHA_RELATORIOS] ||  $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS]);
+  require_once(__DIR__ . "/financeiro.inc.php");
+  // A lista de quem abre mora em pode_abrir_previsao_pagamento_detalhado() (10/12/2026): o extrato do produtor faz a
+  // mesma pergunta antes de oferecer o link "ver detalhamento".
+  verifica_seguranca(pode_abrir_previsao_pagamento_detalhado());
   top();
   
  $cha_id=request_get("cha_id","");

@@ -1,6 +1,10 @@
 <?php  
   require  "common.inc.php"; 
-  verifica_seguranca($_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS] );
+  require_once(__DIR__ . "/financeiro.inc.php"); 
+  // QUEM ABRE DEPENDE DO MODO (10/12/2026): a prévia do Mutirão, com os papéis de sempre; o final, que dá origem ao
+  // pagamento ao produtor, com quem vê Finanças Produtores. As duas regras moram em pode_abrir_recebimento().
+  $modo_receb = request_get("recebimento", "previa");
+  verifica_seguranca(pode_abrir_recebimento(is_string($modo_receb) ? $modo_receb : "previa"));
   top();
 ?>
 
@@ -25,6 +29,16 @@
 		// previa é o informado pelo mutirão (campo;)
 		// final é o confirmado pela Finanças, que vai dar origem ao pagamento efetivo
 		$recebimento_campo=$recebimento=="final" ? "chaprod_recebido_confirmado": "chaprod_recebido";
+
+		// SÓ QUEM EDITA (10/12/2026): no modo final, só Finanças da Rede. Quem só lê volta à leitura com o aviso, e nada
+		// se grava — esconder o botão "Editar" não é a trava. Vale para QUALQUER ação que não seja a leitura: a tela cai no
+		// formulário de edição com action=3, vazio, texto ou lista, e não só com 1 e 2.
+		if ($action != ACAO_EXIBIR_LEITURA && !pode_editar_recebimento($recebimento))
+		{
+			adiciona_mensagem_status(MSG_TIPO_ERRO, FINANCAS_PRODUTORES_SO_LEITURA);
+			escreve_mensagem_status();
+			$action = ACAO_EXIBIR_LEITURA;
+		}
 	
 		
 
@@ -144,12 +158,13 @@
 		else
 		{
 			?>
-                <ul class="nav nav-tabs">
-                  <li><a href="financas.php">Finanças</a></li>
-                  <li class="active"><a href="#"><i class="glyphicon glyphicon-road"></i> Confirmação Entrega dos Produtores</a></li>
-                  <li><a href="financas_prazos.php"><i class="glyphicon glyphicon-calendar"></i> Configuração Prazos</a></li>  
-                </ul>
-                <br>
+                <?php
+                  // Barra centralizada: copiada aqui, ela ficava com as três abas de
+                  // antes do módulo e fazia as novas sumirem ao chegar nesta tela.
+                  // Desde 10/12/2026 o modo final mora em Finanças Produtores.
+                  abas_financeiras('produtores', 'recebimento');
+                  echo(aviso_so_leitura_financas_produtores());
+                ?>
             <?php
 		}
 		
@@ -285,7 +300,7 @@
                             
                             <th colspan="3">
 							<?php 
-							if($recebimento == "final" || ($recebimento=="previa" && $cha_dentro_prazo) )
+							if(pode_editar_recebimento($recebimento) && ($recebimento == "final" || ($recebimento=="previa" && $cha_dentro_prazo)))
 							{
 								?>
 								<a class="btn btn-primary" href="recebimento.php?action=<?php echo(ACAO_EXIBIR_EDICAO); ?>&cha_id=<?php echo($cha_id); ?>&recebimento=<?php echo($recebimento); ?>"><i class="glyphicon glyphicon-edit"></i> editar</a>
@@ -372,7 +387,7 @@
                   </div>      
                   
 			   <?php 
-                if($recebimento == "final" || ($recebimento=="previa" && $cha_dentro_prazo) )
+                if(pode_editar_recebimento($recebimento) && ($recebimento == "final" || ($recebimento=="previa" && $cha_dentro_prazo)))
                 {
                     ?>
                         <span class="pull-right"><a class="btn btn-primary" href="recebimento.php?action=<?php echo(ACAO_EXIBIR_EDICAO); ?>&cha_id=<?php echo($cha_id); ?>&recebimento=<?php echo($recebimento) ;?>"><i class="glyphicon glyphicon-edit"></i> editar</a>    
