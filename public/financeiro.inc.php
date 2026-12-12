@@ -2504,7 +2504,7 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 	$saida = function ($ok, $mensagem, $pin_id = null) {
 		return array('ok' => $ok, 'mensagem' => $mensagem, 'pin_id' => $pin_id);
 	};
-	$nao_guardou = "Não foi possível guardar o aviso. Tente de novo daqui a alguns minutos.";
+	$nao_guardou = "Não foi possível guardar o informe. Tente de novo daqui a alguns minutos.";
 
 	if (!pode_informar_pagamento($chave, $nucleos))
 		return $saida(false, "Você não pode informar pagamento por aqui. Fale com quem cuida das finanças do seu núcleo.");
@@ -2547,7 +2547,7 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 	$row = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
 	if (!$row) return $saida(false, $nao_guardou);
 	if ((int)$row[0] >= LIMITE_AVISOS_AGUARDANDO)
-		return $saida(false, "Você já tem " . LIMITE_AVISOS_AGUARDANDO . " avisos esperando confirmação. "
+		return $saida(false, "Você já tem " . LIMITE_AVISOS_AGUARDANDO . " informes esperando confirmação. "
 			. "Espere a conferência ou cancele um deles.");
 
 	$obs = texto_informado($obs, 400);
@@ -3011,7 +3011,7 @@ function aviso_ao_excluir($aviso)
 	$t     = (isset($aviso['dt']) && is_string($aviso['dt'])) ? strtotime(substr($aviso['dt'], 0, 10)) : false;
 	$informado = ($valor !== null) ? "R$ " . formata_moeda($valor) . ($t ? " em " . date('d/m', $t) : "") : null;
 
-	return "Este pagamento veio de um aviso do cestante. Ao excluir, o aviso volta a esperar conferência em Pagamentos "
+	return "Este pagamento veio de um informe do cestante. Ao excluir, o informe volta a esperar conferência em Pagamentos "
 	     . "Cestantes" . ($informado !== null ? ", com o que foi informado (" . $informado . ")" : "")
 	     . ": aprove de novo ou recuse com o motivo.";
 }

@@ -111,7 +111,7 @@ function fila_do_drive()
 	foreach ($cestantes as $r)
 	{
 		$pin = (int)$r['cpt_pin'];
-		if ($r['pin_id'] === null) { $fora[] = array('origem' => 'cestante', 'id' => $pin, 'motivo' => 'sem aviso'); continue; }
+		if ($r['pin_id'] === null) { $fora[] = array('origem' => 'cestante', 'id' => $pin, 'motivo' => 'sem informe'); continue; }
 		$situacao = (string)$r['pin_situacao'];
 		$tem_link = ($r['pin_drive'] !== null && $r['pin_drive'] !== '');
 
@@ -142,9 +142,9 @@ function fila_do_drive()
 			);
 			continue;
 		}
-		if ($situacao === 'aprovado')       $motivo = 'aviso aprovado que já tem link';
-		else if ($situacao === 'recusado')  $motivo = 'aviso recusado';
-		else if ($situacao === 'cancelado') $motivo = 'aviso cancelado';
+		if ($situacao === 'aprovado')       $motivo = 'informe aprovado que já tem link';
+		else if ($situacao === 'recusado')  $motivo = 'informe recusado';
+		else if ($situacao === 'cancelado') $motivo = 'informe cancelado';
 		else                                $motivo = 'situação desconhecida: ' . $situacao;
 		$fora[] = array('origem' => 'cestante', 'id' => $pin, 'motivo' => $motivo);
 	}
@@ -203,7 +203,7 @@ function mostra_fila_do_drive($fila)
 	$fora      = $fila['fora'];
 	$data_hora = function ($dt) { $t = strtotime((string)$dt); return $t ? date('d/m H:i', $t) : ''; };
 	$dia       = function ($dt) { $t = strtotime((string)$dt); return $t ? date('d/m', $t) : ''; };
-	$numero    = function ($origem, $id) { return ($origem === 'lancamento' ? 'lançamento ' : 'aviso ') . (int)$id; };
+	$numero    = function ($origem, $id) { return ($origem === 'lancamento' ? 'lançamento ' : 'informe ') . (int)$id; };
 
 	echo '<p class="text-muted">Cópias guardadas no banco até a passada da madrugada levá-las ao Drive. Em destaque, as '
 	   . 'atrasadas: 2 falhas ou mais de ' . (int)DIAS_PARA_O_ENVIO . ' dias.</p>';

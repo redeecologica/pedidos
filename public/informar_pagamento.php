@@ -78,7 +78,7 @@
       if ($campo('o_que') === 'cancelar')
       {
           $ok  = cancela_aviso($campo('pin_id'));
-          $msg = $ok ? "Aviso cancelado." : "Não foi possível cancelar. O aviso pode já ter sido conferido.";
+          $msg = $ok ? "Informe cancelado." : "Não foi possível cancelar. O informe pode já ter sido conferido.";
           if ($ok) adiciona_mensagem_status(MSG_TIPO_SUCESSO, $msg);
           responde_informar(200, array('ok' => $ok, 'mensagem' => $msg));
       }
@@ -103,10 +103,10 @@
   top();
 ?>
 	<legend>Informar pagamento</legend>
-	<p>Os avisos de pagamento que você mandou. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
+	<p>Os informes de pagamento que você mandou. Quem cuida das finanças do seu núcleo confere e registra; o saldo só muda depois disso.</p>
 
 	<noscript>
-	  <div class="alert alert-warning">Esta página precisa de JavaScript para cancelar avisos.</div>
+	  <div class="alert alert-warning">Esta página precisa de JavaScript para cancelar informes.</div>
 	</noscript>
 
 <?php lista_de_avisos($avisos); ?>

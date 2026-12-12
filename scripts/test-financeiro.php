@@ -6434,6 +6434,7 @@ $txt_ces_ex = $tem_txt_ex ? aviso_ao_excluir(array('origem' => 'cestante', 'valo
 $txt_nuc_ex = $tem_txt_ex ? aviso_ao_excluir(array('origem' => 'nucleo', 'valor' => 15.0, 'dt' => '2026-10-15')) : null;
 verifica("o texto do aviso do cestante diz que ele volta para conferência, com o valor e o dia informados",
     is_string($txt_ces_ex) && strpos($txt_ces_ex, 'volta a esperar conferência') !== false
+    && strpos($txt_ces_ex, 'veio de um informe do cestante. Ao excluir, o informe volta') !== false
     && strpos($txt_ces_ex, 'R$ 25,00') !== false && strpos($txt_ces_ex, '13/10') !== false, var_export($txt_ces_ex, true));
 verifica("o texto do aviso do núcleo diz que o comprovante sai junto e que o que já foi ao Drive fica",
     is_string($txt_nuc_ex) && strpos($txt_nuc_ex, 'comprovante anexado') !== false && strpos($txt_nuc_ex, 'Drive') !== false,
@@ -6899,7 +6900,7 @@ verifica("dia antes do corte, no futuro ou impossível é recusado",
 $ok4 = true;
 for ($i = 1; $i <= 4; $i++) $ok4 = $ok4 && $inf($i . '0,00', $hoje_br)['ok'] === true;
 $sexto = $inf('99,00', $hoje_br);
-verifica("o sexto aviso aguardando é recusado", $ok4 && $sexto['ok'] === false && strpos($sexto['mensagem'], '5 avisos') !== false, json_encode($sexto));
+verifica("o sexto aviso aguardando é recusado", $ok4 && $sexto['ok'] === false && strpos($sexto['mensagem'], '5 informes esperando confirmação') !== false, json_encode($sexto));
 $como_pi($ces_pb, $nuc_pb);
 verifica("quem não pode informar não grava", $inf('10,00', $hoje_br)['ok'] === false);
 verifica("cancelar o aviso de outra pessoa não cancela", $tem_inf && cancela_aviso($p1) === false
@@ -6962,7 +6963,7 @@ $tem_fx = function_exists('faixa_de_avisos');
 $faixa = function ($a) use ($tem_fx) { if (!$tem_fx) return 'sem a função'; ob_start(); faixa_de_avisos($a); return ob_get_clean(); };
 $fx_null = $faixa(null);
 verifica("faixa: lista que não carregou diz que não carregou, e não some",
-    strpos($fx_null, 'Não foi possível carregar os seus avisos de pagamento') !== false && strpos($fx_null, 'hidden-print') !== false, $fx_null);
+    strpos($fx_null, 'Não foi possível carregar os seus informes de pagamento') !== false && strpos($fx_null, 'hidden-print') !== false, $fx_null);
 verifica("faixa: lista vazia não mostra nada", $faixa(array()) === '');
 verifica("o confirmado diferente usa a mesma regra da linha do aviso",
     function_exists('aviso_confirmado_diferente') && aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 40.0, 'tra_dt' => '2026-11-28')))
@@ -8139,8 +8140,8 @@ verifica("fila do Drive: aguardando conta para a aprovacao do nucleo, e nao entr
     is_array($aprov_fd('nucpi_a')) && $aprov_fd('nucpi_a')['n'] >= 1 && $item_fd('cestante', $Fg) === null,
     json_encode(is_array($fd) ? $fd['aprovacao'] : null));
 verifica("fila do Drive: fora da regra mostra a copia sem aviso, a de aviso recusado e a de aprovado com link",
-    $fora_fd('cestante', $Fo) === 'sem aviso' && $fora_fd('cestante', $Fr) === 'aviso recusado'
-    && $fora_fd('cestante', $Fl['pin']) === 'aviso aprovado que já tem link', json_encode(is_array($fd) ? $fd['fora'] : null));
+    $fora_fd('cestante', $Fo) === 'sem informe' && $fora_fd('cestante', $Fr) === 'informe recusado'
+    && $fora_fd('cestante', $Fl['pin']) === 'informe aprovado que já tem link', json_encode(is_array($fd) ? $fd['fora'] : null));
 verifica("fila do Drive: lancamento do nucleo e da Rede, com pasta, nucleo, valor e pagamento",
     is_array($ln) && $ln['pasta'] === 'nucleos' && $ln['nucleo'] === 'nuccl' && abs($ln['valor'] - 51.00) < 0.001
     && $ln['pago_em'] === '2026-11-25' && is_array($lr) && $lr['pasta'] === 'rede' && $lr['nucleo'] === null
@@ -8201,7 +8202,7 @@ verifica("pagina: nome e erro saem escapados",
 verifica("pagina: resumo com quantos, o mais antigo e as falhas",
     strpos($h_um, '1 esperando o Drive · o mais antigo desde 05/12 14:10 · 1 com falha') !== false);
 verifica("pagina: atrasado em destaque, anexado pelo nucleo e o numero do aviso",
-    strpos($h_um, '<tr class="warning">') !== false && strpos($h_um, 'anexado pelo núcleo') !== false && strpos($h_um, 'aviso 77') !== false);
+    strpos($h_um, '<tr class="warning">') !== false && strpos($h_um, 'anexado pelo núcleo') !== false && strpos($h_um, 'informe 77') !== false);
 verifica("pagina: aprovacao por nucleo, sem nucleo nao some",
     strpos($h_um, '3 de cestante esperam a aprovação do núcleo') !== false && strpos($h_um, 'sem núcleo 3 (desde 08/12)') !== false);
 verifica("pagina: fora da regra em vermelho, com o numero e o motivo",
@@ -9208,6 +9209,54 @@ verifica("a mensagem da recusa aberta manda clicar em Recusar informe",
     strpos($pg_fonte, 'clique em \\"Recusar informe\\" para recusar') !== false, 'mensagem não encontrada');
 verifica("nenhum Recusar aviso sobrou no arquivo", strpos($pg_fonte, 'Recusar aviso') === false,
     substr_count($pg_fonte, 'Recusar aviso') . ' ocorrência(s)');
+
+
+// ---------------------------------------------------------------------------
+echo "\ninforme de pagamento: todo texto do informe diz informe, e nao aviso (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação, junto com o botão "Recusar informe": as mensagens de Pagamentos Cestantes, a lista e a faixa do
+// Saldo, a página de informar, o texto ao excluir, a fila do Drive e a saída da passada da noite dizem "informe". Só muda o
+// que se lê; os nomes internos (pagamentos_informados, aviso_*, avisos_*) ficam. Os "aviso" que não são o informe ficam: o
+// lembrete por e-mail, o do Balanço, "avise a coordenação".
+$tem_lista_inf = function_exists('lista_de_avisos');
+$lista_inf = function ($a) use ($tem_lista_inf) { if (!$tem_lista_inf) return 'sem a função'; ob_start(); lista_de_avisos($a); return ob_get_clean(); };
+$li_vazia = $lista_inf(array());
+$li_null  = $lista_inf(null);
+verifica("lista do cestante: o titulo e a lista vazia dizem informe",
+    strpos($li_vazia, 'Seus informes de pagamento') !== false && strpos($li_vazia, 'Nenhum informe ainda.') !== false, $li_vazia);
+verifica("lista do cestante: a que nao carregou diz informes",
+    strpos($li_null, 'Não foi possível carregar a lista dos seus informes de pagamento') !== false, $li_null);
+$novos_inf = array(
+    'conta_pagamentos.php'   => array('Este informe já foi decidido.', '"Informe recusado."', 'o informe voltou a esperar', ': informe recusado. Motivo: '),
+    'informar.inc.php'       => array('confira os seus informes no Saldo.'),
+    'informar_pagamento.php' => array('"Informe cancelado."', 'O informe pode já ter sido conferido.', 'Os informes de pagamento que você mandou.',
+                                      'para cancelar informes.'),
+    'financeiro.inc.php'     => array('"Não foi possível guardar o informe.'),
+    'cron_comprovantes.php'  => array('"enviaria o informe "', '"do informe "'),
+);
+$velhos_inf = array(
+    'conta_pagamentos.php'   => array('Este aviso já foi decidido', '"Aviso recusado."', 'o aviso voltou a esperar', ': aviso recusado.'),
+    'informar.inc.php'       => array('Seus avisos de pagamento', 'Nenhum aviso ainda.', 'carregar a lista dos seus avisos',
+                                      'carregar os seus avisos', 'os seus avisos no Saldo'),
+    'informar_pagamento.php' => array('"Aviso cancelado."', 'O aviso pode já', 'Os avisos de pagamento que você mandou', 'cancelar avisos.'),
+    'financeiro.inc.php'     => array('"Não foi possível guardar o aviso.', '" avisos esperando confirmação. "',
+                                      '"Este pagamento veio de um aviso do cestante. Ao excluir, o aviso volta'),
+    'fila_do_drive.inc.php'  => array("'sem aviso'", "'aviso aprovado que já tem link'", "'aviso recusado'", "'aviso cancelado'", "'aviso '"),
+    'cron_comprovantes.php'  => array('"enviaria o aviso "', '"do aviso "'),
+);
+$faltam_inf = array(); $sobram_inf = array();
+foreach (array_unique(array_merge(array_keys($novos_inf), array_keys($velhos_inf))) as $arq_inf)
+{
+    $fonte_inf = (string)file_get_contents('/var/www/html/' . $arq_inf);
+    foreach (isset($novos_inf[$arq_inf]) ? $novos_inf[$arq_inf] : array() as $t_inf)
+        if (strpos($fonte_inf, $t_inf) === false) $faltam_inf[] = "$arq_inf: $t_inf";
+    foreach (isset($velhos_inf[$arq_inf]) ? $velhos_inf[$arq_inf] : array() as $t_inf)
+        if (strpos($fonte_inf, $t_inf) !== false) $sobram_inf[] = "$arq_inf: $t_inf";
+}
+verifica("as mensagens das telas e da passada da noite dizem informe", $faltam_inf === array(),
+    json_encode($faltam_inf, JSON_UNESCAPED_UNICODE));
+verifica("nenhum texto velho de aviso sobrou nessas telas", $sobram_inf === array(),
+    json_encode($sobram_inf, JSON_UNESCAPED_UNICODE));
 
 
 

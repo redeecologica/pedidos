@@ -55,7 +55,7 @@ if ($simulacao || !$ligado)
 		if (!$ligado) echo "(DRIVE_SCRIPT_URL ou DRIVE_SCRIPT_SEGREDO vazias no settings.php: a passada de verdade não enviaria nada)\n";
 		foreach ($lista as $a) {
 			$n = nome_do_comprovante($a);
-			echo "enviaria o aviso " . $a['pin_id'] . " (" . $a['tipo'] . ", " . $a['bytes'] . " bytes): "
+			echo "enviaria o informe " . $a['pin_id'] . " (" . $a['tipo'] . ", " . $a['bytes'] . " bytes): "
 			   . $n['nucleo'] . "/" . $n['mes'] . "/" . $n['nome'] . "\n";
 		}
 		foreach ($lanc as $l) {
@@ -80,7 +80,7 @@ if ($r === null) {
 	exit(1);
 }
 foreach ($r['falhas'] as $f)
-	fwrite(STDERR, "cron_comprovantes: o comprovante " . (isset($f['tra_id']) ? "do lançamento " . $f['tra_id'] : "do aviso " . $f['pin_id'])
+	fwrite(STDERR, "cron_comprovantes: o comprovante " . (isset($f['tra_id']) ? "do lançamento " . $f['tra_id'] : "do informe " . $f['pin_id'])
 	             . " não foi para o Drive: " . $f['erro'] . "\n");
 if (!empty($r['lancamentos_falhou']))
 	fwrite(STDERR, "cron_comprovantes: não foi possível ler a lista dos comprovantes de lançamento; os de cestante foram.\n");

@@ -241,7 +241,7 @@
           // sem destino é recusa explícita: o aviso abre sem destino escolhido, e quem aprova tem de escolher
           $sem_destino = (count($lote_a['linhas']) === 1 && trim((string)$lote_a['linhas'][0]['destino']) === '');
           $mensagens_a = array(
-              'decidido' => "Este aviso já foi decidido. Recarregue a página para ver a lista atual.",
+              'decidido' => "Este informe já foi decidido. Recarregue a página para ver a lista atual.",
               'negado'   => "Não aprovado: esta conta não está ao seu alcance.",
               'invalido' => "Não aprovado. Confira o valor, a data e para onde foi o dinheiro.",
           );
@@ -264,9 +264,9 @@
       {
           $r_r = recusa_aviso($do_post("pin_id"), $do_post("motivo"));
           $mensagens_r = array(
-              'recusado' => "Aviso recusado.",
+              'recusado' => "Informe recusado.",
               'invalido' => "Escreva o motivo da recusa (até 200 caracteres).",
-              'decidido' => "Este aviso já foi decidido. Recarregue a página para ver a lista atual.",
+              'decidido' => "Este informe já foi decidido. Recarregue a página para ver a lista atual.",
               'negado'   => "Não recusado: esta conta não está ao seu alcance.",
           );
           $ok_r = ($r_r['estado'] === 'recusado');
@@ -1601,7 +1601,7 @@
           f.children(".pa-principal, .pa-info").prop("hidden", false);
           f.find(".pa-mais").attr("aria-expanded", "false")
            .find(".glyphicon").addClass("glyphicon-chevron-down").removeClass("glyphicon-chevron-up");
-          retornoAviso(f, "Aprovação desfeita: o aviso voltou a esperar, e nada ficou registrado.", "text-muted");
+          retornoAviso(f, "Aprovação desfeita: o informe voltou a esperar, e nada ficou registrado.", "text-muted");
           var lf = linhaDaLista(f);
           if (lf.length && lf.attr("data-sugerido") !== undefined) {
             lf.find(".pg-valor").val(lf.attr("data-sugerido"));
@@ -1648,7 +1648,7 @@
           f.children(".pa-principal, .pa-info, .pa-detalhes, .pa-recusa").prop("hidden", true);
           var caixa = f.find(".pa-retorno").attr("class", "pa-retorno text-muted").empty();
           $("<strong>").text(f.find(".pa-nome a").first().text()).appendTo(caixa);
-          caixa.append(document.createTextNode(": aviso recusado. Motivo: " + (r.motivo || "") + "."));
+          caixa.append(document.createTextNode(": informe recusado. Motivo: " + (r.motivo || "") + "."));
           contaBloco();
           if (f[0].contains(document.activeElement)) document.activeElement.blur();
         })

@@ -135,12 +135,12 @@ function formulario_de_informar($anexa, $destinos = null, $confirma = array())
 function lista_de_avisos($avisos)
 {
 ?>
-	<h4 style="margin-top:25px;">Seus avisos de pagamento</h4>
+	<h4 style="margin-top:25px;">Seus informes de pagamento</h4>
 	<p id="ip-lista-retorno" class="text-danger" aria-live="polite"></p>
 <?php if ($avisos === null) { ?>
-	<div class="alert alert-danger">Não foi possível carregar a lista dos seus avisos de pagamento. Tente de novo daqui a alguns minutos.</div>
+	<div class="alert alert-danger">Não foi possível carregar a lista dos seus informes de pagamento. Tente de novo daqui a alguns minutos.</div>
 <?php } else if (count($avisos) === 0) { ?>
-	<p class="text-muted">Nenhum aviso ainda.</p>
+	<p class="text-muted">Nenhum informe ainda.</p>
 <?php } else { ?>
 	<table class="table table-condensed">
 	  <tbody>
@@ -187,7 +187,7 @@ function faixa_de_avisos($avisos)
 {
 	if ($avisos === null)
 	{
-		echo("\t<p class=\"text-danger hidden-print\">Não foi possível carregar os seus avisos de pagamento. Tente de novo daqui a alguns minutos.</p>\n");
+		echo("\t<p class=\"text-danger hidden-print\">Não foi possível carregar os seus informes de pagamento. Tente de novo daqui a alguns minutos.</p>\n");
 		return;
 	}
 	if (!is_array($avisos) || !count($avisos)) return;
@@ -229,7 +229,7 @@ function script_do_informar()
 ?>
 <script>
   (function () {
-    var SESSAO = "Não deu para confirmar: a sessão pode ter expirado. Recarregue a página e confira os seus avisos no Saldo.";
+    var SESSAO = "Não deu para confirmar: a sessão pode ter expirado. Recarregue a página e confira os seus informes no Saldo.";
 
 
     // Um envio por vez: o botão fica travado desde o clique — enquanto o arquivo é lido e enquanto
