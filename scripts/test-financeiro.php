@@ -9194,6 +9194,22 @@ verifica("lista vazia fica vazia e a lista sai reindexada",
     $vazia_fq === array() && array_keys($tres_fq) === array(0, 1, 2), json_encode(array($vazia_fq, array_keys($tres_fq))));
 
 
+// ---------------------------------------------------------------------------
+echo "\npagamento informado: o botao da recusa diz informe (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação: em Pagamentos Cestantes, o botão que confirma a recusa de um informe de pagamento diz
+// "Recusar informe", e não "Recusar aviso". A mensagem que manda clicar nele usa o mesmo nome. O botão mora no HTML da
+// própria tela, e não numa função: o teste lê o arquivo que vai para o servidor.
+$pg_fonte = (string)file_get_contents('/var/www/html/conta_pagamentos.php');
+verifica("o botao que confirma a recusa diz Recusar informe",
+    strpos($pg_fonte, '<button type="button" class="btn btn-danger btn-xs pa-recusar-sim">Recusar informe</button>') !== false,
+    'botão não encontrado');
+verifica("a mensagem da recusa aberta manda clicar em Recusar informe",
+    strpos($pg_fonte, 'clique em \\"Recusar informe\\" para recusar') !== false, 'mensagem não encontrada');
+verifica("nenhum Recusar aviso sobrou no arquivo", strpos($pg_fonte, 'Recusar aviso') === false,
+    substr_count($pg_fonte, 'Recusar aviso') . ' ocorrência(s)');
+
+
 
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }

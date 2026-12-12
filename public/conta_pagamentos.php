@@ -852,13 +852,13 @@
         <?php
           // A RECUSA, escondida até o botão. O campo do motivo fica dentro do formulário, cujo envio
           // padrão é Aprovar: por isso Enter nele não faz nada (no script), e só o clique em
-          // "Recusar aviso" recusa. Sem JavaScript, a área nem abre.
+          // "Recusar informe" recusa. Sem JavaScript, a área nem abre.
         ?>
         <div class="pa-recusa" hidden>
           <label for="pa-motivo-<?php echo($p_av); ?>" class="small">Motivo da recusa, que <?php echo(h($n_av)); ?> vai ler</label>
           <div>
             <input type="text" id="pa-motivo-<?php echo($p_av); ?>" name="motivo" class="form-control input-sm pa-motivo" maxlength="200" />
-            <button type="button" class="btn btn-danger btn-xs pa-recusar-sim">Recusar aviso</button>
+            <button type="button" class="btn btn-danger btn-xs pa-recusar-sim">Recusar informe</button>
             <button type="button" class="btn btn-link btn-xs pa-recusar-nao">Não recusar</button>
           </div>
         </div>
@@ -1449,7 +1449,7 @@
     // ---- O BLOCO DOS PAGAMENTOS INFORMADOS ----
     // Cada aviso se aprova como uma linha se registra: um Enter no valor, ou o botão. O envio
     // padrão do formulário é Aprovar; por isso o campo do motivo da recusa não aceita Enter, e só o
-    // clique em "Recusar aviso" recusa. Tudo montado com .text(): nome e motivo são texto digitado.
+    // clique em "Recusar informe" recusa. Tudo montado com .text(): nome e motivo são texto digitado.
     function retornoAviso(f, texto, classe) {
       f.find(".pa-retorno").attr("class", "pa-retorno " + (classe || "")).text(texto || "");
     }
@@ -1481,7 +1481,7 @@
       // Enter que o keydown acima consiga barrar, e o envio padrão aqui é Aprovar: aprovaria o que a
       // pessoa estava recusando. Para aprovar, fecha-se a recusa antes.
       if (!f.find(".pa-recusa").prop("hidden")) {
-        retornoAviso(f, "A recusa está aberta: clique em \"Recusar aviso\" para recusar, "
+        retornoAviso(f, "A recusa está aberta: clique em \"Recusar informe\" para recusar, "
           + "ou em \"Não recusar\" para poder aprovar.", "text-warning");
         return;
       }
@@ -1618,7 +1618,7 @@
         });
     });
 
-    // RECUSAR: o botão abre o motivo; só "Recusar aviso" envia.
+    // RECUSAR: o botão abre o motivo; só "Recusar informe" envia.
     $(document).on("click", ".pa-recusar", function () {
       var f = $(this).closest(".pa-linha");
       f.find(".pa-recusa").prop("hidden", false);
