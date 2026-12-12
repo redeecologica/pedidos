@@ -168,6 +168,8 @@
           <?php
             // Crédito NÃO se abate do que os outros devem: são pessoas diferentes, e a
             // soma líquida faria parecer que a Rede tem menos a receber do que tem.
+            // O SALDO DE CADA UM É O DA TELA SALDO (12/12/2026): conta também a entrega de chamada ainda não
+            // fechada. Só pelo razão, quem pagou a entrega antes do fechamento aparecia aqui com crédito.
           ?>
           <td>cestantes com crédito
             <small class="text-muted">&mdash; <?php echo(h($p['credito_quantos'])); ?> pessoa(s)</small>
@@ -264,6 +266,7 @@
       Nada aqui é dinheiro: é o que a Rede tem a receber e o que tem a pagar. Os dois
       lados juntos mostram o giro — quando os cestantes têm muito débito e os produtores
       esperam muito ao mesmo tempo, a Rede está financiando os dois com o mesmo dinheiro.
+      <br>O saldo de cada cestante é o mesmo que ele vê na tela Saldo: conta também as entregas das chamadas que ainda não foram fechadas.
       <br>As linhas com link levam à tela que as detalha; "por núcleo" e "por produtor" abrem o total ali mesmo.
     </p>
 

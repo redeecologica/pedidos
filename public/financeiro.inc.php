@@ -6890,7 +6890,7 @@ function posicao_da_rede()
 	// O NÚCLEO DE CADA CONTA vem junto, para as sublinhas "por núcleo" da tela (05/12/2026): o da conta,
 	// no caixa do núcleo; o do cadastro da pessoa, na conta do cestante (quem muda de núcleo leva a dívida).
 	$saldos = array();
-	$sql = "SELECT c.con_id, c.con_tipo, c.con_nome, c.con_chave, c.con_nuc, n.nuc_nome_curto, ";
+	$sql = "SELECT c.con_id, c.con_tipo, c.con_nome, c.con_chave, c.con_nuc, c.con_usr, n.nuc_nome_curto, ";
 	$sql.= "u.usr_nuc, nu.nuc_nome_curto nuc_do_cestante, ";
 	$sql.= "IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) saldo ";
 	$sql.= "FROM contas c LEFT JOIN nucleos n ON n.nuc_id = c.con_nuc ";
@@ -6902,11 +6902,26 @@ function posicao_da_rede()
 	if (!$res) return null;
 	while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC)) $saldos[] = $row;
 
+	// O SALDO DE CADA CESTANTE É O DA TELA SALDO (12/12/2026, a pedido da coordenação): o razão MAIS o débito ainda não
+	// congelado das chamadas que não fecharam. Só o razão dava a quem já pagou a entrega de uma chamada ainda aberta um
+	// crédito que o Saldo dele não mostra (um núcleo inteiro aparecia com crédito alto), e a mesma pessoa não pode ter dois
+	// saldos. O débito por congelar vem de debitos_por_congelar(), que segue as regras do extrato.
+	$por_congelar = debitos_por_congelar();
+	if ($por_congelar === null) return null;
+
+	// Conta de cestante ARQUIVADA continua fora, como sempre esteve: nem o razão dela nem o que ela tem por congelar.
+	// À parte, e não alargando a consulta de cima: lá ela poria no caixa as contas arquivadas de núcleo e da Rede.
+	$visto = array();   // usr_id => true: já contado pela conta, ou fora por estar arquivado
+	$res = executa_sql("SELECT con_usr FROM contas WHERE con_tipo = 'cestante' AND con_archive = 1 AND con_usr IS NOT NULL");
+	if (!$res) return null;
+	while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC)) $visto[(int)$row['con_usr']] = true;
+	$cestantes = array();   // tem (positivo deve, negativo tem crédito), nuc (do cadastro), nome do núcleo
+
 	$contas_caixa = array();
 	$em_nucleos = 0.0;
 	$caixa_por_nucleo = array();   // nuc_id => nome, valor (toda conta de núcleo, inclusive a zerada)
 	$devem_por_nucleo = array();   // nuc_id do cadastro (0 = sem núcleo) => nome, valor, quantos
-	$credito_por_nucleo = array(); // idem, para quem tem crédito (pagou adiantado)
+	$credito_por_nucleo = array(); // idem, para quem tem crédito no Saldo
 	$cestantes_devem = 0.0;   $cestantes_quantos = 0;
 	$cestantes_credito = 0.0; $credito_quantos = 0;
 	$estoque = 0.0;
@@ -6949,28 +6964,52 @@ function posicao_da_rede()
 		else if ($c['con_tipo'] === 'estoque')  $estoque    = round($estoque + $tem, 2);
 		else if ($c['con_tipo'] === 'cestante')
 		{
-			// devedores e credores contados SEPARADAMENTE: a soma líquida esconderia
-			// que há gente devendo enquanto outra tem crédito, e são duas conversas
-			if ($tem > 0.005)
-			{
-				$cestantes_devem = round($cestantes_devem + $tem, 2);   $cestantes_quantos++;
-				$k = (int)$c['usr_nuc'];
-				if (!isset($devem_por_nucleo[$k]))
-					$devem_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0, 'quantos' => 0,
-						'nome' => trim((string)$c['nuc_do_cestante']) !== '' ? trim((string)$c['nuc_do_cestante']) : 'sem núcleo');
-				$devem_por_nucleo[$k]['valor'] = round($devem_por_nucleo[$k]['valor'] + $tem, 2);
-				$devem_por_nucleo[$k]['quantos']++;
-			}
-			else if ($tem < -0.005)
-			{
-				$cestantes_credito = round($cestantes_credito - $tem, 2); $credito_quantos++;
-				$k = (int)$c['usr_nuc'];
-				if (!isset($credito_por_nucleo[$k]))
-					$credito_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0, 'quantos' => 0,
-						'nome' => trim((string)$c['nuc_do_cestante']) !== '' ? trim((string)$c['nuc_do_cestante']) : 'sem núcleo');
-				$credito_por_nucleo[$k]['valor'] = round($credito_por_nucleo[$k]['valor'] - $tem, 2);
-				$credito_por_nucleo[$k]['quantos']++;
-			}
+			$u = (int)$c['con_usr'];
+			$visto[$u] = true;
+			$cestantes[] = array('tem'  => round($tem + (isset($por_congelar[$u]) ? $por_congelar[$u] : 0.0), 2),
+			                     'nuc'  => (int)$c['usr_nuc'],
+			                     'nome' => (string)$c['nuc_do_cestante']);
+		}
+	}
+
+	// Quem só tem entrega por congelar e ainda não tem conta no razão também deve, e entra pelo núcleo do cadastro.
+	$sem_conta = array();
+	foreach ($por_congelar as $u => $v) if (!isset($visto[(int)$u])) $sem_conta[] = (int)$u;
+	if (count($sem_conta))
+	{
+		$res = executa_sql("SELECT u.usr_id, u.usr_nuc, n.nuc_nome_curto FROM usuarios u "
+		     . "LEFT JOIN nucleos n ON n.nuc_id = u.usr_nuc WHERE u.usr_id IN (" . implode(',', $sem_conta) . ")");
+		if (!$res) return null;
+		$cadastro = array();
+		while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC)) $cadastro[(int)$row['usr_id']] = $row;
+		foreach ($sem_conta as $u)
+			$cestantes[] = array('tem'  => round($por_congelar[$u], 2),
+			                     'nuc'  => isset($cadastro[$u]) ? (int)$cadastro[$u]['usr_nuc'] : 0,
+			                     'nome' => isset($cadastro[$u]) ? (string)$cadastro[$u]['nuc_nome_curto'] : '');
+	}
+
+	// devedores e credores contados SEPARADAMENTE: a soma líquida esconderia
+	// que há gente devendo enquanto outra tem crédito, e são duas conversas
+	foreach ($cestantes as $x)
+	{
+		$tem = $x['tem'];
+		$k = $x['nuc'];
+		$nome = trim($x['nome']) !== '' ? trim($x['nome']) : 'sem núcleo';
+		if ($tem > 0.005)
+		{
+			$cestantes_devem = round($cestantes_devem + $tem, 2);   $cestantes_quantos++;
+			if (!isset($devem_por_nucleo[$k]))
+				$devem_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0, 'quantos' => 0, 'nome' => $nome);
+			$devem_por_nucleo[$k]['valor'] = round($devem_por_nucleo[$k]['valor'] + $tem, 2);
+			$devem_por_nucleo[$k]['quantos']++;
+		}
+		else if ($tem < -0.005)
+		{
+			$cestantes_credito = round($cestantes_credito - $tem, 2); $credito_quantos++;
+			if (!isset($credito_por_nucleo[$k]))
+				$credito_por_nucleo[$k] = array('nuc_id' => $k, 'valor' => 0.0, 'quantos' => 0, 'nome' => $nome);
+			$credito_por_nucleo[$k]['valor'] = round($credito_por_nucleo[$k]['valor'] - $tem, 2);
+			$credito_por_nucleo[$k]['quantos']++;
 		}
 	}
 
@@ -7021,9 +7060,10 @@ function posicao_da_rede()
 		),
 		'pendurado' => array(
 			'cestantes_devem'    => $cestantes_devem,    'cestantes_quantos' => $cestantes_quantos,
-			// o que os cestantes devem, pelo núcleo do cadastro (nuc_id 0 = sem núcleo), em ordem de nome
+			// o que os cestantes devem pelo saldo da tela Saldo (razão + por congelar), pelo núcleo do cadastro
+			// (nuc_id 0 = sem núcleo), em ordem de nome
 			'devem_por_nucleo'   => $devem_por_nucleo,
-			// o crédito de quem pagou adiantado, do mesmo jeito
+			// o crédito de quem tem crédito no Saldo, do mesmo jeito
 			'credito_por_nucleo' => $credito_por_nucleo,
 			// o a pagar de cada produtor (saldo positivo de posicao_dos_produtores()), em ordem de nome
 			'a_pagar_por_produtor' => $a_pagar_por_produtor,

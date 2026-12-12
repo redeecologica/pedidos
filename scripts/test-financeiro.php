@@ -4739,32 +4739,53 @@ $da_funcao_caixa = array(); foreach ((array)$pn_caixa as $x) $da_funcao_caixa[(i
 ksort($direto_caixa); ksort($da_funcao_caixa);
 verifica("cada nucleo do caixa bate com o saldo da conta dele, lido direto",
     is_array($pn_caixa) && $da_funcao_caixa == $direto_caixa, json_encode(array($da_funcao_caixa, $direto_caixa)));
-$direto_devem = array();
-foreach (todas_as_linhas("SELECT IFNULL(u.usr_nuc, 0) n, SUM(-s.saldo) v, COUNT(*) q FROM
-                            (SELECT c.con_usr, IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) saldo
-                             FROM contas c WHERE c.con_tipo = 'cestante' AND c.con_archive = 0) s
-                          LEFT JOIN usuarios u ON u.usr_id = s.con_usr WHERE -s.saldo > 0.005 GROUP BY IFNULL(u.usr_nuc, 0)") as $x)
-    $direto_devem[(int)$x['n']] = array(round((float)$x['v'], 2), (int)$x['q']);
+// O SALDO DE CADA CESTANTE É O DA TELA SALDO (12/12/2026): o razão da conta MAIS o débito ainda não congelado das
+// chamadas que não fecharam. Lido direto: o razão de cada conta de cestante não arquivada, mais debitos_por_congelar();
+// quem só tem entrega por congelar (ainda sem conta) entra pelo núcleo do cadastro; conta arquivada fica fora.
+$dc_pos = function_exists('debitos_por_congelar') ? debitos_por_congelar() : null;
+$nuc_de = array();
+foreach (todas_as_linhas("SELECT usr_id, IFNULL(usr_nuc, 0) n FROM usuarios") as $x) $nuc_de[(int)$x['usr_id']] = (int)$x['n'];
+$tem_direto = array(); $arquivada_direto = array();
+foreach (todas_as_linhas("SELECT c.con_usr u, c.con_archive a,
+                            IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) s
+                          FROM contas c WHERE c.con_tipo = 'cestante'") as $x)
+{
+    $u_d = (int)$x['u'];
+    if ((int)$x['a'] === 1) { $arquivada_direto[$u_d] = true; continue; }
+    $tem_direto[$u_d] = array(isset($nuc_de[$u_d]) ? $nuc_de[$u_d] : 0,
+                              round(-(float)$x['s'] + (is_array($dc_pos) && isset($dc_pos[$u_d]) ? $dc_pos[$u_d] : 0.0), 2));
+}
+foreach ((array)$dc_pos as $u_d => $v_d)
+    if (!isset($tem_direto[$u_d]) && !isset($arquivada_direto[$u_d]))
+        $tem_direto[$u_d] = array(isset($nuc_de[$u_d]) ? $nuc_de[$u_d] : 0, round($v_d, 2));
+$direto_devem = array(); $direto_cred = array();
+foreach ($tem_direto as $x)
+{
+    if ($x[1] > 0.005)
+    {
+        if (!isset($direto_devem[$x[0]])) $direto_devem[$x[0]] = array(0.0, 0);
+        $direto_devem[$x[0]] = array(round($direto_devem[$x[0]][0] + $x[1], 2), $direto_devem[$x[0]][1] + 1);
+    }
+    else if ($x[1] < -0.005)
+    {
+        if (!isset($direto_cred[$x[0]])) $direto_cred[$x[0]] = array(0.0, 0);
+        $direto_cred[$x[0]] = array(round($direto_cred[$x[0]][0] - $x[1], 2), $direto_cred[$x[0]][1] + 1);
+    }
+}
 $da_funcao_devem = array(); foreach ((array)$pn_devem as $x) $da_funcao_devem[(int)$x['nuc_id']] = array(round($x['valor'], 2), (int)$x['quantos']);
 ksort($direto_devem); ksort($da_funcao_devem);
-verifica("cada nucleo de 'cestantes devem' bate com a soma dos devedores dele, lida direto",
-    is_array($pn_devem) && $da_funcao_devem == $direto_devem, json_encode(array($da_funcao_devem, $direto_devem)));
-// "cestantes com credito" tambem abre por nucleo: o credito e o saldo positivo da conta (pagou adiantado).
+verifica("cada nucleo de 'cestantes devem' bate com o saldo do Saldo de cada devedor (razao + por congelar), lido direto",
+    is_array($pn_devem) && is_array($dc_pos) && $da_funcao_devem == $direto_devem, json_encode(array($da_funcao_devem, $direto_devem)));
+// "cestantes com credito" tambem abre por nucleo: o credito e o saldo do Saldo, quando positivo.
 $pn_cred = isset($pos['pendurado']['credito_por_nucleo']) ? $pos['pendurado']['credito_por_nucleo'] : null;
 verifica("o credito dos cestantes, por nucleo, fecha com o total e com o numero de pessoas",
     is_array($pn_cred) && $soma_lista($pn_cred, 'valor') == round($pos['pendurado']['cestantes_credito'], 2)
     && (int)$soma_lista($pn_cred, 'quantos') === (int)$pos['pendurado']['credito_quantos'] && $nomes_em_ordem($pn_cred),
     json_encode($pn_cred));
-$direto_cred = array();
-foreach (todas_as_linhas("SELECT IFNULL(u.usr_nuc, 0) n, SUM(s.saldo) v, COUNT(*) q FROM
-                            (SELECT c.con_usr, IFNULL((SELECT SUM(l.lan_valor) FROM lancamentos l WHERE l.lan_con = c.con_id),0) saldo
-                             FROM contas c WHERE c.con_tipo = 'cestante' AND c.con_archive = 0) s
-                          LEFT JOIN usuarios u ON u.usr_id = s.con_usr WHERE s.saldo > 0.005 GROUP BY IFNULL(u.usr_nuc, 0)") as $x)
-    $direto_cred[(int)$x['n']] = array(round((float)$x['v'], 2), (int)$x['q']);
 $da_funcao_cred = array(); foreach ((array)$pn_cred as $x) $da_funcao_cred[(int)$x['nuc_id']] = array(round($x['valor'], 2), (int)$x['quantos']);
 ksort($direto_cred); ksort($da_funcao_cred);
-verifica("cada nucleo de 'cestantes com credito' bate com a soma dos credores dele, lida direto",
-    is_array($pn_cred) && $da_funcao_cred == $direto_cred, json_encode(array($da_funcao_cred, $direto_cred)));
+verifica("cada nucleo de 'cestantes com credito' bate com o saldo do Saldo de cada credor, lido direto",
+    is_array($pn_cred) && is_array($dc_pos) && $da_funcao_cred == $direto_cred, json_encode(array($da_funcao_cred, $direto_cred)));
 verifica("as duas listas vem em ordem de nome, e todo nucleo tem nome",
     is_array($pn_caixa) && is_array($pn_devem) && $nomes_em_ordem($pn_caixa) && $nomes_em_ordem($pn_devem)
     && !in_array('', array_map(function ($x) { return trim((string)$x['nome']); }, array_merge($pn_caixa, $pn_devem)), true));
@@ -8697,6 +8718,38 @@ executa_sql("CREATE TEMPORARY TABLE nucleotaxas (
 $dc_sem_hist = function_exists('debitos_por_congelar') ? debitos_por_congelar() : 'sem a função';
 executa_sql("DROP TEMPORARY TABLE nucleotaxas");
 verifica("por congelar: historico ilegivel e null", $dc_sem_hist === null, var_export($dc_sem_hist, true));
+
+// Parte 2: o Caixa da Rede usa esse saldo. No núcleo do teste, cada um conta pelo que o Saldo dele diz: devem P (5,00),
+// R (52,50), S (21,00) e U (10,50); tem crédito só Q (170,00). Só pelo razão seriam P e Q com crédito (400,00) e
+// ninguém devendo — a mesma conta que fazia um núcleo inteiro aparecer com crédito alto.
+$pos_cx = posicao_da_rede();
+$do_cx = function ($lista) use ($nuc_cx) {
+    foreach ((array)$lista as $x) if ((int)$x['nuc_id'] === (int)$nuc_cx) return array((int)$x['quantos'], round($x['valor'], 2));
+    return array(0, 0.0);
+};
+$pend_cx = is_array($pos_cx) ? $pos_cx['pendurado'] : array('devem_por_nucleo' => null, 'credito_por_nucleo' => null);
+verifica("Caixa: no nucleo do teste devem os quatro que o Saldo diz que devem (5 + 52,50 + 21 + 10,50)",
+    $do_cx($pend_cx['devem_por_nucleo']) === array(4, 89.00), json_encode($do_cx($pend_cx['devem_por_nucleo'])));
+verifica("Caixa: e tem credito so quem o Saldo diz que tem",
+    $do_cx($pend_cx['credito_por_nucleo']) === array(1, 170.00), json_encode($do_cx($pend_cx['credito_por_nucleo'])));
+$saldos_cx = array('devem' => array(0, 0.0), 'credito' => array(0, 0.0));
+foreach (array($cx_p, $cx_q, $cx_r, $cx_s, $cx_u) as $u_cx)
+{
+    $r_cx = resumo_do_extrato(extrato_do_cestante($u_cx));
+    if ($r_cx['estado'] === 'devedor') $saldos_cx['devem']   = array($saldos_cx['devem'][0] + 1,   round($saldos_cx['devem'][1] - $r_cx['saldo'], 2));
+    if ($r_cx['estado'] === 'credor')  $saldos_cx['credito'] = array($saldos_cx['credito'][0] + 1, round($saldos_cx['credito'][1] + $r_cx['saldo'], 2));
+}
+verifica("Caixa: cada numero do nucleo e a soma dos Saldos de cada um",
+    $saldos_cx === array('devem' => $do_cx($pend_cx['devem_por_nucleo']), 'credito' => $do_cx($pend_cx['credito_por_nucleo'])),
+    json_encode(array($saldos_cx, $do_cx($pend_cx['devem_por_nucleo']), $do_cx($pend_cx['credito_por_nucleo']))));
+verifica("Caixa: conta arquivada fica fora, mesmo com entrega por congelar",
+    $v_dc($cx_t) == 10.50 && $do_cx($pend_cx['devem_por_nucleo']) === array(4, 89.00),
+    json_encode(array($v_dc($cx_t), $do_cx($pend_cx['devem_por_nucleo']))));
+executa_sql("CREATE TEMPORARY TABLE pedidoprodutos (
+    pedprod_ped int(10) unsigned NOT NULL, pedprod_prod mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");
+$pos_cx_sem = posicao_da_rede();
+executa_sql("DROP TEMPORARY TABLE pedidoprodutos");
+verifica("Caixa: debito por congelar que nao responde deixa a posicao em null", $pos_cx_sem === null, gettype($pos_cx_sem));
 
 
 mysqli_rollback($conn_link);
