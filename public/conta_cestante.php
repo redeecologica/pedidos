@@ -176,6 +176,10 @@
   // extrato (Saldo) não há lista para onde voltar.
   $eh_outra_pessoa = ((int)$usr_id !== (int)(isset($_SESSION['usr.id']) ? $_SESSION['usr.id'] : 0));
   $volta_lista = "conta_pagamentos.php" . ($cestante['nuc_id'] ? "?nuc_id=" . urlencode($cestante['nuc_id']) : "");
+
+  // AS ABAS DO SALDO (12/12/2026): Meu saldo, Equilíbrio do núcleo e Caixa da Rede, só no próprio extrato e só com a chave
+  // ligada (pode_ver_abas_do_saldo()). O extrato de outra pessoa, aberto por quem cuida das finanças, fica sem a barra.
+  if (!$eh_outra_pessoa && pode_ver_abas_do_saldo()) abas_financeiras('saldo', 'meu');
 ?>
 <?php if ($eh_outra_pessoa) { ?>
 	<p class="hidden-print">

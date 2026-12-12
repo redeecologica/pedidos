@@ -9455,6 +9455,26 @@ verifica("Caixa (cestante): os mesmos valores, na mesma ordem, que Finanças vê
 verifica("Caixa (cestante): nenhum aviso do PHP", $e_cc === array(), json_encode($e_cc, JSON_UNESCAPED_UNICODE));
 
 
+// ---------------------------------------------------------------------------
+echo "\nabas do Saldo: as paginas novas e a barra do Saldo (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// As duas páginas das abas têm a porta própria antes de qualquer saída, só leem, e não recebem conta de pessoa; o Saldo
+// mostra a barra só no próprio extrato. O comportamento de verdade (quem vê, o que aparece) é conferido pela caminhada.
+foreach (array('saldo_equilibrio.php', 'saldo_caixa_rede.php') as $pg_as) {
+    $f_as = (string)@file_get_contents('/var/www/html/' . $pg_as);
+    $p_porta = strpos($f_as, 'if (!pode_ver_abas_do_saldo())'); $p_top = strpos($f_as, 'top();');
+    verifica("$pg_as: recusa quem não vê as abas antes de top()", $p_porta !== false && $p_top !== false && $p_porta < $p_top);
+    verifica("$pg_as: não trata POST nem conta de pessoa", $f_as !== '' && strpos($f_as, '$_POST') === false && strpos($f_as, 'usr_id') === false);
+}
+verifica("a aba Equilíbrio diz que o saldo e o equilíbrio são contas diferentes", strpos((string)@file_get_contents('/var/www/html/saldo_equilibrio.php'),
+    'Seu saldo e o equilíbrio do núcleo são contas diferentes: o saldo é seu; o equilíbrio compara o que o núcleo contribuiu (associações e taxas) com os custos dele e a parte que lhe cabe dos custos da Rede. Crédito no Saldo e núcleo no negativo podem acontecer juntos.') !== false);
+verifica("o Saldo mostra a barra só no próprio extrato e com a chave", strpos((string)file_get_contents('/var/www/html/conta_cestante.php'),
+    "if (!\$eh_outra_pessoa && pode_ver_abas_do_saldo()) abas_financeiras('saldo', 'meu');") !== false);
+verifica("as telas de Finanças seguem com a porta de Finanças",
+    strpos((string)file_get_contents('/var/www/html/equilibrio.php'), '$nuc_id = nucleo_do_caixa_em_foco(request_get("nuc_id", ""));') !== false
+    && strpos((string)file_get_contents('/var/www/html/caixa_rede.php'), 'if (!pode_ver_financas_da_rede())') !== false);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
