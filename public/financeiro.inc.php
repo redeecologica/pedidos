@@ -6294,6 +6294,74 @@ function debitos_a_materializar($cha_id)
 }
 
 
+// O DÉBITO AINDA NÃO CONGELADO DE CADA CESTANTE, de todas as chamadas desde o corte, numa leitura só (12/12/2026).
+//
+// É a parte do saldo que o razão ainda não tem: a entrega que já aconteceu e cuja chamada não foi fechada. O extrato
+// do cestante (a tela Saldo) a soma como "derivado"; o Caixa da Rede precisa do mesmo número para todos de uma vez,
+// e o extrato um a um levaria minutos.
+//
+// AS REGRAS SÃO AS MESMAS de debitos_derivados() e de debitos_a_materializar(): mesmo filtro de disponibilidade,
+// mesma exigência de pedido fechado e entrega registrada, mesmo preço pela janela de validade, mesma taxa só para o
+// associado, mesmo corte. O congelado é por PAR chamada × cestante, como o extrato decide o que já virou lançamento:
+// o pedido que entrou depois do fechamento continua por congelar. Se uma regra mudar lá, tem de mudar aqui — e o
+// teste que compara esta função com o extrato, cestante a cestante, é o que faz a divergência aparecer.
+//
+// O histórico das taxas vem primeiro: sem ele não há conta de dinheiro (é o contrato do módulo), e não adianta ler as
+// entregas para descartar.
+//
+// CONTRATO: array usr_id => valor (positivo, 2 casas), só de quem tem algo acima de meio centavo; null quando alguma
+// das leituras não roda. Lista vazia é "ninguém tem entrega por congelar"; null é "não deu para saber".
+function debitos_por_congelar()
+{
+	$historico = historico_de_taxas_dos_nucleos();
+	if ($historico === null) return null;
+
+	$sql = "SELECT p.ped_usr usr, p.ped_cha cha, c.cha_taxa_percentual, c.cha_aplica_taxa_nucleo, c.cha_dt_min, ";
+	$sql.= "p.ped_nuc, p.ped_usr_associado assoc, ";
+	$sql.= "SUM(IF(p.ped_usr_associado = '0', pr.prod_valor_venda_margem, pr.prod_valor_venda) ";
+	$sql.= "    * pp.pedprod_entregue) entregue ";
+	$sql.= "FROM pedidos p ";
+	$sql.= "JOIN chamadas c        ON c.cha_id = p.ped_cha ";
+	$sql.= "JOIN pedidoprodutos pp ON pp.pedprod_ped = p.ped_id ";
+	$sql.= "JOIN chamadaprodutos cp ON cp.chaprod_cha = c.cha_id AND cp.chaprod_prod = pp.pedprod_prod ";
+	$sql.= "JOIN produtos pr       ON pr.prod_id = pp.pedprod_prod ";
+	$sql.= "  AND pr.prod_ini_validade <= c.cha_dt_entrega AND pr.prod_fim_validade >= c.cha_dt_entrega ";
+	$sql.= "WHERE c.cha_dt_entrega >= " . prep_para_bd(DATA_CORTE_FINANCEIRO) . " AND p.ped_fechado = 1 ";
+	$sql.= "AND cp.chaprod_disponibilidade <> '0' ";
+	$sql.= "AND pp.pedprod_entregue > 0 ";
+	$sql.= "GROUP BY p.ped_id";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+	$entregas = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC)) $entregas[] = $r;
+
+	// os pares já congelados, pela perna da conta do cestante — o critério de debitos_a_materializar()
+	$sql = "SELECT DISTINCT t.tra_cha cha, co.con_usr usr FROM transacoes t ";
+	$sql.= "JOIN lancamentos l ON l.lan_tra = t.tra_id ";
+	$sql.= "JOIN contas co ON co.con_id = l.lan_con AND co.con_tipo = 'cestante' ";
+	$sql.= "WHERE t.tra_tipo = 'debito_entrega' AND t.tra_cha IS NOT NULL";
+
+	$res = executa_sql($sql);
+	if (!$res) return null;
+	$congelado = array();
+	while ($r = mysqli_fetch_array($res, MYSQLI_ASSOC)) $congelado[(int)$r['cha'] . '-' . (int)$r['usr']] = true;
+
+	$por_usr = array();
+	foreach ($entregas as $r)
+	{
+		$usr = (int)$r['usr'];
+		if (isset($congelado[(int)$r['cha'] . '-' . $usr])) continue;
+
+		$entregue = round((float)$r['entregue'], 2);
+		$v = valores_da_taxa($entregue, taxas_do_pedido($r, $r['ped_nuc'], $r['assoc'], $historico));
+		$por_usr[$usr] = round((isset($por_usr[$usr]) ? $por_usr[$usr] : 0.0) + round($entregue + $v['total'], 2), 2);
+	}
+
+	return array_filter($por_usr, function ($v) { return $v > 0.005; });
+}
+
+
 // Congela o débito desta chamada: o que era derivado da entrega vira lançamento.
 //
 // POR QUE ISSO É SEGURO no prazo contábil: os insumos já congelaram sozinhos.

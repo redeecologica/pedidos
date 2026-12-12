@@ -8588,6 +8588,117 @@ verifica("margem: aplicar pula os dois, sem fechar a versão do outro produtor n
                       valor_escalar("SELECT COUNT(*) FROM produtos WHERE prod_id = 900111"))));
 $_SESSION = $sessao_pi;   // a seção do caminho de produção, depois do rollback, lê a sessão de antes
 
+// ---------------------------------------------------------------------------
+echo "\nCaixa da Rede: o saldo do cestante e o do Saldo (12/12/2026)\n";
+// ---------------------------------------------------------------------------
+// O Caixa da Rede somava só o razão, e o débito de uma entrega só entra no razão quando a chamada fecha. Entre o
+// pagamento e o fechamento, quem pagou aparecia com crédito no Caixa e devendo no próprio Saldo. A regra, a pedido da
+// coordenação: o saldo de cada cestante no Caixa é o da tela Saldo — o razão mais o débito ainda não congelado.
+//
+// Fixtures próprias: um núcleo só delas, duas chamadas (uma aberta e uma já fechada) e seis cestantes, um por caso:
+//   P paga 100 e recebe 105 na aberta (o crédito que era só do razão)   Q não associado, paga 300 e recebe 130
+//   R sem conta no razão, recebe 52,50                                  S congelado 105 na fechada, pago, e 21 na aberta
+//   U pedido gravado na fechada DEPOIS do fechamento (10,50)            T conta arquivada, recebe 10,50 na aberta
+$nuc_cx = insere("INSERT INTO nucleos (nuc_nome_curto, nuc_nome_completo, nuc_archive) VALUES ('nuccx', 'Nucleo do caixa', 0)");
+$con_nuc_cx = cria_conta('nucleo', array('con_nuc' => $nuc_cx));
+$cx_pessoa = function ($letra, $com_conta) use ($nuc_cx) {
+    $u = insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc)
+        VALUES ('Cestante CX $letra', 'cx $letra', 'cx-" . strtolower($letra) . "@dev.local', 'x', '0', $nuc_cx)");
+    if ($com_conta) conta_do_cestante($u, true);
+    return $u;
+};
+$cx_p = $cx_pessoa('P', true); $cx_q = $cx_pessoa('Q', true); $cx_r = $cx_pessoa('R', false);
+$cx_s = $cx_pessoa('S', true); $cx_u = $cx_pessoa('U', true); $cx_t = $cx_pessoa('T', true);
+executa_sql("UPDATE contas SET con_archive = 1 WHERE con_tipo = 'cestante' AND con_usr = " . (int)$cx_t);
+$cx_chamada = function ($entrega_dias, $prazo_dias) {
+    $c = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES (1, NOW() - INTERVAL $entrega_dias DAY, NOW() - INTERVAL " . ($entrega_dias + 7) . " DAY,
+                NOW() - INTERVAL " . ($entrega_dias + 2) . " DAY, 0.05, NOW() + INTERVAL $prazo_dias DAY)");
+    insere("INSERT INTO chamadaprodutos (chaprod_cha, chaprod_prod, chaprod_disponibilidade) VALUES ($c, 900001, 1)");
+    return $c;
+};
+$cha_cx_aberta  = $cx_chamada(3, 5);
+$cha_cx_fechada = $cx_chamada(12, -1);
+$cx_entrega = function ($cha, $usr, $assoc, $qtde) use ($nuc_cx) {
+    $p = insere("INSERT INTO pedidos (ped_cha, ped_usr, ped_nuc, ped_fechado, ped_usr_associado)
+        VALUES ($cha, $usr, $nuc_cx, 1, '" . ($assoc ? '1' : '0') . "')");
+    insere("INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade, pedprod_entregue) VALUES ($p, 900001, $qtde, $qtde)");
+};
+$cx_paga = function ($usr, $valor) use ($con_nuc_cx) {
+    return lanca_transacao(date('Y-m-d H:i:s', strtotime('-1 day')), 'pagamento', $con_nuc_cx,
+        conta_do_cestante($usr, true), $valor, 'pagamento de teste');
+};
+$cx_entrega($cha_cx_fechada, $cx_s, true, 10);
+$mat_cx = materializa_debitos_da_chamada($cha_cx_fechada);   // congela o de S: 10 x 10 + 5% = 105,00
+$cx_entrega($cha_cx_fechada, $cx_u, true, 1);                // U chega depois do fechamento
+$cx_entrega($cha_cx_aberta, $cx_p, true, 10);
+$cx_entrega($cha_cx_aberta, $cx_q, false, 10);
+$cx_entrega($cha_cx_aberta, $cx_r, true, 5);
+$cx_entrega($cha_cx_aberta, $cx_s, true, 2);
+$cx_entrega($cha_cx_aberta, $cx_t, true, 1);
+$pg_cx = array($cx_paga($cx_p, 100.00), $cx_paga($cx_q, 300.00), $cx_paga($cx_s, 105.00));
+verifica("o fixture do caixa esta de pe: S congelado na chamada fechada, tres pagamentos, R sem conta",
+    is_array($mat_cx) && (int)$mat_cx['lancados'] === 1 && count(array_filter($pg_cx)) === 3
+    && valor_escalar("SELECT COUNT(*) FROM contas WHERE con_usr = " . (int)$cx_r) == 0,
+    json_encode(array($mat_cx, $pg_cx)));
+
+// O débito ainda não congelado de cada cestante, numa leitura só.
+$n_antes_dc  = valor_escalar("SELECT (SELECT COUNT(*) FROM transacoes) + (SELECT COUNT(*) FROM lancamentos)");
+$dc = function_exists('debitos_por_congelar') ? debitos_por_congelar() : 'sem a função';
+$n_depois_dc = valor_escalar("SELECT (SELECT COUNT(*) FROM transacoes) + (SELECT COUNT(*) FROM lancamentos)");
+$v_dc = function ($u) use ($dc) { return is_array($dc) && isset($dc[$u]) ? round($dc[$u], 2) : 0.0; };
+$cx_detalhe = function () use ($dc, $v_dc, $cx_p, $cx_q, $cx_r, $cx_s, $cx_u, $cx_t) {
+    if (!is_array($dc)) return var_export($dc, true);
+    return json_encode(array('P' => $v_dc($cx_p), 'Q' => $v_dc($cx_q), 'R' => $v_dc($cx_r), 'S' => $v_dc($cx_s),
+                             'U' => $v_dc($cx_u), 'T' => $v_dc($cx_t)));
+};
+verifica("por congelar: entrega de chamada aberta conta, com a taxa do associado",
+    is_array($dc) && $v_dc($cx_p) == 105.00 && $v_dc($cx_r) == 52.50, $cx_detalhe());
+verifica("por congelar: nao associado paga o preco com margem, sem taxa", $v_dc($cx_q) == 130.00, $cx_detalhe());
+verifica("por congelar: o que ja foi congelado nao conta de novo; a chamada aberta da mesma pessoa conta",
+    $v_dc($cx_s) == 21.00, $cx_detalhe());
+verifica("por congelar: o congelado e por par; o pedido gravado depois do fechamento conta",
+    $v_dc($cx_u) == 10.50, $cx_detalhe());
+verifica("por congelar: quem nao tem conta no razao aparece",
+    valor_escalar("SELECT COUNT(*) FROM contas WHERE con_usr = " . (int)$cx_r) == 0 && $v_dc($cx_r) == 52.50, $cx_detalhe());
+verifica("por congelar: so quem deve algo, e sempre positivo",
+    is_array($dc) && count($dc) > 0 && min($dc) > 0.005,
+    is_array($dc) ? 'min=' . (count($dc) ? min($dc) : 'vazio') : var_export($dc, true));
+verifica("por congelar nao grava nada", is_array($dc) && $n_antes_dc == $n_depois_dc, "$n_antes_dc -> $n_depois_dc");
+
+// A DEFINIÇÃO: o que falta congelar de cada um é exatamente o derivado do extrato dele, o mesmo do Saldo. Além das
+// fixtures daqui, os cestantes das seções de cima (taxa do núcleo, materialização, corte) e os 3 da cópia com mais
+// pedidos desde o corte — centenas de chamadas reais, com janela de preço e disponibilidade de verdade.
+$reais_dc = array_map(function ($x) { return (int)$x['ped_usr']; }, todas_as_linhas(
+    "SELECT p.ped_usr FROM pedidos p JOIN chamadas c ON c.cha_id = p.ped_cha
+     WHERE p.ped_fechado = 1 AND c.cha_dt_entrega >= " . prep_para_bd(DATA_CORTE_FINANCEIRO) . "
+     GROUP BY p.ped_usr ORDER BY COUNT(*) DESC, p.ped_usr LIMIT 3"));
+$divergem = array();
+foreach (array_merge(array($cx_p, $cx_q, $cx_r, $cx_s, $cx_u, $cx_t, $usr_t, $usr_t2, $usr_assoc, $usr_nao, $usr_corte),
+                     $reais_dc) as $u_dc)
+{
+    $ext_dc = extrato_do_cestante($u_dc);
+    $deriv_dc = 0.0;
+    foreach ((array)$ext_dc as $l) if ($l['situacao'] === 'derivado') $deriv_dc = round($deriv_dc - $l['valor'], 2);
+    if ($ext_dc === null || abs($v_dc($u_dc) - $deriv_dc) > 0.005)
+        $divergem[$u_dc] = array($v_dc($u_dc), $ext_dc === null ? null : $deriv_dc);
+}
+verifica("por congelar e o derivado do extrato, cestante a cestante (fixtures, taxa do nucleo, corte e 3 reais)",
+    is_array($dc) && count($reais_dc) === 3 && $divergem === array(), json_encode($divergem));
+
+// CONTRATO: consulta que não roda é null, nunca "ninguém deve nada".
+executa_sql("CREATE TEMPORARY TABLE pedidoprodutos (
+    pedprod_ped int(10) unsigned NOT NULL, pedprod_prod mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");
+$dc_sem_bd = function_exists('debitos_por_congelar') ? debitos_por_congelar() : 'sem a função';
+executa_sql("DROP TEMPORARY TABLE pedidoprodutos");
+verifica("por congelar: consulta recusada e null", $dc_sem_bd === null, var_export($dc_sem_bd, true));
+executa_sql("CREATE TEMPORARY TABLE nucleotaxas (
+    nuctx_id int(10) unsigned NOT NULL, nuctx_nuc mediumint(6) unsigned NOT NULL) ENGINE=InnoDB");
+$dc_sem_hist = function_exists('debitos_por_congelar') ? debitos_por_congelar() : 'sem a função';
+executa_sql("DROP TEMPORARY TABLE nucleotaxas");
+verifica("por congelar: historico ilegivel e null", $dc_sem_hist === null, var_export($dc_sem_hist, true));
+
+
 mysqli_rollback($conn_link);
 
 // FIM DA REDE DE PROTEÇÃO. Daqui para baixo não há transação aberta, e a flag
@@ -9028,6 +9139,7 @@ $tres_fq  = $tem_fq ? ordena_pela_fila_de_quem_espera(array(5 => $l_fq(5, 'Produ
                                                             2 => $l_fq(2, 'Produtor B', 0.0)), array()) : array();
 verifica("lista vazia fica vazia e a lista sai reindexada",
     $vazia_fq === array() && array_keys($tres_fq) === array(0, 1, 2), json_encode(array($vazia_fq, array_keys($tres_fq))));
+
 
 
 echo "\n";
