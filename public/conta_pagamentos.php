@@ -557,8 +557,13 @@
      mais alto, e eles pareciam colados: mais espaço entre eles e uma divisa mais marcada, para não se confundir o que é
      de qual (a pedido da coordenação). */
   .pa-bloco .panel-body { padding-top: 0; padding-bottom: 0; }
-  .pa-linha { border-bottom: 2px solid #ddd; padding: 16px 0; }
-  .pa-linha:last-child { border-bottom: 0; }
+  /* Cada informe vai de uma borda à outra do quadro (a margem negativa come o respiro do panel-body, e o padding o devolve
+     por dentro: o texto fica onde estava), para a zebra e as cores de estado pintarem a faixa inteira. Zebra na cor das
+     tabelas listradas do sistema (table-striped); a primeira faixa fica branca, sob o título cinza. A zebra vem antes das
+     cores de estado (quem está editando, o aprovado, o recusado), que ganham dela por virem depois. */
+  .pa-linha { border-bottom: 2px solid #ddd; margin: 0 -15px; padding: 16px 15px; }
+  .pa-linha:nth-child(even) { background-color: #f9f9f9; }
+  .pa-linha:last-child { border-bottom: 0; border-radius: 0 0 3px 3px; }
   .pa-linha:focus-within { background-color: #f5f9fc; }
   .pa-linha .pa-nome { padding-top: 5px; }
   .pa-info { margin-top: 2px; }

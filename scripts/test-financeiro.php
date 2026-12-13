@@ -9638,8 +9638,18 @@ verifica("aprovação do informe: o Desfazer devolve o informe com o detalhe abe
     strpos($pg_ap, 'f.children(".pa-principal, .pa-info, .pa-detalhes").prop("hidden", false);') !== false);
 // Com o detalhe aberto, cada informe ficou mais alto, e eles pareciam colados (a pedido da coordenação): mais espaço entre
 // eles e uma divisa mais marcada, para não se confundir o que é de qual.
-verifica("aprovação do informe: mais espaço e uma divisa marcada entre os informes",
-    strpos($pg_ap, '.pa-linha { border-bottom: 2px solid #ddd; padding: 16px 0; }') !== false);
+verifica("aprovação do informe: mais espaço e uma divisa marcada entre os informes, de borda a borda do quadro",
+    strpos($pg_ap, '.pa-linha { border-bottom: 2px solid #ddd; margin: 0 -15px; padding: 16px 15px; }') !== false);
+// Zebra (a pedido da coordenação), na cor das tabelas listradas do sistema; vem antes das cores de estado (quem está
+// editando, o aprovado, o recusado), que precisam ganhar dela na cascata.
+$pos_zebra = strpos($pg_ap, '.pa-linha:nth-child(even) { background-color: #f9f9f9; }');
+$pos_foco  = strpos($pg_ap, '.pa-linha:focus-within {');
+$pos_feito = strpos($pg_ap, '.pa-linha.pa-feito {');
+$pos_recus = strpos($pg_ap, '.pa-linha.pa-recusado {');
+verifica("aprovação do informe: zebra, e as cores de estado ganham dela",
+    $pos_zebra !== false && $pos_foco !== false && $pos_feito !== false && $pos_recus !== false
+    && $pos_zebra < $pos_foco && $pos_zebra < $pos_feito && $pos_zebra < $pos_recus,
+    json_encode(array($pos_zebra, $pos_foco, $pos_feito, $pos_recus)));
 
 
 echo "\n";
