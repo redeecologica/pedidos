@@ -21,14 +21,26 @@
   top();
   abas_financeiras('saldo', 'caixa');
 
-  $pos = posicao_da_rede();
-  $des = resultado_da_rede($ano);
+  // A CÓPIA DE 10 MINUTOS (13/12/2026): a mesma conta para todo cestante, guardada no banco, e uma rajada custa uma conta só
+  // (caixa_da_rede_em_cache(), em caixa_rede.inc.php). A tela de Finanças segue ao vivo.
+  $cx = caixa_da_rede_em_cache($ano);
 ?>
 
 <legend>Caixa da Rede</legend>
 
 <?php aviso_das_abas_do_saldo(); ?>
 
-<?php desenha_caixa_da_rede($pos, $des, $ano, 'cestante'); ?>
+<?php if ($cx['origem'] === 'calculando') { ?>
+<div class="alert alert-info">
+  <strong>A conta do Caixa da Rede está sendo feita agora.</strong><br>
+  Recarregue a página em alguns segundos.
+</div>
+<?php } else { ?>
+<?php if (in_array($cx['origem'], array('copia', 'calculo'), true) && $cx['pos'] !== null && $cx['des'] !== null && $cx['em']) { ?>
+<p class="small text-muted">Valores calculados <?php echo(h(date('Y-m-d', $cx['em']) === date('Y-m-d')
+  ? 'às ' . date('H:i', $cx['em']) : 'em ' . date('d/m/Y', $cx['em']) . ' às ' . date('H:i', $cx['em']))); ?>; a conta é refeita a cada 10 minutos.</p>
+<?php } ?>
+<?php desenha_caixa_da_rede($cx['pos'], $cx['des'], $ano, 'cestante'); ?>
+<?php } ?>
 
 <?php footer(); ?>

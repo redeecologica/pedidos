@@ -457,3 +457,135 @@ function desenha_caixa_da_rede($pos, $des, $ano, $modo = 'financas')
 </script>
 <?php
 }
+
+
+// A ABA CAIXA DA REDE DO SALDO LÊ UMA CÓPIA DE NO MÁXIMO 10 MINUTOS (13/12/2026). A conta (a posição da Rede e o desempenho
+// do ano) é pesada, e fica mais lenta quanto mais gente a pede ao mesmo tempo; cada página segura uma conexão com o banco
+// enquanto roda, então uma rajada de aberturas pode esgotar as conexões do site, e conexão recusada leva toda página a
+// bd_fora.php. Com a cópia, uma rajada custa uma conta só. A tela de Finanças não passa por aqui: segue ao vivo.
+//
+// A cópia mora no banco (telas_em_cache), e não em arquivo: no servidor, trava de arquivo não é confiável, e o diretório
+// temporário de quem serve as páginas não é provadamente o mesmo para todos. Uma conexão de cada vez recalcula, pela trava
+// do MySQL sem espera; quem perde a trava não calcula nem espera: serve a cópia que houver, mesmo vencida, ou "calculando"
+// quando não há nenhuma.
+if (!defined('CAIXA_DO_SALDO_VALIDADE')) define('CAIXA_DO_SALDO_VALIDADE', 600);
+
+// O nome da trava de um ano. As travas do MySQL valem para o servidor inteiro, e ele é compartilhado: o nome leva o banco.
+function trava_do_caixa_em_cache($ano)
+{
+	return substr((string)DB_NAME, 0, 32) . '.caixa_rede.' . (int)$ano;
+}
+
+// A cópia guardada de uma chave: array('valor' => array, 'em' => int); false quando não há, ou quando não se lê; null
+// quando a tabela não respondeu (a migração não rodou, banco com problema).
+function copia_da_tela($chave)
+{
+	$res = executa_sql("SELECT tec_valor, tec_em FROM telas_em_cache WHERE tec_chave = " . prep_para_bd($chave));
+	if (!$res) return null;
+	$row = mysqli_fetch_array($res, MYSQLI_ASSOC);
+	if (!$row) return false;
+	$valor = json_decode((string)$row['tec_valor'], true);
+	if (!is_array($valor)) return false;
+	return array('valor' => $valor, 'em' => (int)$row['tec_em']);
+}
+
+// Guarda (ou troca) a cópia de uma chave. JSON com os escapes padrão, que é ASCII (o banco é utf8mb3), e com o ".0" dos
+// números redondos, para os tipos voltarem iguais. Devolve se gravou; quando não grava, deixa no log de erros o motivo — sem
+// registro, uma cópia que nunca se guarda passaria despercebida, com uma conexão recalculando sem parar.
+function guarda_copia_da_tela($chave, $valor, $em)
+{
+	global $conn_link;
+	$json = json_encode($valor, JSON_PRESERVE_ZERO_FRACTION);
+	if ($json === false)
+	{
+		error_log("pedidos: a cópia de '$chave' não virou JSON e não foi guardada: " . json_last_error_msg());
+		return false;
+	}
+	$ok = executa_sql("INSERT INTO telas_em_cache (tec_chave, tec_valor, tec_em) VALUES (" . prep_para_bd($chave) . ", "
+	    . prep_para_bd($json) . ", " . (int)$em . ") ON DUPLICATE KEY UPDATE tec_valor = VALUES(tec_valor), tec_em = VALUES(tec_em)");
+	if (!$ok) error_log("pedidos: a cópia de '$chave' não foi guardada em telas_em_cache: " . mysqli_error($conn_link));
+	return (bool)$ok;
+}
+
+// A trava do MySQL de um ano, sem espera: '1' pegou, '0' outra conexão está com ela, null a consulta não respondeu.
+function pega_trava_do_caixa($nome_sql)
+{
+	$res = executa_sql("SELECT GET_LOCK($nome_sql, 0)");
+	$t = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
+	return ($t && $t[0] !== null) ? (string)$t[0] : null;
+}
+
+// A posição da Rede e o desempenho do ano para a aba do cestante. $o é para a suíte: 'calcula' (recebe o ano, devolve
+// array('pos', 'des')), 'trava' (recebe o nome da trava e devolve '1', '0' ou null), 'agora' (segundos) e 'validade'.
+//
+// CONTRATO: array('pos', 'des', 'em', 'origem'), com origem
+//   'copia'      servida da tabela; pode estar vencida quando outra conexão recalcula, quando a conta nova falhou ou quando
+//                a trava não respondeu;
+//   'calculo'    calculada agora e guardada (ou, se a conta falhou sem cópia para servir, pos e des null);
+//   'calculando' sem cópia e outra conexão calculando: pos, des e em null — a tela pede para recarregar;
+//   'ao_vivo'    a tabela não respondeu: quem ganhou a trava calculou agora, sem guardar (e deixou registro);
+//   'erro'       a trava não respondeu e não havia cópia: nada foi calculado, pos e des null (e ficou registro).
+// A TRAVA MANDA SEMPRE: nem a tabela fora do ar faz duas conexões calcularem juntas, porque é justamente a rajada de contas
+// que derruba o site. Sem trava (a consulta dela falhou), ninguém calcula: o banco já está com problema.
+function caixa_da_rede_em_cache($ano, $o = array())
+{
+	$ano      = (int)$ano;
+	$agora    = isset($o['agora']) ? (int)$o['agora'] : time();
+	$validade = isset($o['validade']) ? (int)$o['validade'] : CAIXA_DO_SALDO_VALIDADE;
+	$calcula  = isset($o['calcula']) ? $o['calcula']
+	          : function ($a) { return array('pos' => posicao_da_rede(), 'des' => resultado_da_rede($a)); };
+	$pega     = isset($o['trava']) ? $o['trava'] : 'pega_trava_do_caixa';
+	$chave    = 'caixa_rede_' . $ano;
+	$trava    = prep_para_bd(trava_do_caixa_em_cache($ano));
+
+	// a cópia só vale com as duas partes; o resto conta como não lida (false); null = a tabela não respondeu
+	$le = function () use ($chave) {
+		$c = copia_da_tela($chave);
+		if (is_array($c) && !(array_key_exists('pos', $c['valor']) && array_key_exists('des', $c['valor']))) return false;
+		return $c;
+	};
+	$serve  = function ($c) { return array('pos' => $c['valor']['pos'], 'des' => $c['valor']['des'], 'em' => $c['em'], 'origem' => 'copia'); };
+	$fresca = function ($c) use ($agora, $validade) { return is_array($c) && $agora - $c['em'] < $validade; };
+	$nada   = function ($origem) { return array('pos' => null, 'des' => null, 'em' => null, 'origem' => $origem); };
+
+	$copia      = $le();
+	$sem_tabela = ($copia === null);
+	if ($fresca($copia)) return $serve($copia);
+
+	$t = $pega($trava);
+	if ($t === null)
+	{
+		error_log("pedidos: a trava da cópia do Caixa da Rede ($ano) não respondeu" . ($sem_tabela ? ", nem a tabela telas_em_cache" : "")
+		        . "; ninguém calcula agora");
+		return is_array($copia) ? $serve($copia) : $nada('erro');
+	}
+	if ($t !== '1') return is_array($copia) ? $serve($copia) : $nada('calculando');
+
+	try {
+		// outra conexão pode ter acabado de guardar uma cópia nova
+		if (!$sem_tabela)
+		{
+			$de_novo = $le();
+			if ($fresca($de_novo)) return $serve($de_novo);
+		}
+
+		$v   = $calcula($ano);
+		$pos = (is_array($v) && isset($v['pos'])) ? $v['pos'] : null;
+		$des = (is_array($v) && isset($v['des'])) ? $v['des'] : null;
+		if ($pos !== null && $des !== null)
+		{
+			if ($sem_tabela)
+			{
+				error_log("pedidos: a tabela telas_em_cache não respondeu; o Caixa da Rede ($ano) foi calculado ao vivo, sem cópia");
+				return array('pos' => $pos, 'des' => $des, 'em' => $agora, 'origem' => 'ao_vivo');
+			}
+			guarda_copia_da_tela($chave, array('pos' => $pos, 'des' => $des), $agora);
+			return array('pos' => $pos, 'des' => $des, 'em' => $agora, 'origem' => 'calculo');
+		}
+		// a conta falhou: falha não vira cópia, e a velha continua servindo
+		return is_array($copia) ? $serve($copia)
+		     : array('pos' => $pos, 'des' => $des, 'em' => $agora, 'origem' => $sem_tabela ? 'ao_vivo' : 'calculo');
+	} finally {
+		executa_sql("SELECT RELEASE_LOCK($trava)");
+	}
+}

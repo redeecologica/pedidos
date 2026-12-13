@@ -9475,6 +9475,130 @@ verifica("as telas de Finanças seguem com a porta de Finanças",
     && strpos((string)file_get_contents('/var/www/html/caixa_rede.php'), 'if (!pode_ver_financas_da_rede())') !== false);
 
 
+// ---------------------------------------------------------------------------
+echo "\nabas do Saldo: a copia de 10 minutos do Caixa da Rede (13/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A aba do cestante lê uma cópia de no máximo 10 minutos (tabela telas_em_cache), calculada por uma conexão de cada vez
+// (GET_LOCK sem espera): uma rajada custa uma conta só. A conta e o relógio vêm injetados; os anos de teste (1901 a 1903)
+// não existem de verdade e são apagados no fim, e no shutdown se algo abortar no meio. Estes testes gravam DE VERDADE:
+// estão depois da rede de proteção, e a tabela está na lista de contagem do runner.
+$chaves_cc = "('caixa_rede_1901','caixa_rede_1902','caixa_rede_1903')";
+register_shutdown_function(function () use ($chaves_cc) { executa_sql("DELETE FROM telas_em_cache WHERE tec_chave IN $chaves_cc"); });
+executa_sql("DELETE FROM telas_em_cache WHERE tec_chave IN $chaves_cc");
+$tem_cc = function_exists('caixa_da_rede_em_cache') && function_exists('trava_do_caixa_em_cache');
+$contas_cc = 0;
+$calc_ok   = function ($a) use (&$contas_cc, $pos_f, $des_f) { $contas_cc++; return array('pos' => $pos_f, 'des' => $des_f); };
+$calc_null = function ($a) use (&$contas_cc) { $contas_cc++; return array('pos' => null, 'des' => null); };
+$erros_cc = array();
+$cc = function ($ano, $o) use ($tem_cc, &$erros_cc) {
+    if (!$tem_cc) return array('origem' => 'sem a função', 'pos' => null, 'des' => null, 'em' => null);
+    set_error_handler(function ($n, $s) use (&$erros_cc) { $erros_cc[] = $s; return true; });
+    $r = caixa_da_rede_em_cache($ano, $o);
+    restore_error_handler();
+    return $r;
+};
+$em_cc = function ($ano) { return valor_escalar("SELECT tec_em FROM telas_em_cache WHERE tec_chave = 'caixa_rede_" . (int)$ano . "'"); };
+$t0_cc = 1700000000;
+
+$r1 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc));
+verifica("cópia: a primeira abertura calcula e guarda", $contas_cc === 1 && $r1['origem'] === 'calculo' && $r1['em'] === $t0_cc
+    && $r1['pos'] === $pos_f && (int)$em_cc(1901) === $t0_cc, json_encode(array($contas_cc, $r1['origem'], $r1['em'], $em_cc(1901))));
+$r2 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 599));
+verifica("cópia: dentro de 10 minutos, a cópia, sem calcular", $contas_cc === 1 && $r2['origem'] === 'copia' && $r2['em'] === $t0_cc);
+verifica("cópia: o que volta da cópia é igual ao calculado, tipos inclusive", $r2['pos'] === $pos_f && $r2['des'] === $des_f);
+$r3 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 600));
+verifica("cópia: passados 10 minutos, recalcula e guarda", $contas_cc === 2 && $r3['origem'] === 'calculo' && $r3['em'] === $t0_cc + 600
+    && (int)$em_cc(1901) === $t0_cc + 600);
+
+// uma segunda conexão faz o papel de outra pessoa abrindo a aba ao mesmo tempo
+$c2 = @mysqli_connect(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+$tem_c2 = $c2 && $tem_cc;
+$em_c2 = function ($sql) use ($c2) { $r = mysqli_query($c2, $sql); $x = $r ? mysqli_fetch_array($r, MYSQLI_NUM) : null; return $x ? $x[0] : null; };
+$nome_c2 = function ($ano) use ($c2) { return "'" . mysqli_real_escape_string($c2, trava_do_caixa_em_cache($ano)) . "'"; };
+verifica("cópia: a trava fica solta depois de calcular", $tem_c2 && (string)$em_c2("SELECT IS_FREE_LOCK(" . $nome_c2(1901) . ")") === '1');
+if ($tem_c2) $em_c2("SELECT GET_LOCK(" . $nome_c2(1901) . ", 0)");
+$t_ini = microtime(true);
+$r4 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 1300));
+$t_r4 = microtime(true) - $t_ini;
+verifica("cópia: com outra conexão recalculando, a cópia vencida, sem calcular nem esperar", $tem_c2 && $contas_cc === 2
+    && $r4['origem'] === 'copia' && $r4['em'] === $t0_cc + 600 && $t_r4 < 0.5, json_encode(array($contas_cc, $r4['origem'], round($t_r4, 3))));
+if ($tem_c2) { $em_c2("SELECT RELEASE_LOCK(" . $nome_c2(1901) . ")"); $em_c2("SELECT GET_LOCK(" . $nome_c2(1902) . ", 0)"); }
+$r5 = $cc(1902, array('calcula' => $calc_ok, 'agora' => $t0_cc));
+verifica("cópia: sem cópia e com a trava presa, 'calculando', sem calcular", $tem_c2 && $contas_cc === 2 && $r5['origem'] === 'calculando'
+    && $r5['pos'] === null && $r5['des'] === null);
+if ($tem_c2) $em_c2("SELECT RELEASE_LOCK(" . $nome_c2(1902) . ")");
+
+$r6 = $cc(1901, array('calcula' => $calc_null, 'agora' => $t0_cc + 1300));
+verifica("cópia: conta que falha não vira cópia, e a velha continua servindo", $contas_cc === 3 && $r6['origem'] === 'copia'
+    && $r6['em'] === $t0_cc + 600 && (int)$em_cc(1901) === $t0_cc + 600);
+$r6b = $cc(1903, array('calcula' => $calc_null, 'agora' => $t0_cc));
+verifica("cópia: sem cópia, a falha volta como falha e não é guardada", $contas_cc === 4 && $r6b['pos'] === null && $r6b['des'] === null
+    && $em_cc(1903) === null);
+executa_sql("UPDATE telas_em_cache SET tec_valor = 'isto não é json' WHERE tec_chave = 'caixa_rede_1901'");
+$r7 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 1301));
+$json_cc = (string)valor_escalar("SELECT tec_valor FROM telas_em_cache WHERE tec_chave = 'caixa_rede_1901'");
+verifica("cópia: cópia ilegível é recalculada", $contas_cc === 5 && $r7['origem'] === 'calculo' && is_array(json_decode($json_cc, true)));
+verifica("cópia: o JSON guardado é ASCII (o banco é utf8mb3), com o nome acentuado escapado", $json_cc !== ''
+    && preg_match('/[^\x00-\x7F]/', $json_cc) === 0 && strpos($json_cc, 'N\u00facleo F') !== false);
+
+// o que não sai como devia deixa registro no log de erros do PHP (capturado num arquivo de teste daqui até o fim da seção)
+$log_cc = tempnam(sys_get_temp_dir(), 'log-cc-');
+$log_cc_antes = ini_get('error_log');
+ini_set('error_log', $log_cc);
+// a tabela que não responde (a migração não rodou, banco com problema): quem ganha a trava calcula ao vivo, sem guardar
+executa_sql("CREATE TEMPORARY TABLE telas_em_cache (x INT)");
+$r8 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 5000));
+executa_sql("DROP TEMPORARY TABLE telas_em_cache");
+verifica("cópia: tabela que não responde, calcula ao vivo e não guarda", $contas_cc === 6 && $r8['origem'] === 'ao_vivo' && $r8['pos'] === $pos_f
+    && (int)$em_cc(1901) === $t0_cc + 1301);
+
+// o que a pessoa vê: o HTML desenhado da cópia é o mesmo desenhado ao vivo
+$r9 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 1302));
+list($h_vivo_cc) = $dcx($pos_f, $des_f, 2026, 'cestante');
+list($h_copia_cc) = $dcx($r9['pos'], $r9['des'], 2026, 'cestante');
+verifica("cópia: o HTML do cestante desenhado da cópia é igual ao desenhado ao vivo", $r9['origem'] === 'copia' && $contas_cc === 6
+    && $h_copia_cc === $h_vivo_cc && strlen($h_vivo_cc) > 1000);
+// a tabela que não responde E outra conexão calculando: a trava ainda manda, e ninguém calcula junto
+executa_sql("CREATE TEMPORARY TABLE telas_em_cache (x INT)");
+if ($tem_c2) $em_c2("SELECT GET_LOCK(" . $nome_c2(1901) . ", 0)");
+$r10 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 5001));
+if ($tem_c2) $em_c2("SELECT RELEASE_LOCK(" . $nome_c2(1901) . ")");
+executa_sql("DROP TEMPORARY TABLE telas_em_cache");
+verifica("cópia: tabela que não responde e outra conexão calculando, 'calculando', sem calcular", $tem_c2 && $contas_cc === 6
+    && $r10['origem'] === 'calculando' && $r10['pos'] === null, json_encode(array($contas_cc, $r10['origem'])));
+// a trava que não responde: com cópia, a cópia (mesmo vencida); sem cópia, a falha — e nada calculado
+$trava_muda = function ($nome) { return null; };
+$r11 = $cc(1901, array('calcula' => $calc_ok, 'agora' => $t0_cc + 5002, 'trava' => $trava_muda));
+verifica("cópia: a trava que não responde, com cópia, serve a cópia sem calcular", $contas_cc === 6 && $r11['origem'] === 'copia'
+    && $r11['em'] === $t0_cc + 1301, json_encode(array($contas_cc, $r11['origem'])));
+$r12 = $cc(1902, array('calcula' => $calc_ok, 'agora' => $t0_cc + 5002, 'trava' => $trava_muda));
+verifica("cópia: a trava que não responde, sem cópia, devolve a falha sem calcular", $contas_cc === 6 && $r12['origem'] === 'erro'
+    && $r12['pos'] === null && $r12['des'] === null);
+// a conta que não vira JSON (texto inválido em UTF-8): não guarda, mas a tela recebe a conta
+$pos_ruim = $pos_f; $pos_ruim['caixa']['contas'][0]['nome'] = "Conta \xB1";
+$calc_ruim = function ($a) use (&$contas_cc, $pos_ruim, $des_f) { $contas_cc++; return array('pos' => $pos_ruim, 'des' => $des_f); };
+$r13 = $cc(1903, array('calcula' => $calc_ruim, 'agora' => $t0_cc));
+verifica("cópia: a conta que não vira JSON não é guardada, e a tela recebe a conta", $contas_cc === 7 && $r13['origem'] === 'calculo'
+    && $r13['pos'] === $pos_ruim && $em_cc(1903) === null);
+$log_txt_cc = (string)@file_get_contents($log_cc);
+ini_set('error_log', $log_cc_antes === false ? '' : $log_cc_antes);
+@unlink($log_cc);
+verifica("cópia: a tabela que não respondeu deixa registro", strpos($log_txt_cc, 'telas_em_cache') !== false, $log_txt_cc);
+verifica("cópia: a trava que não respondeu deixa registro", strpos($log_txt_cc, 'a trava') !== false, $log_txt_cc);
+verifica("cópia: a cópia que não foi guardada deixa registro, com o motivo", strpos($log_txt_cc, 'JSON') !== false, $log_txt_cc);
+verifica("a aba só diz 'Valores calculados' para a cópia e a conta guardada", strpos((string)@file_get_contents('/var/www/html/saldo_caixa_rede.php'),
+    "in_array(\$cx['origem'], array('copia', 'calculo'), true)") !== false);
+verifica("cópia: nenhum aviso do PHP", $erros_cc === array(), json_encode($erros_cc, JSON_UNESCAPED_UNICODE));
+if ($c2) mysqli_close($c2);
+executa_sql("DELETE FROM telas_em_cache WHERE tec_chave IN $chaves_cc");
+
+// a aba do cestante lê a cópia e mostra o horário; a tela de Finanças segue ao vivo
+$f_scr = (string)@file_get_contents('/var/www/html/saldo_caixa_rede.php');
+verifica("a aba do cestante lê a cópia (não a conta ao vivo) e mostra o horário", strpos($f_scr, 'caixa_da_rede_em_cache(') !== false
+    && strpos($f_scr, 'posicao_da_rede(') === false && strpos($f_scr, 'Valores calculados') !== false);
+verifica("a tela de Finanças segue ao vivo", strpos((string)file_get_contents('/var/www/html/caixa_rede.php'), '$pos = posicao_da_rede();') !== false);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";

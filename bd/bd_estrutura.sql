@@ -391,6 +391,14 @@ CREATE TABLE IF NOT EXISTS `comprovantes_de_lancamentos` (
   CONSTRAINT `fk_comprovante_lancamento` FOREIGN KEY (`cdl_tra`) REFERENCES `transacoes` (`tra_id`) ON DELETE CASCADE ON UPDATE NO ACTION
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+-- A cópia das telas que custam caro, por 10 minutos (bd/migracao-telas-em-cache.sql): hoje, a aba Caixa da Rede do Saldo.
+CREATE TABLE IF NOT EXISTS `telas_em_cache` (
+  `tec_chave` varchar(64) NOT NULL COMMENT 'o que esta guardado, ex.: caixa_rede_2026',
+  `tec_valor` mediumtext NOT NULL COMMENT 'o resultado da conta, em JSON (ASCII)',
+  `tec_em`    int(10) unsigned NOT NULL COMMENT 'quando foi calculado (segundos desde 1970)',
+  PRIMARY KEY (`tec_chave`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 -- --------------------------------------------------------
 
 --
