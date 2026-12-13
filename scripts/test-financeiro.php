@@ -9652,6 +9652,35 @@ verifica("aprovação do informe: zebra, e as cores de estado ganham dela",
     json_encode(array($pos_zebra, $pos_foco, $pos_feito, $pos_recus)));
 
 
+// ---------------------------------------------------------------------------
+echo "\nabas do Saldo: abrir para todos numa data e hora, sem deploy (13/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação: ABAS_DO_SALDO_TODOS_DESDE no settings.php ('AAAA-MM-DD HH:MM', horário de Brasília) abre as abas
+// do Saldo para todos a partir desse momento; antes dele, vale ABAS_DO_SALDO (por exemplo 'beta'). Data que não se lê não
+// abre nada a mais.
+$tem_cas = function_exists('chave_das_abas_do_saldo');
+$cas = function ($agora, $chave, $desde) use ($tem_cas) { return $tem_cas ? chave_das_abas_do_saldo($agora, $chave, $desde) : 'sem a função'; };
+$t_cas = (new DateTime('2026-12-14 14:00:00', new DateTimeZone('America/Sao_Paulo')))->getTimestamp();
+verifica("abas por data: antes do momento, vale a chave (beta)", $cas($t_cas - 1, 'beta', '2026-12-14 14:00') === 'beta');
+verifica("abas por data: no momento e depois, todos", $cas($t_cas, 'beta', '2026-12-14 14:00') === 'todos'
+    && $cas($t_cas + 86400, 'beta', '2026-12-14 14:00') === 'todos');
+verifica("abas por data: passado o momento, todos mesmo com a chave desligada", $cas($t_cas + 60, '', '2026-12-14 14:00') === 'todos');
+verifica("abas por data: sem data, vale a chave como está", $cas($t_cas + 60, 'beta', '') === 'beta' && $cas($t_cas + 60, '', '') === '');
+$ruins_cas = array();
+foreach (array('amanhã', '2026-12-14', '14/12/2026 14:00', '2026-13-40 25:00', '2026-12-14 14:00:00', '2026-12-14T14:00') as $d)
+    if ($cas($t_cas + 86400, 'beta', $d) !== 'beta') $ruins_cas[] = $d;
+verifica("abas por data: data que não se lê não abre nada a mais", $tem_cas && !$ruins_cas, json_encode($ruins_cas));
+verifica("abas por data: espaços em volta da data não atrapalham", $cas($t_cas, 'beta', ' 2026-12-14 14:00 ') === 'todos');
+$fuso_cas = date_default_timezone_get();
+date_default_timezone_set('UTC');
+$utc_cas = array($cas($t_cas - 1, 'beta', '2026-12-14 14:00'), $cas($t_cas, 'beta', '2026-12-14 14:00'));
+date_default_timezone_set($fuso_cas);
+verifica("abas por data: o momento é o horário de Brasília, qualquer que seja o fuso do PHP", $utc_cas === array('beta', 'todos'),
+    json_encode($utc_cas));
+$f_fin_cas = (string)file_get_contents('/var/www/html/financeiro.inc.php');
+verifica("abas por data: a porta das abas lê a chave da hora", strpos($f_fin_cas, 'if ($chave === null) $chave = chave_das_abas_do_saldo();') !== false);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";

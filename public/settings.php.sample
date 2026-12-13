@@ -53,6 +53,11 @@ define('SALDO_NUCLEOS', '');
 // e qualquer outro valor (vazio, ou a linha ausente) deixa desligado.
 define('ABAS_DO_SALDO', '');
 
+// Abas do Saldo para todos a partir de uma data e hora, sem deploy (desde 13/12/2026): 'AAAA-MM-DD HH:MM', horário de
+// Brasília. Antes desse momento vale ABAS_DO_SALDO (por exemplo 'beta'); a partir dele, 'todos'. Vazio, a linha ausente,
+// ou uma data fora desse formato: vale só ABAS_DO_SALDO.
+define('ABAS_DO_SALDO_TODOS_DESDE', '');
+
 // Comprovante do pagamento informado (etapa 2): o endereço do app da Web do script do Google
 // (scripts/google/comprovantes.gs) e o segredo combinado com ele, o mesmo das Propriedades do script
 // (32 caracteres aleatórios ou mais). As duas preenchidas: quem informa anexa o comprovante, que passa a

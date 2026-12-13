@@ -1073,6 +1073,30 @@ function pode_ver_o_proprio_saldo($lista = null)
 }
 
 
+// AS ABAS DO SALDO PARA TODOS NUMA DATA E HORA (13/12/2026, a pedido da coordenação), sem deploy no dia:
+// ABAS_DO_SALDO_TODOS_DESDE, no settings.php, é o momento ('AAAA-MM-DD HH:MM', horário de Brasília) a partir do qual a
+// chave das abas vale 'todos'; antes dele, vale ABAS_DO_SALDO como está (por exemplo 'beta'). O horário é lido no fuso de
+// São Paulo, qualquer que seja o do PHP. Data vazia, ausente ou que não se lê exatamente nesse formato não abre nada a mais
+// (vale ABAS_DO_SALDO). $agora, $chave e $desde são injetáveis para a suíte (constante não se redefine).
+//
+// CONTRATO: a chave em vigor, 'todos' ou o valor de ABAS_DO_SALDO ('' quando ausente).
+function chave_das_abas_do_saldo($agora = null, $chave = null, $desde = null)
+{
+	if ($chave === null) $chave = defined('ABAS_DO_SALDO') ? ABAS_DO_SALDO : '';
+	if ($desde === null) $desde = defined('ABAS_DO_SALDO_TODOS_DESDE') ? ABAS_DO_SALDO_TODOS_DESDE : '';
+	if ($agora === null) $agora = time();
+	$desde = trim((string)$desde);
+	if ($desde === '') return $chave;
+
+	$momento = DateTime::createFromFormat('!Y-m-d H:i', $desde, new DateTimeZone('America/Sao_Paulo'));
+	$erros   = DateTime::getLastErrors();   // false quando não houve erro nem aviso (PHP 8.2+)
+	if (!$momento || ($erros !== false && ($erros['warning_count'] > 0 || $erros['error_count'] > 0))) return $chave;
+	if ($momento->format('Y-m-d H:i') !== $desde) return $chave;   // dia ou hora que "transbordam" não valem
+
+	return ((int)$agora >= $momento->getTimestamp()) ? 'todos' : $chave;
+}
+
+
 // AS ABAS DO SALDO (12/12/2026, a pedido da coordenação): Equilíbrio do núcleo e Caixa da Rede, só leitura, ao lado do
 // próprio extrato. A CHAVE é a constante ABAS_DO_SALDO, no settings.php, no padrão de INFORMAR_PAGAMENTO: 'beta' abre só
 // para quem tem Beta Tester, 'todos' para todos — sempre só para quem já vê o próprio Saldo —, e qualquer outro valor,
@@ -1083,10 +1107,12 @@ function pode_ver_o_proprio_saldo($lista = null)
 // autorizam lançar, e alargá-las para o cestante abriria o caixa dos núcleos. A barra do Saldo e as duas páginas das abas
 // perguntam aqui. $chave e $lista_saldo são injetáveis para a suíte (constante não se redefine).
 //
+// A CHAVE DA HORA vem de chave_das_abas_do_saldo(): passado o momento de ABAS_DO_SALDO_TODOS_DESDE, é 'todos'.
+//
 // CONTRATO: bool. Sem login, ou sem ver o próprio Saldo, nega.
 function pode_ver_abas_do_saldo($chave = null, $lista_saldo = null)
 {
-	if ($chave === null) $chave = defined('ABAS_DO_SALDO') ? ABAS_DO_SALDO : '';
+	if ($chave === null) $chave = chave_das_abas_do_saldo();
 	if (!is_string($chave)) return false;
 	$chave = strtolower(trim($chave));
 
