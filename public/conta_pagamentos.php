@@ -553,9 +553,11 @@
   .pg-linha.pg-feito { background-color: #dff0d8; }
   .pg-confirmacao { padding: 2px 0; }
   .pg-total { padding: 8px 0; }
-  /* O bloco dos pagamentos informados: um aviso por faixa, como as linhas da lista de saldos. */
+  /* O bloco dos pagamentos informados: um informe por faixa. Com o detalhe sempre aberto (13/12/2026), cada informe ficou
+     mais alto, e eles pareciam colados: mais espaço entre eles e uma divisa mais marcada, para não se confundir o que é
+     de qual (a pedido da coordenação). */
   .pa-bloco .panel-body { padding-top: 0; padding-bottom: 0; }
-  .pa-linha { border-bottom: 1px solid #eee; padding: 8px 0; }
+  .pa-linha { border-bottom: 2px solid #ddd; padding: 16px 0; }
   .pa-linha:last-child { border-bottom: 0; }
   .pa-linha:focus-within { background-color: #f5f9fc; }
   .pa-linha .pa-nome { padding-top: 5px; }

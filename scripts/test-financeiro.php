@@ -9636,6 +9636,10 @@ verifica("aprovação do informe: a descrição no extrato tem a nota, opcional 
     && strpos($pg_ap, "(\$av['despesa'] !== null ? '(obrigatória: o que foi pago)' : '(opcional)')") !== false);
 verifica("aprovação do informe: o Desfazer devolve o informe com o detalhe aberto",
     strpos($pg_ap, 'f.children(".pa-principal, .pa-info, .pa-detalhes").prop("hidden", false);') !== false);
+// Com o detalhe aberto, cada informe ficou mais alto, e eles pareciam colados (a pedido da coordenação): mais espaço entre
+// eles e uma divisa mais marcada, para não se confundir o que é de qual.
+verifica("aprovação do informe: mais espaço e uma divisa marcada entre os informes",
+    strpos($pg_ap, '.pa-linha { border-bottom: 2px solid #ddd; padding: 16px 0; }') !== false);
 
 
 echo "\n";
