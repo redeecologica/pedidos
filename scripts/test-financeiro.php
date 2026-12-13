@@ -9619,6 +9619,25 @@ verifica("depois de informar: recolhe o quadro e volta ao topo da página, em ve
 verifica("depois de cancelar, a página recarrega como antes", strpos($f_inf_js, 'else location.reload();') !== false);
 
 
+// ---------------------------------------------------------------------------
+echo "\ninforme de pagamento: a aprovação mostra tudo aberto, e a descrição diz opcional (13/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação: em Pagamentos Cestantes, cada informe esperando aprovação já vem com o comprovante e a
+// descrição à vista, e a setinha que abria e fechava esse detalhe saiu. A "Descrição no extrato" do informe diz
+// "(opcional)", como no Registrar; na despesa da Rede, que o servidor não aprova sem descrição, diz o que é obrigatório.
+// O bloco mora no HTML da própria tela: o teste lê o arquivo que vai para o servidor.
+$pg_ap = (string)file_get_contents('/var/www/html/conta_pagamentos.php');
+verifica("aprovação do informe: a setinha saiu, botão e script", strpos($pg_ap, 'pa-mais') === false,
+    substr_count($pg_ap, 'pa-mais') . ' ocorrência(s)');
+verifica("aprovação do informe: o detalhe vem sempre aberto",
+    strpos($pg_ap, '<div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>">') !== false);
+verifica("aprovação do informe: a descrição no extrato tem a nota, opcional ou obrigatória na despesa da Rede",
+    strpos($pg_ap, '<label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato <small class="text-muted pg-desc-nota">') !== false
+    && strpos($pg_ap, "(\$av['despesa'] !== null ? '(obrigatória: o que foi pago)' : '(opcional)')") !== false);
+verifica("aprovação do informe: o Desfazer devolve o informe com o detalhe aberto",
+    strpos($pg_ap, 'f.children(".pa-principal, .pa-info, .pa-detalhes").prop("hidden", false);') !== false);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";

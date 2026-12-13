@@ -579,7 +579,7 @@
   }
 </style>
 <?php // SEM JAVASCRIPT o detalhe das linhas aparece (05/12/2026): só o script o abre, e a despesa da Rede pede a descrição ?>
-<noscript><style>.pg-formulario[hidden], .pa-detalhes[hidden] { display: block !important; } .pg-abrir, .pg-cancelar { display: none !important; }</style></noscript>
+<noscript><style>.pg-formulario[hidden] { display: block !important; } .pg-abrir, .pg-cancelar { display: none !important; }</style></noscript>
 
   <?php
     // VOLTAR PARA O EXTRATO. Com uma pessoa só, a tela foi aberta pelo "registrar pagamento
@@ -769,9 +769,6 @@
     <div class="panel-body">
 <?php foreach ($avisos_bloco as $av) {
         $p_av = (int)$av['pin_id'];
-        // NA DESPESA DA REDE O DETALHE VEM ABERTO (05/12/2026): a descrição, que já chega com o que o cestante disse
-        // ter pago, fica à vista de quem aprova, para ver e validar antes de aprovar. Nos outros, fechado como sempre.
-        $aberto_av = ($av['despesa'] !== null);
         $u_av = (int)$av['usr_id'];
         $n_av = (string)$av['usr_nome_curto']; ?>
       <form class="pa-linha" method="post" action="conta_pagamentos.php" id="aviso-<?php echo($p_av); ?>"
@@ -811,8 +808,6 @@
           <div class="col-sm-3 col-xs-12 text-right pa-acoes">
             <button type="submit" class="btn btn-success btn-sm pa-aprovar">Aprovar</button>
             <button type="button" class="btn btn-default btn-sm pa-recusar">Recusar</button>
-            <button type="button" class="btn btn-default btn-sm pa-mais" aria-expanded="<?php echo($aberto_av ? 'true' : 'false'); ?>"
-                    aria-controls="pa-det-<?php echo($p_av); ?>" title="comprovante e descrição deste pagamento"><i class="glyphicon glyphicon-chevron-<?php echo($aberto_av ? 'up' : 'down'); ?>" aria-hidden="true"></i><span class="sr-only">comprovante e descrição</span></button>
           </div>
         </div>
 
@@ -825,7 +820,11 @@
           if ($av['tem_copia']) { ?> · <a href="comprovante_ver.php?pin=<?php echo($p_av); ?>" target="_blank" rel="noopener">ver comprovante</a><?php }
           else if ($av['drive'] !== null && strpos($av['drive'], 'https://') === 0) { ?> · <a href="<?php echo(h($av['drive'])); ?>" target="_blank" rel="noopener">ver no Drive</a><?php } ?></div>
 
-        <div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>"<?php echo($aberto_av ? '' : ' hidden'); ?>>
+        <?php
+          // O DETALHE VEM SEMPRE ABERTO (13/12/2026, a pedido da coordenação): quem aprova vê o comprovante e a descrição
+          // sem clicar. Antes só a despesa da Rede vinha aberta, e os outros abriam por uma setinha, que saiu.
+        ?>
+        <div class="row pa-detalhes" id="pa-det-<?php echo($p_av); ?>">
           <div class="col-sm-6">
 <?php     // Com arquivo, o campo some: o link do Drive entra sozinho no pagamento — na passada da
           // noite, ou já na aprovação, quando o arquivo está no Drive.
@@ -840,7 +839,9 @@
 <?php     } ?>
           </div>
           <div class="col-sm-6">
-            <label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato</label>
+            <label for="pa-desc-<?php echo($p_av); ?>" class="small">Descrição no extrato <small class="text-muted pg-desc-nota"><?php
+              // a mesma nota do Registrar, que o script troca com o destino (pede_descricao): opcional, menos na despesa da Rede
+              echo($av['despesa'] !== null ? '(obrigatória: o que foi pago)' : '(opcional)'); ?></small></label>
             <input type="text" id="pa-desc-<?php echo($p_av); ?>" name="pg_descricao[]" class="form-control input-sm" maxlength="200" placeholder="pagamento"<?php
               // a despesa da Rede chega com o que foi pago na descrição, que vai para a conta de passagem (quem aprova pode mudar)
               // (data-prefill guarda o texto como veio: o script o tira se o destino deixar de ser a despesa da Rede sem que
@@ -1148,9 +1149,9 @@
     // DESPESA DA REDE PEDE DESCRIÇÃO (05/12/2026): escolhida "Pagamento de despesa da Rede", o detalhe da linha abre e a
     // descrição fica obrigatória, com o pedido no lugar do exemplo; trocando o destino, volta a ser opcional. Roda
     // também ao abrir a tela, para os avisos que já chegam com a despesa da Rede. O servidor recusa sem ela.
-    // O CAMPO NÃO LEVA "required": o detalhe pode estar recolhido pela setinha, e o navegador então bloquearia o envio
-    // sem mostrar nada. Quem exige é o servidor, e a recusa dele ("descricao": true) reabre o detalhe com o cursor no
-    // campo (abre_descricao).
+    // O CAMPO NÃO LEVA "required": no Registrar, o formulário da pessoa pode estar fechado, e o navegador então bloquearia
+    // o envio sem mostrar nada. Quem exige é o servidor, e a recusa dele ("descricao": true) leva o cursor ao campo
+    // (abre_descricao).
     function abre_descricao(linha, foca) {
       // No Registrar, o formulário da pessoa abre só para a recusa do servidor, com o cursor na descrição: a troca de
       // destino acontece com ele já aberto, e ao carregar a página nada deve abrir sozinho.
@@ -1158,13 +1159,8 @@
         if (foca) { abreFormulario(linha, false); linha.find("input[name='pg_descricao[]']").focus(); }
         return;
       }
-      var det = linha.find(".pa-detalhes");
-      if (det.prop("hidden")) {
-        det.prop("hidden", false);
-        linha.find(".pa-mais").attr("aria-expanded", "true")
-             .find(".glyphicon").removeClass("glyphicon-chevron-down").addClass("glyphicon-chevron-up");
-      }
-      if (foca) det.find("input[name='pg_descricao[]']").focus();
+      // No informe, o detalhe vem sempre aberto (13/12/2026): basta o cursor.
+      if (foca) linha.find(".pa-detalhes input[name='pg_descricao[]']").focus();
     }
     function pede_descricao(sel) {
       var linha = $(sel).closest(".pg-linha, .pa-linha");
@@ -1466,14 +1462,6 @@
       if (oe.key === "Enter" || ev.which === 13) ev.preventDefault();
     });
 
-    $(document).on("click", ".pa-mais", function () {
-      var f = $(this).closest(".pa-linha"), det = f.find(".pa-detalhes"), abrir = det.prop("hidden");
-      det.prop("hidden", !abrir);
-      $(this).attr("aria-expanded", abrir ? "true" : "false")
-             .find(".glyphicon").toggleClass("glyphicon-chevron-down", !abrir).toggleClass("glyphicon-chevron-up", abrir);
-      if (abrir) det.find("input").first().focus();
-    });
-
     $(document).on("submit", ".pa-linha", function (ev) {
       ev.preventDefault();
       var f = $(this);
@@ -1598,9 +1586,7 @@
           }
           f.removeClass("pa-feito");
           trava(f, false);
-          f.children(".pa-principal, .pa-info").prop("hidden", false);
-          f.find(".pa-mais").attr("aria-expanded", "false")
-           .find(".glyphicon").addClass("glyphicon-chevron-down").removeClass("glyphicon-chevron-up");
+          f.children(".pa-principal, .pa-info, .pa-detalhes").prop("hidden", false);
           retornoAviso(f, "Aprovação desfeita: o informe voltou a esperar, e nada ficou registrado.", "text-muted");
           var lf = linhaDaLista(f);
           if (lf.length && lf.attr("data-sugerido") !== undefined) {
