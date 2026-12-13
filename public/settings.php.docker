@@ -31,13 +31,8 @@ define('EMAIL_SUPORTE_SISTEMA',"dev@pedidos.local");
 define('GA_ACCOUNT',"");   // analytics desligado em DEV
 define('GA_DOMAIN',"");
 
-// Pagamento informado pelo cestante: 'beta' (só Beta Tester), 'todos', ou vazio = desligado; só nos núcleos de
-// INFORMAR_NUCLEOS.
+// Pagamento informado pelo cestante: 'beta' (só Beta Tester), 'todos', ou vazio = desligado; em qualquer núcleo.
 define('INFORMAR_PAGAMENTO', 'beta');
-
-// Onde se informa pagamento: ids dos núcleos (só ids; vazio = ninguém informa). De propósito diferente da lista do
-// Saldo, para a suíte distinguir as duas: '12' = Logística na cópia de produção.
-define('INFORMAR_NUCLEOS', '12');
 
 // Saldo sem Beta Tester: ids dos núcleos, separados por vírgula ('5' = Santa, '12' = Logística na cópia de
 // produção), ou 'todos'.

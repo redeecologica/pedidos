@@ -1020,8 +1020,8 @@ function nucleos_com_saldo_aberto($lista = null)
 }
 
 
-// A LEITURA DAS LISTAS DE NÚCLEOS do settings.php (SALDO_NUCLEOS, INFORMAR_NUCLEOS): ids separados por vírgula, ponto e
-// vírgula ou espaço. Uma regra só para as duas listas.
+// A LEITURA DE UMA LISTA DE NÚCLEOS do settings.php (SALDO_NUCLEOS): ids separados por vírgula, ponto e
+// vírgula ou espaço.
 //
 // CONTRATO: array de ids (int), sem repetição; o que não é inteiro positivo é ignorado.
 function ids_da_lista($lista)
@@ -2229,19 +2229,6 @@ function desfaz_pagamento($tra_id)
 // ============================================================================
 
 
-// OS NÚCLEOS ONDE SE INFORMA PAGAMENTO (09/12/2026): a lista INFORMAR_NUCLEOS do settings.php, ids separados por
-// vírgula, como a do Saldo, mas só ids: "todos" não vale aqui, e lista ausente ou vazia quer dizer que ninguém informa.
-// É a lista dos núcleos com quem o informe foi combinado (em 09/12/2026: Santa, Urca e Logística). $lista é injetável
-// para a suíte.
-//
-// CONTRATO: array de ids (int), sem repetição.
-function nucleos_que_informam($lista = null)
-{
-	if ($lista === null) $lista = defined('INFORMAR_NUCLEOS') ? INFORMAR_NUCLEOS : '';
-	return ids_da_lista($lista);
-}
-
-
 // QUEM PODE INFORMAR um pagamento pela tela nova.
 //
 // A CHAVE DE LIGAR é a constante INFORMAR_PAGAMENTO, no settings.php: 'beta' abre só para quem tem
@@ -2250,19 +2237,14 @@ function nucleos_que_informam($lista = null)
 // só aparece quando alguém a escreve no servidor. $chave é injetável para a suíte passar pelas
 // três posições numa execução só (constante não se redefine); em produção vem vazio.
 //
-// O NÚCLEO É O DO CADASTRO, lido no banco, e não o da sessão: a sessão guarda o núcleo do login, e
-// quem mudou de núcleo depois mandaria o aviso para quem já não cuida dele. E o núcleo precisa ter
-// alguém ATIVO no papel Responsável Finanças do Núcleo — sem essa pessoa, o aviso ficaria parado
-// sem ninguém para aprovar.
-//
-// SÓ NOS NÚCLEOS DA LISTA DO INFORME (nucleos_que_informam(), a lista INFORMAR_NUCLEOS do settings.php): o informe
-// abre onde há combinado com o núcleo, porque cada aviso precisa de quem o confira. Desde 09/12/2026 a lista é separada
-// da do Saldo, que pode estar em 'todos': abrir o Saldo a todos não abre o informe a ninguém. A chave diz quem (Beta
-// Tester, ou todos), a lista diz onde. O botão de informar mora no Saldo, então núcleo na lista do informe precisa
-// também ver o Saldo (com SALDO_NUCLEOS em 'todos', vê). $nucleos é injetável como $chave.
+// TODO CESTANTE ATIVO INFORMA, de qualquer núcleo (13/12/2026, a pedido da coordenação). Até aqui o informe só abria nos
+// núcleos de uma lista do settings.php e com alguém ativo no papel de finanças do núcleo; as duas regras saíram. O informe
+// de um núcleo sem quem cuide das finanças dele espera Finanças da Rede, que vê os de todos os núcleos em Pagamentos
+// Cestantes e no contador de quem aprova (avisos_para_quem_aprova()), e confere antes de aprovar. O cadastro é lido no
+// banco, e não na sessão: cadastro arquivado, ou que não existe, não informa.
 //
 // Consulta que não roda NEGA: a polaridade das checagens de permissão deste módulo.
-function pode_informar_pagamento($chave = null, $nucleos = null)
+function pode_informar_pagamento($chave = null)
 {
 	if ($chave === null) $chave = defined('INFORMAR_PAGAMENTO') ? INFORMAR_PAGAMENTO : '';
 	if ($chave === 'beta')
@@ -2275,70 +2257,10 @@ function pode_informar_pagamento($chave = null, $nucleos = null)
 	if (!is_string($usr) && !is_int($usr)) return false;
 	if (!ctype_digit((string)$usr) || (int)$usr <= 0) return false;
 
-	$abertos = nucleos_que_informam($nucleos);
-	if (!$abertos) return false;
-
-	$sql = "SELECT 1 FROM usuarios u ";
-	$sql.= "JOIN usuarios f ON f.usr_nuc = u.usr_nuc AND f.usr_archive = 0 ";
-	$sql.= "JOIN usuariopapeis up ON up.usrp_usr = f.usr_id ";
-	$sql.= "JOIN papeis p ON p.pap_id = up.usrp_pap AND p.pap_nome = " . prep_para_bd(PAP_RESP_FINANCAS_NUCLEO) . " ";
-	$sql.= "WHERE u.usr_id = " . prep_para_bd((int)$usr) . " AND u.usr_archive = 0 ";
-	$sql.= "AND u.usr_nuc IN (" . implode(',', $abertos) . ") ";   // inteiros, de nucleos_que_informam()
-	$sql.= "LIMIT 1";
-	$res = executa_sql($sql);
+	$res = executa_sql("SELECT 1 FROM usuarios u WHERE u.usr_id = " . prep_para_bd((int)$usr) . " AND u.usr_archive = 0 LIMIT 1");
 	if (!$res) return false;
 
 	return (bool)mysqli_fetch_array($res, MYSQLI_NUM);
-}
-
-
-// O SELO DE NOVO DA TELA DE INFORMAR: ela está em teste, e quem informa é convidado a contar o que achou. A frase
-// diz ONDE, e lista só os núcleos em que alguém informa de fato: os da lista do informe (INFORMAR_NUCLEOS) com alguém
-// ativo no papel de finanças do núcleo (sem essa pessoa o aviso não tem quem aprove) e, com a chave em beta,
-// também com um Beta Tester ativo. São as regras de pode_informar_pagamento(), vistas do núcleo; assim a frase
-// segue certa quando outro núcleo abrir. $chave e $lista são injetáveis como lá.
-//
-// CONTRATO: array dos nomes curtos, em ordem alfabética; array() quando ninguém informa; null quando a consulta
-// não roda.
-function nomes_dos_nucleos_que_informam($chave = null, $lista = null)
-{
-	if ($chave === null) $chave = defined('INFORMAR_PAGAMENTO') ? INFORMAR_PAGAMENTO : '';
-	if ($chave !== 'beta' && $chave !== 'todos') return array();
-	$ids = nucleos_que_informam($lista);
-	if (!$ids) return array();
-
-	$alguem_com = function ($papel) {
-		return "EXISTS (SELECT 1 FROM usuarios x JOIN usuariopapeis up ON up.usrp_usr = x.usr_id "
-		     . "JOIN papeis p ON p.pap_id = up.usrp_pap AND p.pap_nome = " . prep_para_bd($papel) . " "
-		     . "WHERE x.usr_nuc = n.nuc_id AND x.usr_archive = 0)";
-	};
-	$sql = "SELECT n.nuc_nome_curto FROM nucleos n WHERE n.nuc_id IN (" . implode(',', $ids) . ") "   // inteiros
-	     . "AND " . $alguem_com(PAP_RESP_FINANCAS_NUCLEO) . " "
-	     . ($chave === 'beta' ? "AND " . $alguem_com(PAP_BETA_TESTER) . " " : "")
-	     . "ORDER BY n.nuc_nome_curto";
-	$res = executa_sql($sql);
-	if (!$res) return null;
-
-	$nomes = array();
-	while ($r = mysqli_fetch_assoc($res)) $nomes[] = $r['nuc_nome_curto'];
-	return $nomes;
-}
-
-
-// A FRASE DO SELO: onde a tela está em teste, e o convite. Sem nome nenhum (lista vazia, consulta que não
-// roda), fica só o convite: a frase nunca diz um lugar que não sabe.
-//
-// CONTRATO: string, texto puro (quem imprime escapa).
-function frase_do_teste_do_informar($nomes)
-{
-	$convite = 'use e conte o que achou a quem cuida das finanças do seu núcleo.';
-	$nomes   = array_values(array_filter(is_array($nomes) ? $nomes : array(),
-	                                     function ($n) { return is_string($n) && trim($n) !== ''; }));
-	if (!$nomes) return 'Em teste: ' . $convite;
-
-	$ultimo = array_pop($nomes);
-	$onde   = $nomes ? 'nos núcleos ' . implode(', ', $nomes) . ' e ' . $ultimo : 'no núcleo ' . $ultimo;
-	return 'Em teste ' . $onde . ': ' . $convite;
 }
 
 
@@ -2534,7 +2456,7 @@ function destinos_do_informe($usr_id)
 // transação de outro, que não é nossa para desfazer, o aviso sai por DELETE.
 //
 // CONTRATO: array('ok' => bool, 'mensagem' => string, 'pin_id' => int|null).
-function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos = null, $comprovante = null, $exige = null,
+function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $comprovante = null, $exige = null,
                            $destino_txt = null, $despesa_txt = null)
 {
 	$saida = function ($ok, $mensagem, $pin_id = null) {
@@ -2542,7 +2464,7 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $nucleos =
 	};
 	$nao_guardou = "Não foi possível guardar o informe. Tente de novo daqui a alguns minutos.";
 
-	if (!pode_informar_pagamento($chave, $nucleos))
+	if (!pode_informar_pagamento($chave))
 		return $saida(false, "Você não pode informar pagamento por aqui. Fale com quem cuida das finanças do seu núcleo.");
 	$usr = id_informado($_SESSION['usr.id']);   // pode_informar_pagamento() já conferiu
 

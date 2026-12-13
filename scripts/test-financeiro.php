@@ -6797,14 +6797,13 @@ $como_pi = function ($usr, $nuc, $papeis = array()) {      // todos os papéis d
     $_SESSION['usr.nuc'] = $nuc;
 };
 verifica("fixture: papel, núcleos, caixa e pessoas", $pap_fin_pi > 0 && $cx_pa && $fin_pa && $ces_pa && $ces_pb && $ces_arq);
-// Informar pagamento só vale nos núcleos da lista do informe (INFORMAR_NUCLEOS, desde 09/12/2026; antes era a lista do
-// Saldo); a suíte passa a lista dos núcleos dela.
-$lista_pi = $nuc_pa . ',' . $nuc_pb;
-
+// INFORMAR PAGAMENTO SEM LISTA DE NÚCLEOS (13/12/2026, a pedido da coordenação): todo cestante ativo informa, de qualquer
+// núcleo, e sem exigir alguém no papel de finanças do núcleo — Finanças valida e aprova depois. A chave INFORMAR_PAGAMENTO
+// continua: 'todos', 'beta' (só quem tem Beta Tester) ou desligado.
 $tem_pi = function_exists('pode_informar_pagamento');
-$pi = function ($chave) use ($tem_pi, $lista_pi) { return $tem_pi ? pode_informar_pagamento($chave, $lista_pi) : null; };
+$pi = function ($chave) use ($tem_pi) { return $tem_pi ? pode_informar_pagamento($chave) : null; };
 $como_pi($ces_pa, $nuc_pa);
-verifica("chave em todos: quem paga num núcleo com a pessoa do papel informa", $pi('todos') === true);
+verifica("chave em todos: o cestante ativo informa", $pi('todos') === true);
 verifica("chave vazia ou desconhecida não abre", $pi('') === false && $pi('Todos') === false && $pi('sim') === false);
 verifica("chave em beta sem Beta Tester não abre", $pi('beta') === false);
 $como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
@@ -6814,27 +6813,17 @@ verifica("sem sessão não abre", $pi('todos') === false);
 $como_pi(999999999, $nuc_pa);
 verifica("cadastro que não existe não abre", $pi('todos') === false);
 $como_pi($ces_pb, $nuc_pb);
-verifica("núcleo sem ninguém no papel não abre", $pi('todos') === false);
-$como_pi($ces_pb, $nuc_pa);
-verifica("vale o núcleo do cadastro, e não o da sessão", $pi('todos') === false);
+verifica("núcleo sem ninguém no papel de finanças também informa (Finanças aprova)", $pi('todos') === true);
 $como_pi($ces_arq, $nuc_pa);
 verifica("cadastro arquivado não informa", $pi('todos') === false);
-executa_sql("UPDATE usuarios SET usr_archive = 1 WHERE usr_id = " . (int)$fin_pa);
 $como_pi($ces_pa, $nuc_pa);
-verifica("a pessoa do papel arquivada não conta", $pi('todos') === false);
-executa_sql("UPDATE usuarios SET usr_archive = 0 WHERE usr_id = " . (int)$fin_pa);
-executa_sql("CREATE TEMPORARY TABLE usuariopapeis (x int) ENGINE=InnoDB");
+executa_sql("CREATE TEMPORARY TABLE usuarios (x int) ENGINE=InnoDB");
 $pi_quebrado = $pi('todos');
-executa_sql("DROP TEMPORARY TABLE usuariopapeis");
+executa_sql("DROP TEMPORARY TABLE usuarios");
 verifica("consulta que não roda nega", $pi_quebrado === false);
 verifica("com a tabela de volta, abre de novo", $pi('todos') === true);
-verifica("a lista do informe: ids, e 'todos' não vale", function_exists('nucleos_que_informam')
-    && nucleos_que_informam(' 5, 12 ;7 ') === array(5, 12, 7) && nucleos_que_informam('todos') === array() && nucleos_que_informam('') === array());
-verifica("fora dos núcleos da lista do informe, ninguém informa, nem com a chave em todos", $tem_pi
-    && pode_informar_pagamento('todos', (string)$nuc_pb) === false && pode_informar_pagamento('todos', '') === false);
-$como_pi($ces_pa, $nuc_pa, array(PAP_BETA_TESTER));
-verifica("com a chave em beta, o Beta Tester informa só no núcleo da lista", $tem_pi
-    && pode_informar_pagamento('beta', (string)$nuc_pa) === true && pode_informar_pagamento('beta', '999999') === false);
+verifica("a lista de núcleos do informe e a nota de teste saíram", !function_exists('nucleos_que_informam')
+    && !function_exists('nomes_dos_nucleos_que_informam') && !function_exists('frase_do_teste_do_informar'));
 $como_pi($ces_pa, $nuc_pa);
 
 $tem_or = function_exists('origem_do_proprio_site');
@@ -6882,8 +6871,8 @@ $primeira_de = function ($grupos, $chave) {
 };
 $dest_ok  = $primeira_de($grupos_pa, 'rede');
 $dest_pas = $primeira_de($grupos_pa, 'passagem');
-$inf = function ($v, $d, $o = '', $dest = false, $desp = null) use ($tem_inf, $lista_pi, &$dest_ok) {
-    return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', $lista_pi, null, false, $dest === false ? $dest_ok : $dest, $desp)
+$inf = function ($v, $d, $o = '', $dest = false, $desp = null) use ($tem_inf, &$dest_ok) {
+    return $tem_inf ? informa_pagamento($v, $d, $o, 'todos', null, false, $dest === false ? $dest_ok : $dest, $desp)
                     : array('ok' => null, 'mensagem' => '');
 };
 $hoje_br = date('d/m/Y');
@@ -6904,8 +6893,11 @@ $ok4 = true;
 for ($i = 1; $i <= 4; $i++) $ok4 = $ok4 && $inf($i . '0,00', $hoje_br)['ok'] === true;
 $sexto = $inf('99,00', $hoje_br);
 verifica("o sexto aviso aguardando é recusado", $ok4 && $sexto['ok'] === false && strpos($sexto['mensagem'], '5 informes esperando confirmação') !== false, json_encode($sexto));
+// desde 13/12/2026 o núcleo sem ninguém de finanças também informa (Finanças da Rede aprova); quem não pode é o cadastro arquivado
 $como_pi($ces_pb, $nuc_pb);
-verifica("quem não pode informar não grava", $inf('10,00', $hoje_br)['ok'] === false);
+verifica("o cestante de núcleo sem ninguém de finanças grava o informe", $inf('10,00', $hoje_br)['ok'] === true);
+$como_pi($ces_arq, $nuc_pa);
+verifica("quem não pode informar (cadastro arquivado) não grava", $inf('10,00', $hoje_br)['ok'] === false);
 verifica("cancelar o aviso de outra pessoa não cancela", $tem_inf && cancela_aviso($p1) === false
     && valor_escalar("SELECT pin_situacao FROM pagamentos_informados WHERE pin_id = $p1") === 'aguardando');
 insere("INSERT INTO comprovantes_temporarios (cpt_pin, cpt_tipo, cpt_bytes, cpt_conteudo) VALUES ($p1, 'image/png', 4, 'abcd')");
@@ -7221,38 +7213,6 @@ verifica("as duas valem: uma pergunta só, com os dois textos, a do aviso primei
     && strpos($as_duas, texto_do_pagamento_repetido('Fulano', 80.00, '2026-11-28', '2026-11-29')) !== false, (string)$as_duas);
 $_SESSION = $sessao_pi;
 
-// ---- O selo "novo" do informar (04/12/2026): onde a tela está em teste, e o convite a contar o que achou ----
-echo "\nO selo novo do informar\n";
-// A frase lista só os núcleos onde alguém informa de fato (05/12/2026): da lista do informe (até 09/12/2026, a do Saldo), com alguém ativo no papel de
-// finanças do núcleo (o B não tem) e, com a chave em beta, também com um Beta Tester ativo.
-$tem_nn = function_exists('nomes_dos_nucleos_que_informam');
-$nn = function ($chave, $lista) use ($tem_nn) { return $tem_nn ? nomes_dos_nucleos_que_informam($chave, $lista) : 'sem a função'; };
-$ab_nn = $nuc_pb . ',' . $nuc_pa;
-verifica("chave em todos: os núcleos da lista que têm alguém de finanças, em ordem alfabética", $nn('todos', $ab_nn) === array('nucpi_a'), var_export($nn('todos', $ab_nn), true));
-verifica("chave em beta sem nenhum Beta Tester ativo no núcleo: nenhum", $nn('beta', $ab_nn) === array(), var_export($nn('beta', $ab_nn), true));
-$pap_beta_nn = (int)valor_escalar("SELECT pap_id FROM papeis WHERE pap_nome = " . prep_para_bd(PAP_BETA_TESTER));
-executa_sql("INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) VALUES (" . (int)$fin_pa . ", $pap_beta_nn, " . (int)$fin_pa . ")");
-verifica("chave em beta com um Beta Tester ativo no núcleo: o núcleo entra", $nn('beta', $ab_nn) === array('nucpi_a'), var_export($nn('beta', $ab_nn), true));
-executa_sql("DELETE FROM usuariopapeis WHERE usrp_usr = " . (int)$fin_pa . " AND usrp_pap = $pap_beta_nn");
-verifica("chave desligada, lista vazia ou id que não existe: nenhum", $nn('', $ab_nn) === array() && $nn('sim', $ab_nn) === array()
-    && $nn('todos', '') === array() && $nn('todos', '999999999') === array());
-executa_sql("CREATE TEMPORARY TABLE nucleos (x int) ENGINE=InnoDB");
-$nn_quebrado = $nn('todos', (string)$nuc_pa);
-executa_sql("DROP TEMPORARY TABLE nucleos");
-verifica("consulta que não roda: null", $nn_quebrado === null, var_export($nn_quebrado, true));
-$tem_ft  = function_exists('frase_do_teste_do_informar');
-$convite = 'use e conte o que achou a quem cuida das finanças do seu núcleo.';
-verifica("um núcleo: no núcleo", $tem_ft
-    && frase_do_teste_do_informar(array('Santa')) === 'Em teste no núcleo Santa: ' . $convite);
-verifica("dois: nos núcleos, com e", $tem_ft
-    && frase_do_teste_do_informar(array('Santa', 'Urca')) === 'Em teste nos núcleos Santa e Urca: ' . $convite);
-verifica("três: vírgula, e o último com e", $tem_ft
-    && frase_do_teste_do_informar(array('Grajaú', 'Santa', 'Urca')) === 'Em teste nos núcleos Grajaú, Santa e Urca: ' . $convite);
-verifica("sem nomes (lista vazia, consulta que não roda, nome em branco): só o convite", $tem_ft
-    && frase_do_teste_do_informar(array()) === 'Em teste: ' . $convite
-    && frase_do_teste_do_informar(null) === 'Em teste: ' . $convite
-    && frase_do_teste_do_informar(array('', '  ')) === 'Em teste: ' . $convite);
-
 // ---- O destino do pagamento na linha do extrato do cestante (05/12/2026): para onde foi o dinheiro ----
 echo "\nO destino do pagamento no extrato\n";
 $tem_dpe = function_exists('destino_do_pagamento_no_extrato');
@@ -7311,26 +7271,6 @@ if ($nuc_ab !== null)
         pode_ver_conta_de($ces_ab2) === false && pode_ver_conta_de($ces_pa) === false);
     verifica("e continua sem lancar pagamento nem ver as financas do nucleo",
         pode_lancar_pagamento() === false && pode_ver_financas_do_nucleo() === false);
-    // A lista do Saldo não abre o informe (09/12/2026): o informe lê só INFORMAR_NUCLEOS. Vale com qualquer configuração
-    // local: um núcleo da lista do Saldo que esteja fora da do informe, com alguém de finanças ativo (posto aqui, para só
-    // a lista explicar o resultado), não informa, nem com a chave em todos, e não entra no selo. Listas iguais não
-    // distinguem as duas fontes: o teste diz que foi pulado, em vez de passar calado.
-    $fora_inf = array_values(array_diff(nucleos_com_saldo_aberto(), function_exists('nucleos_que_informam') ? nucleos_que_informam() : array()));
-    if ($fora_inf)
-    {
-        $nuc_fi = $fora_inf[0];
-        $fin_fi = $pessoa_pi('pisaldofin', $nuc_fi);
-        executa_sql("INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) VALUES (" . (int)$fin_fi . ", " . (int)$pap_fin_pi . ", " . (int)$fin_fi . ")");
-        $ces_fi = $pessoa_pi('pisaldofi', $nuc_fi);
-        $como_pi($ces_fi, $nuc_fi);
-        $nome_fi = (string)valor_escalar("SELECT nuc_nome_curto FROM nucleos WHERE nuc_id = " . (int)$nuc_fi);
-        $selo_fi = nomes_dos_nucleos_que_informam('todos');
-        verifica("núcleo da lista do Saldo e fora da do informe: ninguém informa, nem com a chave em todos, e o selo não o cita",
-            pode_informar_pagamento('todos') === false && is_array($selo_fi) && !in_array($nome_fi, $selo_fi, true),
-            var_export(array('nuc' => $nuc_fi, 'informa' => pode_informar_pagamento('todos'), 'selo' => $selo_fi), true));
-        $como_pi($ces_ab, $nuc_ab);
-    }
-    else echo "  pulado núcleo do Saldo fora do informe: as duas listas são iguais nesta configuração (ponha uma diferente da outra)\n";
     $como_pi($ces_ab, $nuc_ab + 1000000);                     // a sessão diz outro núcleo
     verifica("vale o nucleo da sessao: fora da lista, nao alcanca nem a propria", pode_ver_conta_de($ces_ab) === false);
 }
@@ -7381,22 +7321,22 @@ verifica("o que não é texto não derruba", $ce(array('x'), array('y'))['ok'] =
 echo "\ncomprovante: informar e aprovar\n";
 $como_pi($ces_pa2, $nuc_pa);                                     // 0 aguardando: cabe aviso novo
 $c_ok = $tem_cp ? comprovante_do_envio('image/png', base64_encode($png)) : null;
-$i1 = informa_pagamento('12,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true, $dest_ok);
+$i1 = informa_pagamento('12,00', date('d/m/Y'), '', 'todos', $c_ok, true, $dest_ok);
 $p_i1 = !empty($i1['ok']) ? (int)$i1['pin_id'] : 0;
 verifica("ligado: o aviso nasce com a cópia, na mesma transação", $p_i1 > 0
     && valor_escalar("SELECT CONCAT(cpt_tipo,'|',cpt_bytes) FROM comprovantes_temporarios WHERE cpt_pin = $p_i1") === 'image/png|' . strlen($png)
     && valor_escalar("SELECT cpt_conteudo FROM comprovantes_temporarios WHERE cpt_pin = $p_i1") === $png, json_encode($i1));
-$i2 = informa_pagamento('13,00', date('d/m/Y'), '', 'todos', $lista_pi, null, true, $dest_ok);
+$i2 = informa_pagamento('13,00', date('d/m/Y'), '', 'todos', null, true, $dest_ok);
 verifica("ligado: sem comprovante não informa", $i2['ok'] === false && strpos($i2['mensagem'], 'Anexe o comprovante') === 0, json_encode($i2));
-$i5 = informa_pagamento('16,00', date('d/m/Y'), '', 'todos', $lista_pi,
+$i5 = informa_pagamento('16,00', date('d/m/Y'), '', 'todos',
     $ce('application/pdf', base64_encode("%PDF-" . str_repeat('x', 2097152))), true, $dest_ok);
 verifica("ligado: comprovante recusado devolve a mensagem dele", $i5['ok'] === false && $i5['mensagem'] === "O arquivo passa de 2 MB.", json_encode($i5));
-$i3 = informa_pagamento('14,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, false, $dest_ok);
+$i3 = informa_pagamento('14,00', date('d/m/Y'), '', 'todos', $c_ok, false, $dest_ok);
 verifica("desligado: informa sem guardar arquivo", !empty($i3['ok'])
     && (int)valor_escalar("SELECT COUNT(*) FROM comprovantes_temporarios WHERE cpt_pin = " . (int)$i3['pin_id']) === 0);
 executa_sql("CREATE TEMPORARY TABLE comprovantes_temporarios (x int) ENGINE=InnoDB");
 $antes_q = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pa2);
-$i4 = informa_pagamento('15,00', date('d/m/Y'), '', 'todos', $lista_pi, $c_ok, true, $dest_ok);
+$i4 = informa_pagamento('15,00', date('d/m/Y'), '', 'todos', $c_ok, true, $dest_ok);
 $depois_q = (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$ces_pa2);
 executa_sql("DROP TEMPORARY TABLE comprovantes_temporarios");
 verifica("se a cópia não grava, o aviso também não fica", $i4['ok'] === false && $depois_q === $antes_q, json_encode($i4));
