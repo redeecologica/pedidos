@@ -2537,7 +2537,9 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $comprovan
 	}
 	if (!$ok) return $saida(false, $nao_guardou);
 
-	return $saida(true, "Pagamento informado. Quem cuida das finanças do seu núcleo vai conferir.", $pin);
+	// A mensagem do topo da página depois do envio diz o valor e quem confirma (13/12/2026, o feedback de uma cestante).
+	return $saida(true, "Informe de R$ " . formata_moeda($valor) . " enviado com sucesso. Ele aguarda a confirmação de quem "
+	                  . "cuida das finanças do seu núcleo; o saldo muda depois disso.", $pin);
 }
 
 
@@ -2741,6 +2743,37 @@ function avisos_que_pedem_atencao($avisos, $hoje = null)
 		if ($a['situacao'] === 'recusado' || aviso_confirmado_diferente($a)) $saida[] = $a;
 	}
 	return $saida;
+}
+
+
+// OS INFORMES AGUARDANDO DE UMA PESSOA, para o aviso do saldo em "Meus Pedidos" (13/12/2026, o feedback de uma cestante:
+// depois de informar, a página de entrada seguia mostrando só o débito, como se nada tivesse sido enviado). Uma consulta,
+// pelo índice de pin_usr.
+//
+// CONTRATO: array('n' => int, 'total' => float); null quando o id não serve ou a consulta não roda.
+function informes_aguardando_do_cestante($usr_id)
+{
+	$usr = id_informado($usr_id);
+	if (!$usr) return null;
+
+	$res = executa_sql("SELECT COUNT(*), COALESCE(SUM(pin_valor), 0) FROM pagamentos_informados WHERE pin_usr = "
+	                 . prep_para_bd($usr) . " AND pin_situacao = 'aguardando'");
+	if (!$res) return null;
+	$r = mysqli_fetch_array($res, MYSQLI_NUM);
+	if (!$r) return null;
+	return array('n' => (int)$r[0], 'total' => round((float)$r[1], 2));
+}
+
+// A FRASE DOS INFORMES AGUARDANDO, em texto puro (quem mostra escapa): "R$ 72,50 informado, aguardando confirmação"; com
+// mais de um, "3 pagamentos (R$ 1.234,50) informados, aguardando confirmação". Nenhum, ou a consulta que não rodou: ''.
+function texto_dos_informes_aguardando($r)
+{
+	if (!is_array($r) || !isset($r['n'], $r['total'])) return '';
+	$n = (int)$r['n'];
+	if ($n <= 0) return '';
+	$total = 'R$ ' . formata_moeda((float)$r['total']);
+	if ($n === 1) return $total . ' informado, aguardando confirmação';
+	return $n . ' pagamentos (' . $total . ') informados, aguardando confirmação';
 }
 
 

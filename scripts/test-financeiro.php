@@ -6884,6 +6884,10 @@ verifica("informar grava o aviso aguardando, com a observação limpa", $p1 > 0
     && valor_escalar("SELECT CONCAT(pin_usr,'|',pin_valor,'|',pin_dt,'|',pin_situacao,'|',pin_obs) FROM pagamentos_informados WHERE pin_id = $p1")
        === $ces_pa . '|80.00|' . date('Y-m-d') . '|aguardando|paguei também a taxa', json_encode($r1));
 verifica("o aviso não mexe no razão", (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_pi);
+// O FEEDBACK DE 13/12/2026 (a pedido da coordenação): depois de informar, a mensagem diz o valor e quem confirma.
+verifica("a mensagem de sucesso diz o valor e quem confirma", is_array($r1) && $r1['mensagem']
+    === 'Informe de R$ 80,00 enviado com sucesso. Ele aguarda a confirmação de quem cuida das finanças do seu núcleo; o saldo muda depois disso.',
+    json_encode($r1, JSON_UNESCAPED_UNICODE));
 verifica("valor zero, negativo ou que não é número é recusado",
     $inf('0', $hoje_br)['ok'] === false && $inf('-5,00', $hoje_br)['ok'] === false && $inf('abc', $hoje_br)['ok'] === false);
 verifica("dia antes do corte, no futuro ou impossível é recusado",
@@ -6960,6 +6964,29 @@ $fx_null = $faixa(null);
 verifica("faixa: lista que não carregou diz que não carregou, e não some",
     strpos($fx_null, 'Não foi possível carregar os seus informes de pagamento') !== false && strpos($fx_null, 'hidden-print') !== false, $fx_null);
 verifica("faixa: lista vazia não mostra nada", $faixa(array()) === '');
+// O feedback de 13/12/2026: o informe aguardando em destaque, num quadro azul com título, e a frase do saldo; o recusado
+// e o confirmado diferente seguem na faixa de antes.
+$fx2 = $faixa(array($aav('aguardando', null, array('pin_id' => 9, 'valor' => 72.5, 'dt' => '2026-11-03', 'destino_rotulo' => 'Caixa do núcleo A',
+                                                    'tem_copia' => true)),
+                    $aav('recusado', '2026-12-02 09:00:00', array('pin_id' => 7, 'motivo' => 'não achei o depósito'))));
+verifica("faixa: o aguardando num quadro azul com o título Aguardando confirmação", strpos($fx2, '<div id="ip-aguardando" class="alert alert-info hidden-print">') !== false
+    && strpos($fx2, '<strong>Aguardando confirmação</strong>') !== false, $fx2);
+verifica("faixa: a linha do aguardando diz valor, dia e para onde, sem repetir o título", strpos($fx2, '<strong>R$ 72,50</strong> de 03/11 &middot; para Caixa do núcleo A') !== false
+    && substr_count($fx2, 'aguardando confirmação') === 0, $fx2);
+verifica("faixa: o comprovante e o cancelar continuam no aguardando", strpos($fx2, 'comprovante_ver.php?pin=9') !== false
+    && strpos($fx2, 'class="btn btn-default btn-xs ip-cancelar" data-pin="9"') !== false, $fx2);
+verifica("faixa: a frase de que ainda não entra no saldo", strpos($fx2, 'Ainda não entra no saldo, que muda quando o pagamento for confirmado.') !== false, $fx2);
+verifica("faixa: o recusado segue na faixa de antes, e o retorno do cancelar aparece uma vez", strpos($fx2, '<div id="ip-faixa" class="well well-sm hidden-print">') !== false
+    && strpos($fx2, 'recusado em 02/12: não achei o depósito') !== false && substr_count($fx2, 'id="ip-lista-retorno"') === 1, $fx2);
+$fx3 = $faixa(array($aav('recusado', '2026-12-02 09:00:00', array('pin_id' => 7))));
+verifica("faixa: sem aguardando, sem o quadro azul", $fx3 !== '' && strpos($fx3, 'ip-aguardando') === false && strpos($fx3, 'Aguardando confirmação') === false, $fx3);
+$fx4 = $faixa(array($aav('aguardando', null, array('pin_id' => 3)), $aav('aguardando', null, array('pin_id' => 4))));
+verifica("faixa: dois aguardando, um quadro só, a frase uma vez e sem a faixa de antes", substr_count($fx4, 'ip-aguardando') === 1
+    && substr_count($fx4, 'Ainda não entra no saldo') === 1 && strpos($fx4, 'well well-sm') === false, $fx4);
+$pos_caixa_fx4 = strpos($fx4, 'id="ip-aguardando"');
+$pos_ret_fx4   = strpos($fx4, 'id="ip-lista-retorno"');
+verifica("faixa: só aguardando, o retorno do cancelar está dentro do quadro azul, uma vez", substr_count($fx4, 'id="ip-lista-retorno"') === 1
+    && $pos_caixa_fx4 !== false && $pos_ret_fx4 !== false && $pos_ret_fx4 > $pos_caixa_fx4, $fx4);
 verifica("o confirmado diferente usa a mesma regra da linha do aviso",
     function_exists('aviso_confirmado_diferente') && aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 40.0, 'tra_dt' => '2026-11-28')))
     && !aviso_confirmado_diferente($aav('aprovado', 'x', array('tra_valor' => 50.004, 'tra_dt' => '2026-11-28'))));
@@ -7164,6 +7191,18 @@ verifica("finanças do núcleo que também é Administrador vê o número de tod
 $como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS_NUCLEO, PAP_RESP_FINANCAS));
 verifica("finanças do núcleo que também é Finanças da Rede vê o número de todos", $tem_ct && avisos_para_quem_aprova(true) === $todos_pi);
 verifica("e o número de todos é maior que o do núcleo nesta fixture (o teste distingue os dois)", $todos_pi > 2, (string)$todos_pi);
+// Os informes aguardando de uma pessoa, para o aviso de "Meus Pedidos" (13/12/2026): quantos e quanto somam.
+$tem_iac = function_exists('informes_aguardando_do_cestante');
+$ces_ag = $pessoa_pi('piag', $nuc_pa);
+$aviso_pi($ces_ag, 30.00, '2026-12-10');
+$aviso_pi($ces_ag, 20.50, '2026-12-11');
+insere("INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_situacao) VALUES ($ces_ag, 5.00, '2026-12-09', 'recusado')");
+$ces_ag0 = $pessoa_pi('piag0', $nuc_pa);                   // ninguém informou nada por ela
+verifica("informes aguardando: quantos e quanto, sem os recusados", $tem_iac
+    && informes_aguardando_do_cestante($ces_ag) === array('n' => 2, 'total' => 50.5), json_encode($tem_iac ? informes_aguardando_do_cestante($ces_ag) : null));
+verifica("informes aguardando: quem não tem nenhum, zero; id que não serve, null", $tem_iac
+    && informes_aguardando_do_cestante($ces_ag0) === array('n' => 0, 'total' => 0.0) && informes_aguardando_do_cestante('x') === null,
+    json_encode($tem_iac ? informes_aguardando_do_cestante($ces_ag0) : null));
 $como_pi($ces_pa, $nuc_pa);
 verifica("quem não aprova vê zero", $tem_ct && avisos_para_quem_aprova(true) === 0);
 executa_sql("CREATE TEMPORARY TABLE pagamentos_informados (x int) ENGINE=InnoDB");
@@ -9557,6 +9596,27 @@ $f_cc_inf = (string)file_get_contents('/var/www/html/conta_cestante.php');
 verifica("o quadro de informar não tem mais a nota de teste com os núcleos", strpos($f_cc_inf, 'frase_do_teste_do_informar(') === false
     && strpos($f_cc_inf, 'nomes_dos_nucleos_que_informam(') === false);
 verifica("e continua com o convite a informar", strpos($f_cc_inf, 'Fez uma transferência para pagar a sua cesta, ou pagou uma despesa da Rede? Informe aqui.') !== false);
+
+
+// ---------------------------------------------------------------------------
+echo "\ninforme de pagamento: depois de enviar, e o aviso de Meus Pedidos (13/12/2026)\n";
+// ---------------------------------------------------------------------------
+// O feedback de uma cestante, a pedido da coordenação: depois de "Informar", a página voltava com o formulário aberto e em
+// branco, na mesma altura, e a mensagem ficava fora da vista; o informe pendente aparecia em letra pequena. Agora a página
+// volta ao topo com o quadro recolhido, e "Meus Pedidos" diz quando há pagamento aguardando confirmação.
+$tem_tia = function_exists('texto_dos_informes_aguardando');
+$tia = function ($r) use ($tem_tia) { return $tem_tia ? texto_dos_informes_aguardando($r) : 'sem a função'; };
+verifica("Meus Pedidos: um informe aguardando", $tia(array('n' => 1, 'total' => 72.5)) === 'R$ 72,50 informado, aguardando confirmação');
+verifica("Meus Pedidos: dois ou mais, com o total", $tia(array('n' => 3, 'total' => 1234.5)) === '3 pagamentos (R$ 1.234,50) informados, aguardando confirmação');
+verifica("Meus Pedidos: nenhum, ou a consulta que não rodou, não diz nada", $tia(array('n' => 0, 'total' => 0.0)) === '' && $tia(null) === '' && $tia('x') === '');
+$f_mp = (string)file_get_contents('/var/www/html/meuspedidos.php');
+verifica("Meus Pedidos mostra os informes aguardando no aviso do saldo", strpos($f_mp, 'texto_dos_informes_aguardando(informes_aguardando_do_cestante(') !== false);
+$f_inf_js = (string)file_get_contents('/var/www/html/informar.inc.php');
+verifica("depois de informar: recolhe o quadro e volta ao topo da página, em vez de recarregar no meio",
+    strpos($f_inf_js, 'if (dados.o_que === "informar") volta_ao_topo();') !== false
+    && strpos($f_inf_js, 'try { window.localStorage.setItem(chave, "fechado"); } catch (e) {}') !== false
+    && strpos($f_inf_js, 'window.scrollTo(0, 0);') !== false && strpos($f_inf_js, 'location.href = location.pathname;') !== false);
+verifica("depois de cancelar, a página recarrega como antes", strpos($f_inf_js, 'else location.reload();') !== false);
 
 
 echo "\n";

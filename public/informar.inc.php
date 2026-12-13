@@ -178,11 +178,13 @@ function lista_de_avisos($avisos)
 }
 
 
-// A FAIXA DO SALDO: os avisos que pedem atenção (avisos_que_pedem_atencao()), um por linha, logo abaixo do saldo, que
-// eles explicam. Vazia, não aparece. O estado vem na frase de linha_do_aviso_do_cestante(), e a cor marca o que pede
-// leitura: amarelo no recusado, azul no confirmado diferente do informado. O aguardando diz que ainda não entra no
-// saldo e tem o cancelar. Lista que não carregou (null) não some calada: no Saldo, quem tem aviso esperando não tem
-// outro lugar onde olhar, e uma faixa vazia diria "nenhum aviso" a uma pergunta que não rodou.
+// A FAIXA DO SALDO: os avisos que pedem atenção (avisos_que_pedem_atencao()), logo abaixo do saldo, que eles explicam.
+// Vazia, não aparece. O AGUARDANDO vem num quadro azul com o título "Aguardando confirmação" e, uma vez só, a frase de que
+// ainda não entra no saldo (13/12/2026, o feedback de uma cestante: na linha pequena de antes, quem acabava de informar não
+// via que o informe tinha chegado); o cancelar fica nele, e o retorno do cancelar também. Os outros seguem na faixa de
+// antes, um por linha, com o estado na frase de linha_do_aviso_do_cestante() e a cor do que pede leitura: amarelo no
+// recusado, azul no confirmado diferente do informado. Lista que não carregou (null) não some calada: no Saldo, quem tem
+// aviso esperando não tem outro lugar onde olhar, e uma faixa vazia diria "nenhum aviso" a uma pergunta que não rodou.
 function faixa_de_avisos($avisos)
 {
 	if ($avisos === null)
@@ -191,15 +193,44 @@ function faixa_de_avisos($avisos)
 		return;
 	}
 	if (!is_array($avisos) || !count($avisos)) return;
+	$aguardando = array();
+	$outros     = array();
+	foreach ($avisos as $aviso)
+	{
+		if ($aviso['situacao'] === 'aguardando') $aguardando[] = $aviso;
+		else $outros[] = $aviso;
+	}
+
+	if ($aguardando)
+	{
+		echo("\t<div id=\"ip-aguardando\" class=\"alert alert-info hidden-print\">\n"
+		   . "\t  <strong>Aguardando confirmação</strong>\n");
+		foreach ($aguardando as $aviso)
+		{
+			$linha = "<strong>R$ " . h(formata_moeda($aviso['valor'])) . "</strong> de " . h(date('d/m', strtotime($aviso['dt'])));
+			if (!empty($aviso['destino_rotulo']))   // para onde foi, como a pessoa informou (05/12/2026); os de antes não têm
+				$linha .= " &middot; para " . h($aviso['destino_rotulo'])
+				        . (!empty($aviso['despesa']) ? " (\"" . h($aviso['despesa']) . "\")" : "");
+			if ($aviso['obs'] !== null && $aviso['obs'] !== '') $linha .= " &middot; \"" . h($aviso['obs']) . "\"";
+			if ($aviso['tem_copia'])
+				$linha .= " &middot; <a href=\"comprovante_ver.php?pin=" . (int)$aviso['pin_id'] . "\" target=\"_blank\" rel=\"noopener\">ver comprovante</a>";
+			else if ($aviso['drive'] !== null)
+				$linha .= " &middot; comprovante guardado";
+			echo("\t  <div style=\"padding:2px 0;\">" . $linha . " <button type=\"button\" class=\"btn btn-default btn-xs ip-cancelar\""
+			   . " data-pin=\"" . (int)$aviso['pin_id'] . "\">cancelar</button></div>\n");
+		}
+		echo("\t  <div class=\"small\" style=\"margin-top:4px;\">Ainda não entra no saldo, que muda quando o pagamento for confirmado.</div>\n"
+		   . "\t  <p id=\"ip-lista-retorno\" class=\"text-danger\" aria-live=\"polite\" style=\"margin:4px 0 0;\"></p>\n"
+		   . "\t</div>\n");
+	}
+
+	if (!$outros) return;
 	$cor = array('recusado' => 'text-warning', 'aprovado' => 'text-info');
 ?>
 	<div id="ip-faixa" class="well well-sm hidden-print">
-<?php foreach ($avisos as $aviso) { ?>
+<?php foreach ($outros as $aviso) { ?>
 	  <div style="padding:2px 0;">
 	    <span class="<?php echo(isset($cor[$aviso['situacao']]) ? $cor[$aviso['situacao']] : ''); ?>"><strong>R$ <?php echo(h(formata_moeda($aviso['valor']))); ?></strong> de <?php echo(h(date('d/m', strtotime($aviso['dt'])))); ?> &middot; <?php echo(h(linha_do_aviso_do_cestante($aviso))); ?></span>
-<?php   if ($aviso['situacao'] === 'aguardando') { ?>
-	    <small class="text-muted">&middot; ainda não entra no saldo</small>
-<?php   } ?>
 <?php   if (!empty($aviso['destino_rotulo'])) {   // para onde foi, como a pessoa informou (05/12/2026); os de antes não têm ?>
 	    <small class="text-muted">&middot; para: <?php echo(h($aviso['destino_rotulo'])); ?><?php if (!empty($aviso['despesa'])) { ?> ("<?php echo(h($aviso['despesa'])); ?>")<?php } ?></small>
 <?php   } ?>
@@ -211,12 +242,8 @@ function faixa_de_avisos($avisos)
 <?php   } else if ($aviso['drive'] !== null) { ?>
 	    <small class="text-muted">&middot; comprovante guardado</small>
 <?php   } ?>
-<?php   if ($aviso['situacao'] === 'aguardando') { ?>
-	    <button type="button" class="btn btn-default btn-xs ip-cancelar" data-pin="<?php echo((int)$aviso['pin_id']); ?>">cancelar</button>
-<?php   } ?>
 	  </div>
 <?php } ?>
-	  <p id="ip-lista-retorno" class="text-danger" aria-live="polite" style="margin:4px 0 0;"></p>
 	</div>
 <?php
 }
@@ -233,8 +260,8 @@ function script_do_informar()
 
 
     // Um envio por vez: o botão fica travado desde o clique — enquanto o arquivo é lido e enquanto
-    // grava —, e um Enter ou um clique a mais não faz um segundo aviso. Deu certo, a página recarrega
-    // e a mensagem vem do servidor; a trava fica até lá.
+    // grava —, e um Enter ou um clique a mais não faz um segundo aviso. Deu certo, a página muda (vai ao
+    // topo no informe, recarrega no cancelar) e a mensagem vem do servidor; a trava fica até lá.
     function trava(botao) {
       if (botao.data("gravando")) return false;
       botao.data("gravando", true).prop("disabled", true);
@@ -246,12 +273,31 @@ function script_do_informar()
       if (botao.data("rotulo")) botao.html(botao.data("rotulo"));
     }
 
+    // DEPOIS DE INFORMAR (13/12/2026, o feedback de uma cestante): recarregar deixava a página na mesma altura, com o
+    // formulário aberto e em branco na frente dela, e a mensagem de que o informe chegou ficava no topo, fora da vista.
+    // Agora o quadro do formulário fica fechado — guardado como a escolha deste aparelho, na mesma chave do título; quem
+    // quiser informar outro pagamento abre de novo —, a página vai ao topo, onde está a mensagem, e o endereço volta sem o
+    // ?informar=1, que abriria o quadro à força. Guardar pode falhar (janela anônima, armazenamento bloqueado): a
+    // navegação vai assim mesmo. O topo antes de navegar vale para o navegador que trata o mesmo endereço como recarga e
+    // devolveria a altura de antes.
+    function volta_ao_topo() {
+      var quadro = document.getElementById("ip-quadro");
+      var chave = quadro ? quadro.getAttribute("data-chave") : null;
+      if (chave) { try { window.localStorage.setItem(chave, "fechado"); } catch (e) {} }
+      window.scrollTo(0, 0);
+      location.href = location.pathname;
+    }
+
     // Quem chama já travou o botão. O valor vazio também vai: quem confere o valor é o servidor.
     function envia(dados, botao, retorno) {
       $.ajax({ url: "informar_pagamento.php", type: "POST", dataType: "json",
                contentType: "application/json; charset=utf-8", data: JSON.stringify(dados) })
         .done(function (r) {
-          if (r && r.ok) { location.reload(); return; }
+          if (r && r.ok) {
+            if (dados.o_que === "informar") volta_ao_topo();
+            else location.reload();
+            return;
+          }
           retorno.text(r && r.mensagem ? r.mensagem : SESSAO);
           solta(botao);
         })
