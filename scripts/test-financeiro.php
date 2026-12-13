@@ -7155,6 +7155,15 @@ $como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS_NUCLEO));
 verifica("quem cuida das finanças do núcleo vê o número do núcleo", $tem_ct && avisos_para_quem_aprova(true) === 2);
 $como_pi($fin_pa, $nuc_pa, array(PAP_ADM, PAP_BETA_TESTER));
 verifica("a Rede vê o número de todos", $tem_ct && avisos_para_quem_aprova(true) === $todos_pi);
+// A regra do contador (13/12/2026, a pedido da coordenação): Administrador ou Finanças da Rede, o número de todos os
+// núcleos, mesmo com o papel de finanças do núcleo junto; só o papel de finanças do núcleo, o número do próprio núcleo.
+$como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS));
+verifica("Finanças da Rede, sem ser Administrador, vê o número de todos", $tem_ct && avisos_para_quem_aprova(true) === $todos_pi);
+$como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS_NUCLEO, PAP_ADM));
+verifica("finanças do núcleo que também é Administrador vê o número de todos", $tem_ct && avisos_para_quem_aprova(true) === $todos_pi);
+$como_pi($fin_pa, $nuc_pc, array(PAP_RESP_FINANCAS_NUCLEO, PAP_RESP_FINANCAS));
+verifica("finanças do núcleo que também é Finanças da Rede vê o número de todos", $tem_ct && avisos_para_quem_aprova(true) === $todos_pi);
+verifica("e o número de todos é maior que o do núcleo nesta fixture (o teste distingue os dois)", $todos_pi > 2, (string)$todos_pi);
 $como_pi($ces_pa, $nuc_pa);
 verifica("quem não aprova vê zero", $tem_ct && avisos_para_quem_aprova(true) === 0);
 executa_sql("CREATE TEMPORARY TABLE pagamentos_informados (x int) ENGINE=InnoDB");
