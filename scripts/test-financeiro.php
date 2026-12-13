@@ -9599,6 +9599,17 @@ verifica("a aba do cestante lê a cópia (não a conta ao vivo) e mostra o horá
 verifica("a tela de Finanças segue ao vivo", strpos((string)file_get_contents('/var/www/html/caixa_rede.php'), '$pos = posicao_da_rede();') !== false);
 
 
+// ---------------------------------------------------------------------------
+echo "\ninforme de pagamento: sem a nota de teste com os nucleos (13/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação, com o informe aberto a todos os núcleos: sai do quadro "Informar pagamento" do Saldo a nota
+// "Em teste nos núcleos A, B e C: use e conte o que achou…" (e a consulta que montava a lista de nomes a cada abertura).
+$f_cc_inf = (string)file_get_contents('/var/www/html/conta_cestante.php');
+verifica("o quadro de informar não tem mais a nota de teste com os núcleos", strpos($f_cc_inf, 'frase_do_teste_do_informar(') === false
+    && strpos($f_cc_inf, 'nomes_dos_nucleos_que_informam(') === false);
+verifica("e continua com o convite a informar", strpos($f_cc_inf, 'Fez uma transferência para pagar a sua cesta, ou pagou uma despesa da Rede? Informe aqui.') !== false);
+
+
 echo "\n";
 if ($falhas === 0) { echo "TODOS OS $total TESTES PASSARAM\n"; exit(0); }
 echo "$falhas de $total TESTES FALHARAM\n";
