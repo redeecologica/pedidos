@@ -2483,7 +2483,7 @@ function destinos_do_informe($usr_id)
 //
 // CONTRATO: array('ok' => bool, 'mensagem' => string, 'pin_id' => int|null).
 function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $comprovante = null, $exige = null,
-                           $destino_txt = null, $despesa_txt = null)
+                           $destino_txt = null, $despesa_txt = null, $pergunta_outro = false)
 {
 	$saida = function ($ok, $mensagem, $pin_id = null) {
 		return array('ok' => $ok, 'mensagem' => $mensagem, 'pin_id' => $pin_id);
@@ -2531,8 +2531,24 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $comprovan
 	$row = $res ? mysqli_fetch_array($res, MYSQLI_NUM) : null;
 	if (!$row) return $saida(false, $nao_guardou);
 	if ((int)$row[0] >= LIMITE_AVISOS_AGUARDANDO)
-		return $saida(false, "Você já tem " . LIMITE_AVISOS_AGUARDANDO . " informes esperando confirmação. "
+		return $saida(false, "Você já tem " . LIMITE_AVISOS_AGUARDANDO . " informes esperando verificação. "
 			. "Espere a conferência ou cancele um deles.");
+
+	// A PERGUNTA ANTES DE UM INFORME QUE PODE SER REPETIDO (14/12/2026, a pedido da coordenação, depois de uma cestante
+	// informar duas vezes o mesmo valor): com outro informe dela ainda aguardando, o envio da tela ($pergunta_outro) não
+	// grava e devolve a pergunta; o "Sim, é outro" reenvia sem ela. Vem depois das conferências, para quem errou o valor ou
+	// o dia corrigir primeiro. Quem chama sem $pergunta_outro (a suíte, outras telas) grava como antes.
+	if ($pergunta_outro && (int)$row[0] > 0)
+	{
+		$res = executa_sql("SELECT pin_valor, pin_dt FROM pagamentos_informados WHERE pin_usr = " . prep_para_bd($usr)
+			. " AND pin_situacao = 'aguardando' ORDER BY pin_dt_registro, pin_id");
+		if (!$res) return $saida(false, $nao_guardou);
+		$pendentes = array();
+		while ($x = mysqli_fetch_array($res, MYSQLI_ASSOC))
+			$pendentes[] = array('valor' => (float)$x['pin_valor'], 'dt' => (string)$x['pin_dt']);
+		$texto = pergunta_do_outro_informe($pendentes);
+		if ($texto !== '') return array('ok' => false, 'mensagem' => $texto, 'pin_id' => null, 'pergunta' => true);
+	}
 
 	$obs = texto_informado($obs, 400);
 	$sql = "INSERT INTO pagamentos_informados (pin_usr, pin_valor, pin_dt, pin_obs, pin_destino, pin_despesa) VALUES (";
@@ -2564,7 +2580,7 @@ function informa_pagamento($valor_txt, $dia_txt, $obs, $chave = null, $comprovan
 	if (!$ok) return $saida(false, $nao_guardou);
 
 	// A mensagem do topo da página depois do envio diz o valor e quem confirma (13/12/2026, o feedback de uma cestante).
-	return $saida(true, "Informe de R$ " . formata_moeda($valor) . " enviado com sucesso. Ele aguarda a confirmação de quem "
+	return $saida(true, "Informe de R$ " . formata_moeda($valor) . " enviado com sucesso. Ele aguarda a verificação de quem "
 	                  . "cuida das finanças do seu núcleo; o saldo muda depois disso.", $pin);
 }
 
@@ -2709,7 +2725,7 @@ function linha_do_aviso_do_cestante($aviso)
 	};
 
 	$situacao = (string)$campo('situacao');
-	if ($situacao === 'aguardando') return 'aguardando confirmação';
+	if ($situacao === 'aguardando') return 'aguardando verificação';
 	if ($situacao === 'cancelado')  return 'cancelado' . $em($campo('dt_decisao'));
 	if ($situacao === 'recusado')
 	{
@@ -2790,16 +2806,37 @@ function informes_aguardando_do_cestante($usr_id)
 	return array('n' => (int)$r[0], 'total' => round((float)$r[1], 2));
 }
 
-// A FRASE DOS INFORMES AGUARDANDO, em texto puro (quem mostra escapa): "R$ 72,50 informado, aguardando confirmação"; com
-// mais de um, "3 pagamentos (R$ 1.234,50) informados, aguardando confirmação". Nenhum, ou a consulta que não rodou: ''.
+// A FRASE DOS INFORMES AGUARDANDO, em texto puro (quem mostra escapa): "Pagamento de R$ 72,50 informado, aguardando
+// verificação"; com mais de um, "3 pagamentos (R$ 1.234,50) informados, aguardando verificação". Nenhum, ou a consulta que
+// não rodou: ''. "Verificação", e não "confirmação" (14/12/2026): confirmação deixava dúvida se quem pagou precisava confirmar.
 function texto_dos_informes_aguardando($r)
 {
 	if (!is_array($r) || !isset($r['n'], $r['total'])) return '';
 	$n = (int)$r['n'];
 	if ($n <= 0) return '';
 	$total = 'R$ ' . formata_moeda((float)$r['total']);
-	if ($n === 1) return $total . ' informado, aguardando confirmação';
-	return $n . ' pagamentos (' . $total . ') informados, aguardando confirmação';
+	if ($n === 1) return 'Pagamento de ' . $total . ' informado, aguardando verificação';
+	return $n . ' pagamentos (' . $total . ') informados, aguardando verificação';
+}
+
+// A PERGUNTA DO INFORME QUE PODE SER REPETIDO, em texto puro (informa_pagamento()): com um aguardando, "Você já informou
+// R$ 45,50 em 03/11, que aguarda verificação. Este é outro pagamento?"; com mais, "Você já informou 2 pagamentos
+// (R$ 75,50), que aguardam verificação. Este é outro pagamento?". $pendentes: lista de array('valor', 'dt' 'Y-m-d').
+// Nenhum, ou o que não é lista: '' (não pergunta).
+function pergunta_do_outro_informe($pendentes)
+{
+	if (!is_array($pendentes) || !count($pendentes)) return '';
+	$n = count($pendentes);
+	if ($n === 1)
+	{
+		$p = reset($pendentes);
+		return 'Você já informou R$ ' . formata_moeda((float)$p['valor']) . ' em ' . date('d/m', strtotime((string)$p['dt']))
+		     . ', que aguarda verificação. Este é outro pagamento?';
+	}
+	$total = 0.0;
+	foreach ($pendentes as $p) $total += (float)$p['valor'];
+	return 'Você já informou ' . $n . ' pagamentos (R$ ' . formata_moeda(round($total, 2)) . '), que aguardam verificação. '
+	     . 'Este é outro pagamento?';
 }
 
 

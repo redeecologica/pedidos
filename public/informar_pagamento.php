@@ -69,10 +69,11 @@
               $lido = is_array($anexo)
                   ? comprovante_do_envio(isset($anexo['tipo']) ? $anexo['tipo'] : null, isset($anexo['conteudo']) ? $anexo['conteudo'] : null)
                   : comprovante_do_envio(null, null);
+          // "outro": o sim da pergunta do informe que pode ser repetido (14/12/2026); sem ele, a tela pergunta
           $r = informa_pagamento($campo('valor'), $campo('dia'), $campo('obs'), null, $lido, null,
-                                $campo('destino'), $campo('despesa'));
+                                $campo('destino'), $campo('despesa'), $campo('outro') !== true);
           if ($r['ok']) adiciona_mensagem_status(MSG_TIPO_SUCESSO, $r['mensagem']);
-          responde_informar(200, array('ok' => (bool)$r['ok'], 'mensagem' => $r['mensagem']));
+          responde_informar(200, array('ok' => (bool)$r['ok'], 'mensagem' => $r['mensagem'], 'pergunta' => !empty($r['pergunta'])));
       }
 
       if ($campo('o_que') === 'cancelar')

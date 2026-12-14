@@ -6886,7 +6886,7 @@ verifica("informar grava o aviso aguardando, com a observação limpa", $p1 > 0
 verifica("o aviso não mexe no razão", (int)valor_escalar("SELECT COUNT(*) FROM transacoes") === $tra_antes_pi);
 // O FEEDBACK DE 13/12/2026 (a pedido da coordenação): depois de informar, a mensagem diz o valor e quem confirma.
 verifica("a mensagem de sucesso diz o valor e quem confirma", is_array($r1) && $r1['mensagem']
-    === 'Informe de R$ 80,00 enviado com sucesso. Ele aguarda a confirmação de quem cuida das finanças do seu núcleo; o saldo muda depois disso.',
+    === 'Informe de R$ 80,00 enviado com sucesso. Ele aguarda a verificação de quem cuida das finanças do seu núcleo; o saldo muda depois disso.',
     json_encode($r1, JSON_UNESCAPED_UNICODE));
 verifica("valor zero, negativo ou que não é número é recusado",
     $inf('0', $hoje_br)['ok'] === false && $inf('-5,00', $hoje_br)['ok'] === false && $inf('abc', $hoje_br)['ok'] === false);
@@ -6896,7 +6896,7 @@ verifica("dia antes do corte, no futuro ou impossível é recusado",
 $ok4 = true;
 for ($i = 1; $i <= 4; $i++) $ok4 = $ok4 && $inf($i . '0,00', $hoje_br)['ok'] === true;
 $sexto = $inf('99,00', $hoje_br);
-verifica("o sexto aviso aguardando é recusado", $ok4 && $sexto['ok'] === false && strpos($sexto['mensagem'], '5 informes esperando confirmação') !== false, json_encode($sexto));
+verifica("o sexto aviso aguardando é recusado", $ok4 && $sexto['ok'] === false && strpos($sexto['mensagem'], '5 informes esperando verificação') !== false, json_encode($sexto));
 // desde 13/12/2026 o núcleo sem ninguém de finanças também informa (Finanças da Rede aprova); quem não pode é o cadastro arquivado
 $como_pi($ces_pb, $nuc_pb);
 verifica("o cestante de núcleo sem ninguém de finanças grava o informe", $inf('10,00', $hoje_br)['ok'] === true);
@@ -6925,7 +6925,7 @@ $aa = function_exists('aviso_aguardando_de') ? aviso_aguardando_de($ces_pa) : nu
 verifica("o aviso aguardando mais recente da pessoa", is_array($aa) && (float)$aa['valor'] === 99.0, json_encode($aa));
 verifica("sem aviso aguardando é false", function_exists('aviso_aguardando_de') && aviso_aguardando_de($ces_pa2) === false);
 verifica("a linha de quem pagou diz o estado", function_exists('linha_do_aviso_do_cestante')
-    && linha_do_aviso_do_cestante(array('situacao' => 'aguardando')) === 'aguardando confirmação'
+    && linha_do_aviso_do_cestante(array('situacao' => 'aguardando')) === 'aguardando verificação'
     && linha_do_aviso_do_cestante(array('situacao' => 'recusado', 'dt_decisao' => '2026-11-03 10:00:00',
            'motivo' => 'o valor não confere com o comprovante')) === 'recusado em 03/11: o valor não confere com o comprovante'
     && linha_do_aviso_do_cestante(array('situacao' => 'cancelado', 'dt_decisao' => '2026-11-04 09:00:00')) === 'cancelado em 04/11'
@@ -6969,17 +6969,17 @@ verifica("faixa: lista vazia não mostra nada", $faixa(array()) === '');
 $fx2 = $faixa(array($aav('aguardando', null, array('pin_id' => 9, 'valor' => 72.5, 'dt' => '2026-11-03', 'destino_rotulo' => 'Caixa do núcleo A',
                                                     'tem_copia' => true)),
                     $aav('recusado', '2026-12-02 09:00:00', array('pin_id' => 7, 'motivo' => 'não achei o depósito'))));
-verifica("faixa: o aguardando num quadro azul com o título Aguardando confirmação", strpos($fx2, '<div id="ip-aguardando" class="alert alert-info hidden-print">') !== false
-    && strpos($fx2, '<strong>Aguardando confirmação</strong>') !== false, $fx2);
+verifica("faixa: o aguardando num quadro azul com o título Aguardando verificação", strpos($fx2, '<div id="ip-aguardando" class="alert alert-info hidden-print">') !== false
+    && strpos($fx2, '<strong>Aguardando verificação</strong>') !== false, $fx2);
 verifica("faixa: a linha do aguardando diz valor, dia e para onde, sem repetir o título", strpos($fx2, '<strong>R$ 72,50</strong> de 03/11 &middot; para Caixa do núcleo A') !== false
-    && substr_count($fx2, 'aguardando confirmação') === 0, $fx2);
+    && substr_count($fx2, 'aguardando verificação') === 0, $fx2);
 verifica("faixa: o comprovante e o cancelar continuam no aguardando", strpos($fx2, 'comprovante_ver.php?pin=9') !== false
     && strpos($fx2, 'class="btn btn-default btn-xs ip-cancelar" data-pin="9"') !== false, $fx2);
 verifica("faixa: a frase de que ainda não entra no saldo", strpos($fx2, 'Ainda não entra no saldo, que muda quando o pagamento for confirmado.') !== false, $fx2);
 verifica("faixa: o recusado segue na faixa de antes, e o retorno do cancelar aparece uma vez", strpos($fx2, '<div id="ip-faixa" class="well well-sm hidden-print">') !== false
     && strpos($fx2, 'recusado em 02/12: não achei o depósito') !== false && substr_count($fx2, 'id="ip-lista-retorno"') === 1, $fx2);
 $fx3 = $faixa(array($aav('recusado', '2026-12-02 09:00:00', array('pin_id' => 7))));
-verifica("faixa: sem aguardando, sem o quadro azul", $fx3 !== '' && strpos($fx3, 'ip-aguardando') === false && strpos($fx3, 'Aguardando confirmação') === false, $fx3);
+verifica("faixa: sem aguardando, sem o quadro azul", $fx3 !== '' && strpos($fx3, 'ip-aguardando') === false && strpos($fx3, 'Aguardando verificação') === false, $fx3);
 $fx4 = $faixa(array($aav('aguardando', null, array('pin_id' => 3)), $aav('aguardando', null, array('pin_id' => 4))));
 verifica("faixa: dois aguardando, um quadro só, a frase uma vez e sem a faixa de antes", substr_count($fx4, 'ip-aguardando') === 1
     && substr_count($fx4, 'Ainda não entra no saldo') === 1 && strpos($fx4, 'well well-sm') === false, $fx4);
@@ -7203,6 +7203,24 @@ verifica("informes aguardando: quantos e quanto, sem os recusados", $tem_iac
 verifica("informes aguardando: quem não tem nenhum, zero; id que não serve, null", $tem_iac
     && informes_aguardando_do_cestante($ces_ag0) === array('n' => 0, 'total' => 0.0) && informes_aguardando_do_cestante('x') === null,
     json_encode($tem_iac ? informes_aguardando_do_cestante($ces_ag0) : null));
+// A PERGUNTA ANTES DE UM INFORME QUE PODE SER REPETIDO (14/12/2026, a pedido da coordenação): com outro aguardando, o envio
+// pergunta "é outro pagamento?" e não grava; com o sim, grava. Sem outro aguardando, não pergunta.
+$sessao_ag = $_SESSION;
+$n_pin_ag = function ($u) { return (int)valor_escalar("SELECT COUNT(*) FROM pagamentos_informados WHERE pin_usr = " . (int)$u); };
+$como_pi($ces_ag, $nuc_pa);
+$antes_ag = $n_pin_ag($ces_ag);
+$pg1 = $tem_inf ? informa_pagamento('12,00', $hoje_br, '', 'todos', null, false, $dest_ok, null, true) : null;
+verifica("informe com outro aguardando: pergunta e não grava", is_array($pg1) && $pg1['ok'] === false && !empty($pg1['pergunta'])
+    && $pg1['mensagem'] === 'Você já informou 2 pagamentos (R$ 50,50), que aguardam verificação. Este é outro pagamento?'
+    && $n_pin_ag($ces_ag) === $antes_ag, json_encode($pg1, JSON_UNESCAPED_UNICODE));
+$pg2 = $tem_inf ? informa_pagamento('12,00', $hoje_br, '', 'todos', null, false, $dest_ok, null, false) : null;
+verifica("informe com outro aguardando: com o sim (é outro), grava", is_array($pg2) && $pg2['ok'] === true
+    && $n_pin_ag($ces_ag) === $antes_ag + 1, json_encode($pg2, JSON_UNESCAPED_UNICODE));
+$como_pi($ces_ag0, $nuc_pa);
+$pg3 = $tem_inf ? informa_pagamento('12,00', $hoje_br, '', 'todos', null, false, $dest_ok, null, true) : null;
+verifica("informe sem outro aguardando: não pergunta, grava", is_array($pg3) && $pg3['ok'] === true && empty($pg3['pergunta']),
+    json_encode($pg3, JSON_UNESCAPED_UNICODE));
+$_SESSION = $sessao_ag;
 $como_pi($ces_pa, $nuc_pa);
 verifica("quem não aprova vê zero", $tem_ct && avisos_para_quem_aprova(true) === 0);
 executa_sql("CREATE TEMPORARY TABLE pagamentos_informados (x int) ENGINE=InnoDB");
@@ -9606,8 +9624,8 @@ echo "\ninforme de pagamento: depois de enviar, e o aviso de Meus Pedidos (13/12
 // volta ao topo com o quadro recolhido, e "Meus Pedidos" diz quando há pagamento aguardando confirmação.
 $tem_tia = function_exists('texto_dos_informes_aguardando');
 $tia = function ($r) use ($tem_tia) { return $tem_tia ? texto_dos_informes_aguardando($r) : 'sem a função'; };
-verifica("Meus Pedidos: um informe aguardando", $tia(array('n' => 1, 'total' => 72.5)) === 'R$ 72,50 informado, aguardando confirmação');
-verifica("Meus Pedidos: dois ou mais, com o total", $tia(array('n' => 3, 'total' => 1234.5)) === '3 pagamentos (R$ 1.234,50) informados, aguardando confirmação');
+verifica("Meus Pedidos: um informe aguardando", $tia(array('n' => 1, 'total' => 72.5)) === 'Pagamento de R$ 72,50 informado, aguardando verificação');
+verifica("Meus Pedidos: dois ou mais, com o total", $tia(array('n' => 3, 'total' => 1234.5)) === '3 pagamentos (R$ 1.234,50) informados, aguardando verificação');
 verifica("Meus Pedidos: nenhum, ou a consulta que não rodou, não diz nada", $tia(array('n' => 0, 'total' => 0.0)) === '' && $tia(null) === '' && $tia('x') === '');
 $f_mp = (string)file_get_contents('/var/www/html/meuspedidos.php');
 verifica("Meus Pedidos mostra os informes aguardando no aviso do saldo", strpos($f_mp, 'texto_dos_informes_aguardando(informes_aguardando_do_cestante(') !== false);
@@ -9679,6 +9697,60 @@ verifica("abas por data: o momento é o horário de Brasília, qualquer que seja
     json_encode($utc_cas));
 $f_fin_cas = (string)file_get_contents('/var/www/html/financeiro.inc.php');
 verifica("abas por data: a porta das abas lê a chave da hora", strpos($f_fin_cas, 'if ($chave === null) $chave = chave_das_abas_do_saldo();') !== false);
+
+
+// ---------------------------------------------------------------------------
+echo "\ninforme de pagamento: verificação, a pergunta do repetido, e Meus Pedidos mais curto (14/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação, a partir do retorno de uma cestante: "confirmação" deixava dúvida se quem pagou precisava
+// confirmar; o cestante lê "verificação" em tudo o que espera. "Meus Pedidos": "Pagamento de R$ X informado", sem o "(em
+// teste)" no número e com o link "Ver extrato". E, com outro informe aguardando, o envio pergunta se é outro pagamento.
+$restos_vf = array();
+foreach (array('financeiro.inc.php', 'informar.inc.php', 'meuspedidos.php') as $arq_vf) {
+    $c_vf = (string)file_get_contents('/var/www/html/' . $arq_vf);
+    foreach (array('aguardando confirmação', 'Aguardando confirmação', 'aguarda a confirmação', 'esperando confirmação', 'aguardam confirmação') as $t_vf)
+        if (strpos($c_vf, $t_vf) !== false) $restos_vf[] = $arq_vf . ': ' . $t_vf;
+}
+verifica("o cestante lê verificação, e não confirmação, no que espera", !$restos_vf, json_encode($restos_vf, JSON_UNESCAPED_UNICODE));
+$f_mp_vf = (string)file_get_contents('/var/www/html/meuspedidos.php');
+verifica("Meus Pedidos: sem o (em teste) e com o link Ver extrato", strpos($f_mp_vf, '(em teste)') === false
+    && strpos($f_mp_vf, '<a href="conta_cestante.php">Ver extrato</a>') !== false && strpos($f_mp_vf, 'informar pagamento no Saldo') === false);
+$tem_poi = function_exists('pergunta_do_outro_informe');
+$poi = function ($l) use ($tem_poi) { return $tem_poi ? pergunta_do_outro_informe($l) : 'sem a função'; };
+verifica("pergunta: um informe aguardando, com o valor e o dia",
+    $poi(array(array('valor' => 45.5, 'dt' => '2026-11-03'))) === 'Você já informou R$ 45,50 em 03/11, que aguarda verificação. Este é outro pagamento?');
+verifica("pergunta: dois ou mais, com o total",
+    $poi(array(array('valor' => 45.5, 'dt' => '2026-11-03'), array('valor' => 30.0, 'dt' => '2026-11-04')))
+    === 'Você já informou 2 pagamentos (R$ 75,50), que aguardam verificação. Este é outro pagamento?');
+verifica("pergunta: nenhum, ou o que não é lista, não pergunta", $poi(array()) === '' && $poi(null) === '' && $poi('x') === '');
+$f_ipg_vf = (string)file_get_contents('/var/www/html/informar_pagamento.php');
+verifica("o envio passa o sim e devolve a pergunta", strpos($f_ipg_vf, "\$campo('outro') !== true") !== false
+    && strpos($f_ipg_vf, "'pergunta' => !empty(\$r['pergunta'])") !== false);
+$f_inf_vf = (string)file_get_contents('/var/www/html/informar.inc.php');
+verifica("o formulário tem a pergunta, com Sim, é outro e Não", strpos($f_inf_vf, 'id="ip-pergunta"') !== false
+    && strpos($f_inf_vf, '>Sim, é outro</button>') !== false && strpos($f_inf_vf, '>Não</button>') !== false);
+verifica("o script mostra a pergunta e, com o sim, reenvia dizendo que é outro",
+    strpos($f_inf_vf, 'if (r && r.pergunta && dados.o_que === "informar") { pergunta(r.mensagem, dados, botao, retorno); return; }') !== false
+    && strpos($f_inf_vf, 'dados.outro = true;') !== false);
+
+
+// ---------------------------------------------------------------------------
+echo "\nPagamentos Cestantes: fora de hoje, o aviso com Voltar para hoje, e o saldo de hoje ao lado (14/12/2026)\n";
+// ---------------------------------------------------------------------------
+// A pedido da coordenação: quem escolhe outro dia em "Saldos do dia" esquece de voltar e acha que o saldo da pessoa está
+// errado. Fora de hoje, um aviso com o botão "Voltar para hoje"; com o dia antes de hoje, a coluna "Saldo hoje", com o
+// mesmo número que a pessoa vê no Saldo dela (resumo_do_extrato()). O resto segue o dia escolhido.
+$pg_hj = (string)file_get_contents('/var/www/html/conta_pagamentos.php');
+verifica("Pagamentos: o aviso fora de hoje, com o botão Voltar para hoje", strpos($pg_hj, '$fora_de_hoje = ($dt_ref !== date(\'Y-m-d\'));') !== false
+    && strpos($pg_hj, 'Saldos de <?php echo(h($dt_ref_curta)); ?>, não de hoje') !== false && strpos($pg_hj, '>Voltar para hoje</a>') !== false
+    && strpos($pg_hj, 'pg-dia-lembrado') === false);
+verifica("Pagamentos: a coluna Saldo hoje, só com o dia antes de hoje, no número do Saldo da pessoa",
+    strpos($pg_hj, '$mostra_hoje  = ($dt_ref < date(\'Y-m-d\'));') !== false && strpos($pg_hj, '>Saldo hoje</div>') !== false
+    && strpos($pg_hj, '$saldo_hoje = $mostra_hoje ? resumo_do_extrato($ext_linha)[\'saldo\'] : null;') !== false
+    && strpos($pg_hj, 'pg-saldo-hoje') !== false && strpos($pg_hj, 'id="pg-total-hoje"') !== false);
+verifica("Pagamentos: registrar e desfazer devolvem o saldo de hoje, e o script atualiza a coluna e o total",
+    substr_count($pg_hj, "'saldo_hoje_txt'") === 2 && strpos($pg_hj, 'f.find(".pg-saldo-hoje")') !== false
+    && strpos($pg_hj, '$("#pg-total-hoje")') !== false);
 
 
 echo "\n";

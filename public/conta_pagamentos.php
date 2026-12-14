@@ -107,8 +107,12 @@
   // sem ninguém ter escolhido nada.
   if (!$um_so && $dt_veio !== null && $dt_pedida !== "" && $aviso_data === "" && $dt_ref !== $dt_padrao)
       lembra_dia($dt_ref);
-  // A lista abriu num dia lembrado, e não hoje: a tela avisa, com o caminho de volta para hoje.
-  $dia_lembrado_na_tela = ($dt_veio === null && $dt_ref !== date('Y-m-d'));
+  // FORA DE HOJE, A TELA AVISA (14/12/2026, a pedido da coordenação; antes só o dia lembrado avisava, em letra pequena):
+  // quem escolhe outro dia esquece de voltar e acha que o saldo da pessoa está errado. O aviso tem o botão "Voltar para
+  // hoje"; e, com o dia antes de hoje, a lista mostra também o saldo de hoje, o mesmo que a pessoa vê no Saldo dela. O
+  // valor sugerido, a data do pagamento, o filtro e a contagem seguem o dia escolhido.
+  $fora_de_hoje = ($dt_ref !== date('Y-m-d'));
+  $mostra_hoje  = ($dt_ref < date('Y-m-d'));
   $dt_ref_br    = date('d/m/Y', strtotime($dt_ref));
   $dt_ref_curta = date('d/m',   strtotime($dt_ref));
 
@@ -138,7 +142,9 @@
   $resposta_do_pagamento = function ($tra, $usr, $l) use ($dt_ref) {
       $planos   = contas_de_destino();
       $dt_saldo = max($dt_ref, $l['dt']);
-      $saldo    = saldo_na_data(extrato_do_cestante($usr), $dt_saldo);
+      $ext      = extrato_do_cestante($usr);
+      $saldo    = saldo_na_data($ext, $dt_saldo);
+      $hoje     = resumo_do_extrato($ext)['saldo'];   // o de hoje, como no Saldo da pessoa (14/12/2026)
 
       return array(
           'ok'          => true,
@@ -151,6 +157,8 @@
           'saldo_dt'    => date('d/m', strtotime($dt_saldo)),
           'saldo_txt'   => texto_do_saldo($saldo),
           'deve'        => ($saldo !== null && $saldo < -0.005),
+          'saldo_hoje'     => $hoje,
+          'saldo_hoje_txt' => texto_do_saldo($hoje),
           'desfazer_em' => MINUTOS_PARA_DESFAZER * 60,
       );
   };
@@ -189,13 +197,17 @@
 
           if ($quer_json)
           {
-              $saldo = $ok ? saldo_na_data(extrato_do_cestante($usr_d), $dt_ref) : null;
+              $ext_d = $ok ? extrato_do_cestante($usr_d) : null;
+              $saldo = $ok ? saldo_na_data($ext_d, $dt_ref) : null;
+              $hoje  = $ok ? resumo_do_extrato($ext_d)['saldo'] : null;
               responde_json(array(
                   'ok'        => (bool)$ok,
                   'mensagem'  => $msg,
                   'saldo'     => $saldo,
                   'saldo_txt' => texto_do_saldo($saldo),
                   'deve'      => ($saldo !== null && $saldo < -0.005),
+                  'saldo_hoje'     => $hoje,
+                  'saldo_hoje_txt' => texto_do_saldo($hoje),
               ));
           }
 
@@ -535,9 +547,10 @@
   .pg-cabecalho { font-weight: bold; border-bottom: 2px solid #ddd; padding-bottom: 4px; }
   .pg-linha { border-bottom: 1px solid #ddd; padding: 6px 0; }
   .pg-linha:focus-within { background-color: #f5f9fc; }
-  .pg-linha .pg-nome, .pg-linha .pg-saldo { padding-top: 5px; }
-  .pg-saldo, .pg-valor, .pg-total { font-variant-numeric: tabular-nums; }
-  .pg-saldo { white-space: nowrap; }
+  .pg-linha .pg-nome, .pg-linha .pg-saldo, .pg-linha .pg-saldo-hoje { padding-top: 5px; }
+  .pg-saldo, .pg-saldo-hoje, .pg-valor, .pg-total { font-variant-numeric: tabular-nums; }
+  .pg-saldo, .pg-saldo-hoje { white-space: nowrap; }
+  .pg-fora-de-hoje { margin-left: 6px; }
   .pg-valor { text-align: right; }
   .pg-formulario { margin: 8px 0 2px; padding: 10px 12px 0; background-color: #f7f9fb; border: 1px solid #e1e6ec; border-radius: 4px; }
   .pg-formulario .form-group { margin-bottom: 10px; }
@@ -665,9 +678,10 @@
       <input type="text" name="dt" id="dt" class="form-control input-sm data" size="10" value="<?php echo(h($dt_ref_br)); ?>" />
     </div>
     <button type="submit" class="btn btn-default btn-sm">atualizar lista</button>
-    <?php if ($dia_lembrado_na_tela) { ?>
-    <small class="text-warning pg-dia-lembrado">&nbsp;último dia escolhido, e não hoje &middot;
-      <a href="conta_pagamentos.php?<?php echo(h(($ctx !== "" ? $ctx . "&" : "") . "dt=" . date('d/m/Y'))); ?>">ver hoje</a></small>
+    <?php if ($fora_de_hoje) { ?>
+    <span class="text-warning pg-fora-de-hoje"><i class="glyphicon glyphicon-warning-sign" aria-hidden="true"></i>
+      <strong>Saldos de <?php echo(h($dt_ref_curta)); ?>, não de hoje</strong></span>
+    <a class="btn btn-warning btn-sm" href="conta_pagamentos.php?<?php echo(h(($ctx !== "" ? $ctx . "&" : "") . "dt=" . date('d/m/Y'))); ?>">Voltar para hoje</a>
     <?php } ?>
   </form>
   <script>
@@ -913,13 +927,17 @@
       // largura do conteúdo, e o .row de dentro alinha as colunas com as das pessoas.
     ?>
     <div class="pg-cabecalho hidden-xs"><div class="row">
-      <div class="col-sm-6">Cestante</div>
+      <div class="<?php echo($mostra_hoje ? 'col-sm-3' : 'col-sm-6'); ?>">Cestante</div>
       <div class="col-sm-3 text-right">Saldo em <?php echo(h($dt_ref_curta)); ?></div>
+<?php if ($mostra_hoje) { ?>
+      <div class="col-sm-3 text-right">Saldo hoje</div>
+<?php } ?>
       <div class="col-sm-3"></div>
     </div></div>
 
   <?php
       $total_aberto = 0.0;
+      $total_hoje   = 0.0;   // a dívida de hoje, com o dia antes de hoje (a coluna "Saldo hoje")
       $devedores    = 0;
       $sem_saldo    = 0;   // linhas cujo extrato não pôde ser calculado
       $cestantes    = 0;
@@ -935,6 +953,9 @@
           // mais cara desta tela.
           $ext_linha = extrato_do_cestante($u);
           $saldo_ref = saldo_na_data($ext_linha, $dt_ref);
+          // o saldo de hoje é o do Saldo da pessoa (a última linha do extrato), só com o dia da lista antes de hoje
+          $saldo_hoje = $mostra_hoje ? resumo_do_extrato($ext_linha)['saldo'] : null;
+          if ($saldo_hoje !== null && $saldo_hoje < -0.005) $total_hoje += -$saldo_hoje;
           $ult_pg    = ultimo_pagamento($ext_linha);
           $deve      = ($saldo_ref !== null && $saldo_ref < -0.005);
 
@@ -948,7 +969,8 @@
   ?>
     <form class="pg-linha" method="post" action="conta_pagamentos.php" id="cestante-<?php echo(h($u)); ?>"
           data-nome="<?php echo(h($nome)); ?>" data-deve="<?php echo($deve ? '1' : '0'); ?>"
-          data-saldo="<?php echo(($saldo_ref === null) ? '' : h(number_format($saldo_ref, 2, '.', ''))); ?>" autocomplete="off">
+          data-saldo="<?php echo(($saldo_ref === null) ? '' : h(number_format($saldo_ref, 2, '.', ''))); ?>"
+          data-saldo-hoje="<?php echo(($saldo_hoje === null) ? '' : h(number_format($saldo_hoje, 2, '.', ''))); ?>" autocomplete="off">
       <input type="hidden" name="action" value="<?php echo(h(ACAO_SALVAR)); ?>" />
       <input type="hidden" name="nuc_id" value="<?php echo(h($nuc_id)); ?>" />
       <?php if ($um_so) { ?><input type="hidden" name="usr_id" value="<?php echo(h($usr_id)); ?>" /><?php } ?>
@@ -961,7 +983,7 @@
         // quem registra — e o comprovante, atrás de uma seta, não era achado.
       ?>
       <div class="row pg-resumo">
-        <div class="col-sm-6 col-xs-7 pg-nome">
+        <div class="<?php echo($mostra_hoje ? 'col-sm-3' : 'col-sm-6'); ?> col-xs-7 pg-nome">
           <a href="conta_cestante.php?usr_id=<?php echo(h($u)); ?>"><?php echo(h($nome)); ?></a>
           <?php if (!empty($row['arquivado'])) { ?>
           <span class="label label-default" title="O cadastro desta pessoa está arquivado. Ela aparece aqui porque tem saldo ou movimento no mês.">cadastro arquivado</span>
@@ -983,6 +1005,9 @@
             <?php echo(h(texto_do_saldo($saldo_ref))); ?>
           <?php } ?>
         </div>
+<?php   if ($mostra_hoje) { ?>
+        <div class="col-sm-3 col-xs-5 text-right pg-saldo-hoje<?php echo(($saldo_hoje !== null && $saldo_hoje < -0.005) ? ' text-danger' : ''); ?>"><?php echo(h(texto_do_saldo($saldo_hoje))); ?></div>
+<?php   } ?>
         <?php
           // No celular o nome pode ganhar uma segunda linha ("último pagamento ..."), e sem esta quebra o botão
           // poderia flutuar para o lado dele em vez de descer.
@@ -1053,8 +1078,11 @@
 
     <div class="pg-total"><div class="row">
       <div class="col-sm-3 col-xs-7"><strong>Total em aberto em <?php echo(h($dt_ref_curta)); ?><?php if ($sem_saldo) { ?> (parcial)<?php } ?></strong></div>
-      <div class="col-sm-2 col-xs-5 text-right"><strong id="pg-total-valor">R$ <?php echo(h(formata_moeda($total_aberto))); ?></strong></div>
-      <div class="col-sm-7 col-xs-12">
+      <div class="<?php echo($mostra_hoje ? 'col-sm-3' : 'col-sm-2'); ?> col-xs-5 text-right"><strong id="pg-total-valor">R$ <?php echo(h(formata_moeda($total_aberto))); ?></strong></div>
+<?php if ($mostra_hoje) { ?>
+      <div class="col-sm-3 col-xs-5 text-right"><strong id="pg-total-hoje">R$ <?php echo(h(formata_moeda($total_hoje))); ?></strong></div>
+<?php } ?>
+      <div class="<?php echo($mostra_hoje ? 'col-sm-3' : 'col-sm-7'); ?> col-xs-12">
         <span class="text-muted" id="pg-total-n"><?php echo(h($devedores)); ?> pessoa(s) em débito</span>
         <?php
           // Total que ignora linha quebrada em silêncio é pior que total nenhum: quem
@@ -1079,6 +1107,7 @@
 <script type="text/javascript">
   $(function () {
     var DATA_REF   = <?php echo(json_encode($dt_ref_curta)); ?>;
+    var MOSTRA_HOJE = <?php echo($mostra_hoje ? 'true' : 'false'); ?>;   // a coluna "Saldo hoje" (14/12/2026)
     var DATA_LISTA = <?php echo(json_encode($dt_ref_br)); ?>;
 
     $(".data").datepicker({ format: 'dd/mm/yyyy', language: 'pt-BR', autoclose: true });
@@ -1221,16 +1250,28 @@
     // depois de três pagamentos diria que ninguém pagou nada. Linha sem saldo calculado
     // continua fora da soma, como no servidor.
     function recalculaTotal() {
-      var total = 0, n = 0;
+      var total = 0, n = 0, hoje = 0;
       $(".pg-linha").each(function () {
         var s = parseFloat($(this).attr("data-saldo"));
         if (!isNaN(s) && s < -0.005) { total += -s; n++; }
+        var sh = parseFloat($(this).attr("data-saldo-hoje"));
+        if (!isNaN(sh) && sh < -0.005) hoje += -sh;
       });
       $("#pg-total-valor").text("R$ " + moeda(Math.round(total * 100) / 100));
       $("#pg-total-n").text(n + " pessoa(s) em débito");
+      $("#pg-total-hoje").text("R$ " + moeda(Math.round(hoje * 100) / 100));
+    }
+    // O SALDO DE HOJE DA LINHA DA PESSOA (14/12/2026): aprovar um informe, e desfazer a aprovação, mudam o saldo de hoje, e a
+    // coluna acompanha; o do dia da lista segue como estava (o informe pode ser de outro dia).
+    function guardaHoje(lf, r) {
+      if (!MOSTRA_HOJE || !lf.length || r.saldo_hoje === undefined) return;
+      lf.attr("data-saldo-hoje", r.saldo_hoje === null ? "" : String(r.saldo_hoje));
+      lf.find(".pg-saldo-hoje").text(r.saldo_hoje_txt || "").toggleClass("text-danger", r.saldo_hoje !== null && r.saldo_hoje < -0.005);
+      recalculaTotal();
     }
     function guardaSaldo(f, r) {
       f.attr("data-saldo", (r.saldo === null || r.saldo === undefined) ? "" : String(r.saldo));
+      if (r.saldo_hoje !== undefined) f.attr("data-saldo-hoje", r.saldo_hoje === null ? "" : String(r.saldo_hoje));
       recalculaTotal();
     }
 
@@ -1281,7 +1322,8 @@
       caixa.append(" ");
       $("<strong>").text(f.find(".pg-nome a").first().text()).appendTo(caixa);
       caixa.append(document.createTextNode(": registrado R$ " + r.valor_txt + " para " + r.destino_txt
-        + ", em " + r.dt_txt + ". Saldo em " + (r.saldo_dt || DATA_REF) + ": " + r.saldo_txt + ". "));
+        + ", em " + r.dt_txt + ". Saldo em " + (r.saldo_dt || DATA_REF) + ": " + r.saldo_txt + ". "
+        + (MOSTRA_HOJE && r.saldo_hoje_txt ? "Saldo hoje: " + r.saldo_hoje_txt + ". " : "")));
       if (r.comprovante_pin) {   // o comprovante anexado: a cópia espera a passada de madrugada
         caixa.append(document.createTextNode("Comprovante: vai para o Drive automaticamente de madrugada · "));
         $("<a>").attr("href", "comprovante_ver.php?pin=" + encodeURIComponent(r.comprovante_pin)).attr("target", "_blank")
@@ -1434,6 +1476,8 @@
           }
           f.removeClass("pg-feito").attr("data-deve", r.deve ? "1" : "0");
           f.find(".pg-saldo").text(r.saldo_txt).toggleClass("text-danger", !!r.deve);
+          f.find(".pg-saldo-hoje").text(r.saldo_hoje_txt || "")
+           .toggleClass("text-danger", r.saldo_hoje !== null && r.saldo_hoje !== undefined && r.saldo_hoje < -0.005);
           trava(f, false);
           f.children(".pg-resumo").prop("hidden", false);
           abreFormulario(f, false);   // com os valores, para corrigir e registrar de novo
@@ -1565,6 +1609,7 @@
       setTimeout(function () { desfazer.remove(); }, Math.max(0, r.desfazer_em - 10) * 1000);
 
       var lf = linhaDaLista(f);
+      guardaHoje(lf, r);
       if (lf.length) {
         lf.attr("data-sugerido", lf.find(".pg-valor").val());
         lf.find(".pg-valor").val("");
@@ -1596,6 +1641,7 @@
           f.children(".pa-principal, .pa-info, .pa-detalhes").prop("hidden", false);
           retornoAviso(f, "Aprovação desfeita: o informe voltou a esperar, e nada ficou registrado.", "text-muted");
           var lf = linhaDaLista(f);
+          guardaHoje(lf, r);
           if (lf.length && lf.attr("data-sugerido") !== undefined) {
             lf.find(".pg-valor").val(lf.attr("data-sugerido"));
             lf.removeAttr("data-sugerido");

@@ -121,6 +121,12 @@ function formulario_de_informar($anexa, $destinos = null, $confirma = array())
 	  <div class="form-group">
 	    <div class="col-sm-offset-2 col-sm-8">
 	      <button type="submit" class="btn btn-success" id="ip-enviar" data-enviando="Enviando…"<?php echo($sem_destinos ? ' disabled' : ''); ?>><i class="glyphicon glyphicon-send"></i> Informar</button>
+<?php     // a pergunta quando já há outro informe aguardando (14/12/2026): o script a abre, com o texto que o servidor manda ?>
+	      <div id="ip-pergunta" class="alert alert-warning" aria-live="polite" style="margin:10px 0 0;" hidden>
+	        <p class="ip-pergunta-texto" style="margin-bottom:8px;"></p>
+	        <button type="button" class="btn btn-primary btn-sm ip-outro-sim">Sim, é outro</button>
+	        <button type="button" class="btn btn-default btn-sm ip-outro-nao">Não</button>
+	      </div>
 	      <p id="ip-retorno" class="text-danger" aria-live="polite" style="margin-top:8px;"></p>
 	    </div>
 	  </div>
@@ -179,7 +185,7 @@ function lista_de_avisos($avisos)
 
 
 // A FAIXA DO SALDO: os avisos que pedem atenção (avisos_que_pedem_atencao()), logo abaixo do saldo, que eles explicam.
-// Vazia, não aparece. O AGUARDANDO vem num quadro azul com o título "Aguardando confirmação" e, uma vez só, a frase de que
+// Vazia, não aparece. O AGUARDANDO vem num quadro azul com o título "Aguardando verificação" e, uma vez só, a frase de que
 // ainda não entra no saldo (13/12/2026, o feedback de uma cestante: na linha pequena de antes, quem acabava de informar não
 // via que o informe tinha chegado); o cancelar fica nele, e o retorno do cancelar também. Os outros seguem na faixa de
 // antes, um por linha, com o estado na frase de linha_do_aviso_do_cestante() e a cor do que pede leitura: amarelo no
@@ -204,7 +210,7 @@ function faixa_de_avisos($avisos)
 	if ($aguardando)
 	{
 		echo("\t<div id=\"ip-aguardando\" class=\"alert alert-info hidden-print\">\n"
-		   . "\t  <strong>Aguardando confirmação</strong>\n");
+		   . "\t  <strong>Aguardando verificação</strong>\n");
 		foreach ($aguardando as $aviso)
 		{
 			$linha = "<strong>R$ " . h(formata_moeda($aviso['valor'])) . "</strong> de " . h(date('d/m', strtotime($aviso['dt'])));
@@ -288,6 +294,28 @@ function script_do_informar()
       location.href = location.pathname;
     }
 
+    // A PERGUNTA DO INFORME QUE PODE SER REPETIDO (14/12/2026): com outro informe aguardando, o servidor não grava e
+    // pergunta. "Sim, é outro" reenvia o mesmo envio (com o mesmo comprovante) dizendo que é outro; "Não" solta o botão sem
+    // enviar nada. O botão Informar fica travado enquanto a pergunta está aberta.
+    function pergunta(texto, dados, botao, retorno) {
+      var caixa = $("#ip-pergunta");
+      if (botao.data("rotulo")) botao.html(botao.data("rotulo"));   // nada está sendo enviado: diz Informar, ainda travado
+      caixa.find(".ip-pergunta-texto").text(texto);
+      caixa.prop("hidden", false);
+      caixa.find(".ip-outro-nao").off("click").on("click", function () {
+        caixa.prop("hidden", true);
+        retorno.text("Nada foi enviado. Se o informe anterior está errado, cancele-o no quadro \u201cAguardando verificação\u201d, "
+          + "mais abaixo, e informe de novo.");
+        solta(botao);
+      });
+      caixa.find(".ip-outro-sim").off("click").on("click", function () {
+        caixa.prop("hidden", true);
+        if (botao.attr("data-enviando")) botao.text(botao.attr("data-enviando"));
+        dados.outro = true;
+        envia(dados, botao, retorno);
+      }).focus();
+    }
+
     // Quem chama já travou o botão. O valor vazio também vai: quem confere o valor é o servidor.
     function envia(dados, botao, retorno) {
       $.ajax({ url: "informar_pagamento.php", type: "POST", dataType: "json",
@@ -298,6 +326,7 @@ function script_do_informar()
             else location.reload();
             return;
           }
+          if (r && r.pergunta && dados.o_que === "informar") { pergunta(r.mensagem, dados, botao, retorno); return; }
           retorno.text(r && r.mensagem ? r.mensagem : SESSAO);
           solta(botao);
         })
