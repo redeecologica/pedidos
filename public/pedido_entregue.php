@@ -1,5 +1,6 @@
 <?php  
   require  "common.inc.php"; 
+  require_once(__DIR__ . "/taxa_nucleo.inc.php"); // a taxa da Rede e o acréscimo do núcleo
 		
   $ped_id =  request_get("ped_id","");
   $ped_id_bd = prep_para_bd($ped_id);
@@ -17,6 +18,8 @@
 
 			$sql = "SELECT  usr_nome_curto, ped_usr, ped_usr_associado, usr_nome_completo, usr_contatos, prodt_nome, ";
 			$sql.= "nuc_nome_curto, nuc_id, ped_fechado, ped_cha, DATE_FORMAT(ped_dt_atualizacao,'%d/%m/%Y %H:%i') ped_dt_atualizacao, FORMAT(cha_taxa_percentual,2) as cha_taxa_percentual, ";
+			// a taxa crua e o que decide o acréscimo do núcleo (taxa_nucleo.inc.php)
+			$sql.= "cha_taxa_percentual cha_taxa_bruta, cha_dt_min, cha_aplica_taxa_nucleo, ped_nuc, ";
 			$sql.= "DATE_FORMAT(cha_dt_entrega,'%d/%m/%Y') cha_dt_entrega, DATE_FORMAT(cha_dt_max,'%d/%m/%Y %H:%i') cha_dt_max  FROM pedidos ";
 			$sql.= "LEFT JOIN usuarios ON ped_usr = usr_id ";	
 			$sql.= "LEFT JOIN nucleos ON ped_nuc = nuc_id ";	
@@ -40,6 +43,12 @@
 			$cha_dt_entrega = $row["cha_dt_entrega"]; 
 			$cha_dt_max = $row["cha_dt_max"];
 			$cha_taxa_percentual = $row["cha_taxa_percentual"];		
+			// as taxas de um associado deste núcleo nesta chamada (informativas para quem não é)
+			$hist_taxas = historico_de_taxas_dos_nucleos();
+			$taxas_pedido = ($hist_taxas === null) ? null : taxas_do_pedido(
+				array("cha_taxa_percentual" => $row["cha_taxa_bruta"], "cha_aplica_taxa_nucleo" => $row["cha_aplica_taxa_nucleo"],
+				      "cha_dt_min" => $row["cha_dt_min"]),
+				$row["ped_nuc"], "1", $hist_taxas);
 			$ped_cha = $row["ped_cha"]; // serve como parametro  
 			$ped_usr = $row["ped_usr"]; // serve como parametro 			
 			
@@ -169,14 +178,26 @@
           	 <td colspan="6"><div align="right"><?php echo($ped_usr_associado==1 ? $texto_indicador_categoria_preco : "") ; ?> TOTAL se associado: </div></td> 
              <td><?php echo(formata_moeda($total_associado));?></td>
            </tr>
+<?php if (!isset($taxas_pedido) || $taxas_pedido === null) { ?>
            <tr>
-          	 <td colspan="6"><div align="right">taxa de <?php echo($cha_taxa_percentual) * 100; ?>% para associado</div></td> 
-             <td><?php echo(formata_moeda($total_associado*$cha_taxa_percentual));?></td>
+          	 <td colspan="7"><div class="alert alert-danger" style="margin:0">Não foi possível calcular a taxa do núcleo.</div></td>
+           </tr>
+<?php } else {
+           // a mesma conta do débito: o entregue arredondado, mais a taxa inteira arredondada
+           // uma vez; com acréscimo, a da Rede e a do núcleo em linhas separadas
+           $base_taxa    = round($total_associado, 2);
+           $valores_taxa = valores_da_taxa($base_taxa, $taxas_pedido);
+           foreach (linhas_da_taxa($base_taxa, $taxas_pedido) as $linha_taxa) { ?>
+           <tr>
+          	 <td colspan="6"><div align="right"><?php echo(h($linha_taxa['texto'])); ?></div></td> 
+             <td><?php echo(formata_moeda($linha_taxa['valor']));?></td>
            </tr>    
+<?php      } ?>
 			<tr>
           	 <th colspan="6"><div align="right">TOTAL FINAL</div></th> 
-             <th>R$ <?php echo(formata_moeda($ped_usr_associado==1 ? $total_associado*(1+$cha_taxa_percentual) : $total_nao_associado ));?></th>
+             <th>R$ <?php echo(formata_moeda($ped_usr_associado==1 ? round($base_taxa + $valores_taxa['total'], 2) : $total_nao_associado ));?></th>
            </tr>
+<?php } ?>
 		   
 
           

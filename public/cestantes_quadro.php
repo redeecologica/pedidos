@@ -1,5 +1,6 @@
 <?php  
   require  "common.inc.php"; 
+  require_once(__DIR__ . "/taxa_nucleo.inc.php"); // a taxa da Rede e o acréscimo do núcleo
   verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO] || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS]);  
   top();
  
@@ -354,6 +355,7 @@ if($nuc_id!=-1) //checar parametros; data inicial e final
 
 		/*primeiro: pegar lista de chamadas pertinentes*/
 		$sql="SELECT usr_nome_curto, usr_nome_completo, ped_usr, ped_usr_associado, ped_id, cha_id, cha_taxa_percentual, ";
+		$sql.="ped_nuc, cha_dt_min, cha_aplica_taxa_nucleo, "; // o que decide o acréscimo do núcleo
 		$sql.="REPLACE(FORMAT(IF(ped_usr_associado='0', SUM(prod_valor_venda_margem * pedprod_quantidade),SUM(prod_valor_venda * pedprod_quantidade)),2),',','') AS valor_pedido, ";
 		$sql.="REPLACE(FORMAT(IF(ped_usr_associado='0', SUM(prod_valor_venda_margem * pedprod_entregue),SUM(prod_valor_venda * pedprod_entregue)),2),',','') AS valor_entregue, ";
 		$sql.="REPLACE(FORMAT(IF(ped_usr_associado='0', SUM(prod_valor_venda_margem * (pedprod_entregue - pedprod_quantidade)),SUM(prod_valor_venda * (pedprod_entregue - pedprod_quantidade)) ),2),',','') AS valor_extra ";
@@ -378,6 +380,15 @@ if($nuc_id!=-1) //checar parametros; data inicial e final
 			{	
 				$chamadas_pedidos[$row["ped_usr"]][$row["cha_id"]] = $row;
 			}
+		}
+		// O acréscimo do núcleo (taxa_nucleo.inc.php) entra na taxa de cada célula, pelo núcleo do
+		// pedido. Histórico ilegível: o quadro sai sem números, com o aviso, e nunca com a taxa
+		// pela metade.
+		$hist_taxas = historico_de_taxas_dos_nucleos();
+		if ($hist_taxas === null)
+		{
+			$chamadas_pedidos = array();
+			echo('<div class="alert alert-danger">Não foi possível calcular a taxa do núcleo.</div>');
 		}
 			
 
@@ -493,7 +504,10 @@ if($nuc_id!=-1) //checar parametros; data inicial e final
 							 									
 									if(isset($chamadas_pedidos[$row["usr_id"]][$chamada["cha_id"]]["valor_entregue"]))
 									{
-										$valor_taxa = $chamadas_pedidos[$row["usr_id"]][$chamada["cha_id"]]["ped_usr_associado"] =='0'? '0.0' : $chamadas_pedidos[$row["usr_id"]][$chamada["cha_id"]]["valor_entregue"] * $chamadas_pedidos[$row["usr_id"]][$chamada["cha_id"]]["cha_taxa_percentual"];
+										// a taxa inteira, como no débito: a da chamada e o acréscimo do núcleo do pedido
+										$cp_taxa = $chamadas_pedidos[$row["usr_id"]][$chamada["cha_id"]];
+										$valor_taxa = valores_da_taxa((float)$cp_taxa["valor_entregue"],
+										    taxas_do_pedido($cp_taxa, $cp_taxa["ped_nuc"], $cp_taxa["ped_usr_associado"], $hist_taxas))['total'];
 										$valor_taxa = round($valor_taxa,2);
 
 										 echo("<td class='alterna_visivel_chamada'>");					 

@@ -1,5 +1,6 @@
-<?php  
-  require  "common.inc.php"; 
+<?php
+  require  "common.inc.php";
+  require_once(__DIR__ . "/financeiro.inc.php");   // pode_ver_financas_da_rede()
   verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO] || $_SESSION[PAP_RESP_MUTIRAO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR] || $_SESSION[PAP_ACOMPANHA_RELATORIOS]  || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS]);  
   top();
 ?>
@@ -119,9 +120,12 @@
 	if($cha_ano!=-1)	$sql.= " AND year(cha_dt_entrega) = " . prep_para_bd($cha_ano) .  " ";		
     $sql.= "ORDER BY cha_dt_entrega_original DESC, prodt_nome, cha_dt_max DESC LIMIT " . intval($cha_maximo);
     $res = executa_sql($sql);
+    // O link de finanças da coluna Funcionalidades é de quem cuida das finanças da Rede
+    // (Responsável Finanças e Administrador), e só aparece para essas pessoas.
+    $ve_financas = pode_ver_financas_da_rede();
     if($res)
     {
-	 	  
+
 	  $contador=1;
       while ($row = mysqli_fetch_array($res,MYSQLI_ASSOC)) 
       {				
@@ -162,8 +166,18 @@
                 <td><a href="rel_previsao_pagamento.php?cha_id=<?php echo(h($row['cha_id']));?>">consolidado</a> ou <a href="rel_previsao_pagamento_detalhado.php?cha_id=<?php echo(h($row['cha_id']));?>">detalhado</a> </td>
                 
                 <td>
-                  <a href="entrega_nucleos_consolidado.php?cha_id=<?php echo(h($row['cha_id']));?>">módulo entrega</a><br>
-                  <a href="financas_prazo.php?action=1&cha_id=<?php echo(h($row['cha_id']));?>">prazo finanças</a>
+                  <a href="entrega_nucleos_consolidado.php?cha_id=<?php echo(h($row['cha_id']));?>">módulo entrega</a>
+                  <?php
+                    // A COLUNA SERVE PARA CHEGAR, PELA CHAMADA, ÀS TELAS QUE PEDEM O ID DELA —
+                    // inclusive nas chamadas antigas, que já não aparecem entre as da caixa de
+                    // seleção daquelas telas (a Confirmação acrescenta à caixa a chamada que chega
+                    // pelo endereço). Até 05/12/2026 o link de finanças era "prazo finanças", da
+                    // tela antiga de prazo; ela saiu, e a tela de finanças que pede a chamada é a
+                    // Confirmação Recebido dos Produtores.
+                    if ($ve_financas) {
+                  ?><br>
+                  <a href="recebimento.php?action=0&amp;recebimento=final&amp;cha_id=<?php echo(h($row['cha_id']));?>">módulo finanças</a>
+                  <?php } ?>
                 </td>             
 
                                 

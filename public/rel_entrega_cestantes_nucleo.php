@@ -1,5 +1,6 @@
 <?php  
   require  "common.inc.php"; 
+  require_once(__DIR__ . "/taxa_nucleo.inc.php"); // a taxa da Rede e o acréscimo do núcleo
   verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO] || $_SESSION[PAP_ACOMPANHA_RELATORIOS]  || $_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS]);
     
   top();
@@ -146,13 +147,17 @@ else
 {
 	
 	
- // obtem valor taxa percentual da chamada
- $sql = "SELECT FORMAT(cha_taxa_percentual,2) as cha_taxa_percentual ";
+ // a taxa da chamada, crua, e o que decide o acréscimo do núcleo (taxa_nucleo.inc.php)
+ $sql = "SELECT cha_taxa_percentual, cha_aplica_taxa_nucleo, cha_dt_min ";
  $sql.= "FROM chamadas ";
  $sql.= "WHERE cha_id = " . prep_para_bd($cha_id);
  $res = executa_sql($sql);
- $row = mysqli_fetch_array($res,MYSQLI_ASSOC);
- $cha_taxa_percentual = $row["cha_taxa_percentual"];
+ $cha_tx = $res ? mysqli_fetch_array($res,MYSQLI_ASSOC) : null;
+ $cha_taxa_percentual = $cha_tx ? $cha_tx["cha_taxa_percentual"] : 0;
+ // O relatório é de um núcleo só (filtra ped_nuc), então o acréscimo é um só na tela. As
+ // taxas de cada cestante saem da mesma função do débito, e o Total Final bate com ele.
+ $hist_taxas  = historico_de_taxas_dos_nucleos();
+ $taxas_assoc = ($hist_taxas === null || !$cha_tx) ? null : taxas_do_pedido($cha_tx, $nuc_id, '1', $hist_taxas);
 
 
 
@@ -582,20 +587,30 @@ $res = executa_sql($sql);
                       
            </tr>
 
+<?php if ($taxas_assoc === null) { ?>
            <tr>
-            <th colspan="4" style="text-align:right">taxa de <?php echo($cha_taxa_percentual) * 100; ?>% para associado</th>
+            <th colspan="4" style="text-align:right" class="text-danger">Não foi possível calcular a taxa do núcleo.</th>
+           </tr>
+<?php } else { ?>
+           <tr>
+            <th colspan="4" style="text-align:right"><?php echo(h(rotulo_da_taxa($taxas_assoc))); ?></th>
 				  <?php
 				  $total=0.0;
 				  $total_entregue=0.0;
+				  $taxa_pedido_de   = array();
+				  $taxa_entregue_de = array();
                    for ($i = 0; $i < count($cestante_nome); $i++)
                    {
-					   $valor_taxa = $cestante_associado[$i] ? $cha_taxa_percentual : 0;
-					   $total+=round($cestante_valor[$i]*$valor_taxa,2);
-					   $total_entregue+=round($cestante_valor_entregue[$i]*$valor_taxa,2);
+					   // a taxa inteira de cada cestante, como no débito: não associado, zero
+					   $tx_i = taxas_do_pedido($cha_tx, $nuc_id, $cestante_associado[$i], $hist_taxas);
+					   $taxa_pedido_de[$i]   = valores_da_taxa(round($cestante_valor[$i], 2), $tx_i)['total'];
+					   $taxa_entregue_de[$i] = valores_da_taxa(round($cestante_valor_entregue[$i], 2), $tx_i)['total'];
+					   $total+=$taxa_pedido_de[$i];
+					   $total_entregue+=$taxa_entregue_de[$i];
 					   
-                       echo("<td colspan='2'> R$ " . formata_moeda($cestante_valor[$i]*$valor_taxa) .  "</td>");
-					   echo("<td colspan='2'> R$ " . formata_moeda(($cestante_valor_entregue[$i] - $cestante_valor[$i])*$valor_taxa) .  "</td>");	
-					   echo("<td colspan='2'> R$ " . formata_moeda($cestante_valor_entregue[$i]*$valor_taxa) .  "</td>");
+                       echo("<td colspan='2'> R$ " . formata_moeda($taxa_pedido_de[$i]) .  "</td>");
+					   echo("<td colspan='2'> R$ " . formata_moeda($taxa_entregue_de[$i] - $taxa_pedido_de[$i]) .  "</td>");	
+					   echo("<td colspan='2'> R$ " . formata_moeda($taxa_entregue_de[$i]) .  "</td>");
 				
                    }                                            
                    ?>                  
@@ -616,8 +631,9 @@ $res = executa_sql($sql);
 				  $total_entregue=0.0;
                    for ($i = 0; $i < count($cestante_nome); $i++)
                    {	
-				   	$valor_final = $cestante_associado[$i] ? round($cestante_valor[$i]*(1+$cha_taxa_percentual ),2): $cestante_valor[$i];
-				   	$valor_final_entregue = $cestante_associado[$i] ? round($cestante_valor_entregue[$i]*(1+$cha_taxa_percentual ),2): $cestante_valor_entregue[$i];					
+				   	// o valor arredondado mais a taxa inteira: a mesma soma do débito do cestante
+				   	$valor_final = round(round($cestante_valor[$i], 2) + $taxa_pedido_de[$i], 2);
+				   	$valor_final_entregue = round(round($cestante_valor_entregue[$i], 2) + $taxa_entregue_de[$i], 2);					
 					$total+=$valor_final;
 					$total_entregue+=$valor_final_entregue;
                         echo("<th colspan='2' align='center'> R$ " . formata_moeda($valor_final) .  "</th>");	
@@ -635,6 +651,7 @@ $res = executa_sql($sql);
                           
             
            </tr>
+<?php } ?>
 
           </tbody>
 		  </table>

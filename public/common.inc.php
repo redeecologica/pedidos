@@ -25,6 +25,7 @@ define('PAP_ACOMPANHA_PRODUTOR',"Acompanhamento de Produtor");
 define('PAP_ACOMPANHA_RELATORIOS',"Acompanhamento Relatórios");
 define('PAP_RESP_ENTREGA',"Responsável Entrega");
 define('PAP_RESP_FINANCAS',"Responsável Finanças");
+define('PAP_RESP_FINANCAS_NUCLEO',"Responsável Finanças do Núcleo");   // o nome é o da tabela papeis, byte a byte
  
 
 define('ACAO_EXIBIR_LEITURA',0);
@@ -233,6 +234,23 @@ function prep_para_html($texto)
 // escapa texto para saída segura em HTML (uso: echo(h($row['campo'])) )
 function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
+
+// O NÚCLEO CUJAS FINANÇAS A SESSÃO CUIDA: o da pessoa, quando ela tem o papel Responsável
+// Finanças do Núcleo; 0 quando não tem, quando não há usuário na sessão ou quando o núcleo da
+// sessão não é um inteiro positivo. NÃO passa pelo Beta Tester: o papel abre sozinho as finanças
+// do próprio núcleo. Sessão aberta antes de o papel existir não tem a chave, daí o empty().
+// Mora aqui, e não em financeiro.inc.php, porque a Taxa do núcleo também pergunta, e aquela tela
+// não carrega o módulo financeiro.
+function nucleo_das_financas_da_sessao()
+{
+	if (empty($_SESSION['usr.id']) || empty($_SESSION[PAP_RESP_FINANCAS_NUCLEO])) return 0;
+	if (!isset($_SESSION['usr.nuc'])) return 0;
+	$nuc = $_SESSION['usr.nuc'];
+	if (!is_string($nuc) && !is_int($nuc)) return 0;
+	if (!ctype_digit((string)$nuc) || (int)$nuc <= 0) return 0;
+	return (int)$nuc;
+}
+
 // --- senhas: hash bcrypt + verificação com fallback para o hash legado (crypt) ---
 function hash_senha($pw) { return password_hash($pw, PASSWORD_DEFAULT); }
 
@@ -267,12 +285,82 @@ function limpa_tentativas_login($email)
 	executa_sql("DELETE FROM login_tentativas WHERE tent_email = " . prep_para_bd($email));
 }
 
-function adiciona_popover_descricao($titulo,$texto)
+// $lado escolhe para onde o balão abre. Sem ele, o Bootstrap abre à direita, e um (i) encostado
+// na margem esquerda, no celular, sairia da tela; para baixo, o balão é mantido dentro da largura.
+// Só os quatro lados do Bootstrap passam: o valor vai cru para dentro do atributo.
+// $no_corpo: o balão é desenhado no corpo da página, e não ao lado do ícone. Serve para ícone dentro
+// de título de coluna fixo (position: sticky): ali o balão ficava preso na célula, estreito e fora
+// do lugar, piscando por cima do próprio ícone.
+function adiciona_popover_descricao($titulo,$texto,$lado=null,$no_corpo=false)
 {
 	if(isset($texto) && $texto!="")
 	{
-		echo(" <span class='btn-popover' data-content='" .  prep_para_html($texto) . "' data-html='true' data-title='" . $titulo . "' data-trigger='hover'><i class='glyphicon glyphicon-info-sign'></i></span>");
-	}	
+		$posicao = in_array($lado, array('top', 'bottom', 'left', 'right'), true) ? " data-placement='" . $lado . "'" : "";
+		$corpo   = ($no_corpo === true) ? " data-container='body'" : "";
+		echo(" <span class='btn-popover' data-content='" .  prep_para_html($texto) . "' data-html='true' data-title='" . $titulo . "' data-trigger='hover'" . $posicao . $corpo . "><i class='glyphicon glyphicon-info-sign'></i></span>");
+	}
+}
+
+// QUADRO RECOLHÍVEL: o formulário de lançamento que se recolhe pelo título (Caixa do núcleo, Despesas
+// da Rede), para quem vem só conferir a lista não rolar por cima dele. Abre como ficou da última vez
+// NESTE APARELHO, guardado no navegador com uma chave por tela; na primeira vez, fechado. O HTML sai
+// ABERTO, e o script de fecha_quadro_recolhivel(), logo depois do quadro, o fecha antes de a tela
+// aparecer: sem JavaScript, nada fica escondido. $forca_aberto abre de qualquer jeito (o rascunho de
+// uma gravação que falhou: nada do que foi digitado pode ficar escondido) e não mexe na escolha
+// guardada. $selo, quando há, sai logo depois do título, num label azul (o "novo" do Informar
+// pagamento). O conteúdo vai entre as duas funções; $id é o do corpo, o mesmo nas duas.
+function abre_quadro_recolhivel($id, $chave, $titulo, $explica = '', $forca_aberto = false, $selo = '')
+{
+	// A faixa inteira do título é o botão (cobre o respiro do panel-heading). O contorno de foco fica
+	// para quem navega pelo teclado: depois de um clique, o a:focus do Bootstrap 3 desenharia um
+	// retângulo azul em volta da faixa toda.
+	echo("<style>\n"
+	   . "  .quadro-recolhivel-titulo { display:block; margin:-10px -15px; padding:10px 15px; color:inherit; text-decoration:none; }\n"
+	   . "  .quadro-recolhivel-titulo:hover, .quadro-recolhivel-titulo:focus { color:inherit; text-decoration:none; }\n"
+	   . "  .quadro-recolhivel-titulo:focus:not(:focus-visible) { outline:none; }\n"
+	   . "</style>\n");
+	echo("<div class=\"panel panel-default quadro-recolhivel\">\n"
+	   . "  <div class=\"panel-heading\">\n"
+	   . "    <a href=\"#" . h($id) . "\" id=\"" . h($id) . "-titulo\" class=\"quadro-recolhivel-titulo\" data-toggle=\"collapse\""
+	   . " role=\"button\" aria-controls=\"" . h($id) . "\" aria-expanded=\"true\">"
+	   . "<i class=\"glyphicon glyphicon-chevron-down\"></i> " . h($titulo)
+	   . ($selo !== '' ? " <span class=\"label label-primary\">" . h($selo) . "</span>" : "")
+	   . ($explica !== '' ? " <small class=\"text-muted\">" . h($explica) . "</small>" : "") . "</a>\n"
+	   . "  </div>\n"
+	   . "  <div id=\"" . h($id) . "\" class=\"panel-collapse collapse in\" data-chave=\"" . h($chave) . "\""
+	   . ($forca_aberto ? " data-forca-aberto=\"1\"" : "") . ">\n"
+	   . "  <div class=\"panel-body\">\n");
+}
+
+function fecha_quadro_recolhivel($id)
+{
+	echo("  </div>\n  </div>\n</div>\n");
+	// Abrir ou fechar pelo título grava a escolha; o quadro aberto à força não grava nada. Guardar
+	// pode falhar (janela anônima, armazenamento bloqueado): aí vale o padrão, fechado. Os eventos de
+	// um collapse de dentro do quadro sobem até o corpo, e por isso só valem os do próprio corpo.
+	$js_id = json_encode((string)$id, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+	echo("<script type=\"text/javascript\">\n"
+	   . "(function () {\n"
+	   . "  var corpo = document.getElementById(" . $js_id . ");\n"
+	   . "  if (!corpo) return;\n"
+	   . "  var titulo = document.getElementById(corpo.id + '-titulo');\n"
+	   . "  var chave  = corpo.getAttribute('data-chave');\n"
+	   . "  var aberto = corpo.getAttribute('data-forca-aberto') === '1';\n"
+	   . "  if (!aberto) { try { aberto = window.localStorage.getItem(chave) === 'aberto'; } catch (e) {} }\n"
+	   . "  function marca(sim) {\n"
+	   . "    var seta = titulo ? titulo.querySelector('.glyphicon') : null;\n"
+	   . "    if (seta) seta.className = 'glyphicon glyphicon-chevron-' + (sim ? 'down' : 'right');\n"
+	   . "    if (titulo) titulo.setAttribute('aria-expanded', sim ? 'true' : 'false');\n"
+	   . "  }\n"
+	   . "  function guarda(sim) { try { window.localStorage.setItem(chave, sim ? 'aberto' : 'fechado'); } catch (e) {} }\n"
+	   . "  if (!aberto) corpo.classList.remove('in');\n"
+	   . "  marca(aberto);\n"
+	   . "  if (window.jQuery) window.jQuery(function ($) {\n"
+	   . "    $(corpo).on('show.bs.collapse', function (e) { if (e.target !== corpo) return; marca(true);  guarda(true); })\n"
+	   . "            .on('hide.bs.collapse', function (e) { if (e.target !== corpo) return; marca(false); guarda(false); });\n"
+	   . "  });\n"
+	   . "})();\n"
+	   . "</script>\n");
 }
 
 	

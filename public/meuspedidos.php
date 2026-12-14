@@ -4,7 +4,27 @@
   top();
   
   campanha_atualizacao_cadastro();
-  
+
+  // O SALDO DO DIA (09/12/2026): quem vê o próprio Saldo encontra aqui o número de hoje e o caminho para o extrato. A
+  // conta é a da tela do Saldo (extrato_do_cestante() e resumo_do_extrato()); consulta que não roda não vira número,
+  // e fica só o caminho. E os informes aguardando verificação (13/12/2026, o feedback de uma cestante: depois de informar,
+  // aqui seguia só o débito). Desde 14/12/2026, a pedido da coordenação: sem a marca de teste no número (o Saldo explica) e
+  // com o link só "Ver extrato".
+  require_once(__DIR__ . "/financeiro.inc.php");
+  if (pode_ver_o_proprio_saldo())
+  {
+    $texto_saldo = texto_do_saldo_do_dia(resumo_do_extrato(extrato_do_cestante($_SESSION['usr.id'])));
+    $texto_informes = texto_dos_informes_aguardando(informes_aguardando_do_cestante($_SESSION['usr.id']));
+?>
+    <div class="well well-sm hidden-print" id="saldo-do-dia">
+<?php if ($texto_saldo !== null) { ?>
+      Seu saldo hoje: <strong><?php echo(h($texto_saldo)); ?></strong><?php if ($texto_informes !== '') { ?> · <i class="glyphicon glyphicon-time" aria-hidden="true"></i> <?php echo(h($texto_informes)); ?><?php } ?> · <a href="conta_cestante.php">Ver extrato</a>
+<?php } else { ?>
+      Consulte o seu saldo: <a href="conta_cestante.php">Ver extrato</a>
+<?php } ?>
+    </div>
+<?php
+  }
 ?>
 
 

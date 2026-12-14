@@ -231,7 +231,9 @@ function verificaDatas(){
 
 $(function() {
         // Add Confirmation dialogs for operation
-        $("confirm-delete").on('click', function(event) {
+        // Seletor de CLASSE (com o ponto): sem ele a confirmação nunca ligava, e "Remover" papel,
+        // "Gerar Pedidos" da Associação e a exclusão de textos agiam sem perguntar.
+        $(".confirm-delete").on('click', function(event) {
             return confirm('Confirma a operação ?');
         });
 });

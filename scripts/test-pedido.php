@@ -53,6 +53,8 @@ set_error_handler(function ($no, $str, $file, $line) use (&$avisos) {
 require "/var/www/html/common.inc.php";
 require "/var/www/html/lembrete.inc.php";
 require "/var/www/html/pedido.inc.php";
+// a regra do pedido de associação mora fora da página desde 28/11/2026
+if (file_exists("/var/www/html/associacao.inc.php")) require_once "/var/www/html/associacao.inc.php";
 restore_error_handler();
 
 echo "\nbootstrap em CLI\n";
@@ -333,6 +335,130 @@ $hist_vazio = historico_do_cestante($usr_novo, $PRODT_A, date('Y-m-d H:i:s', str
 verifica("cestante sem histórico devolve zero pedidos",
     $hist_vazio['pedidos'] === 0 && count($hist_vazio['quantidades']) === 0,
     var_export($hist_vazio, true));
+
+
+// ---------------------------------------------------------------------------
+echo "\npedido de associação\n";
+// ---------------------------------------------------------------------------
+// O "Gerar Pedidos" da associação dá a cada associado ativo o item do tipo de associação
+// e do tipo de núcleo dele. Meia em núcleo quinzenal e meia em núcleo mensal não tinham
+// regra: o pedido saía vazio e o item entrava na mão todo mês. A integral mensal para a
+// meia mensal é o que já se cobrava, e foi mantida pela coordenação.
+$tem_gerador = function_exists('gera_pedidos_associacao');
+verifica("a geração do pedido de associação é uma função", $tem_gerador);
+
+if ($tem_gerador)
+{
+    $prodt_assoc = valor_escalar("SELECT prodt_id FROM produtotipos WHERE prodt_nome LIKE 'Associa%' ORDER BY prodt_id LIMIT 1");
+    $cha_assoc = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES ($prodt_assoc, NOW() + INTERVAL 10 DAY, NOW(), NOW() + INTERVAL 5 DAY, 0, NOW() + INTERVAL 20 DAY)");
+
+    $nuc_do_tipo = function ($tipo) {
+        return valor_escalar("SELECT n.nuc_id FROM nucleos n JOIN nucleotipos t ON t.nuct_id = n.nuc_nuct
+                               WHERE t.nuct_nome = '$tipo' AND n.nuc_nome_completo NOT IN ('São João de Meriti','Caxias')
+                               ORDER BY n.nuc_id LIMIT 1");
+    };
+    $asso = function ($nome) { return valor_escalar("SELECT asso_id FROM associacaotipos WHERE asso_nome = '$nome'"); };
+    $associado = function ($apelido, $nuc, $asso_id) {
+        return insere("INSERT INTO usuarios (usr_nome_completo, usr_nome_curto, usr_email, usr_senha, usr_archive, usr_nuc, usr_associado, usr_asso)
+            VALUES ('Teste Associacao $apelido', '$apelido', 'teste-assoc-$apelido@dev.local', 'x', '0', $nuc, 1, $asso_id)");
+    };
+    $usr_mq = $associado('mq', $nuc_do_tipo('Quinzenal'), $asso('Meia'));
+    $usr_mm = $associado('mm', $nuc_do_tipo('Mensal'),    $asso('Meia'));
+    $usr_ms = $associado('ms', $nuc_do_tipo('Semanal'),   $asso('Meia'));
+    $usr_is = $associado('is', $nuc_do_tipo('Semanal'),   $asso('Integral'));
+
+    $resultado = gera_pedidos_associacao($cha_assoc);
+    $falhou = array();
+    foreach ((array)$resultado as $r) if (empty($r['ok'])) $falhou[] = $r['rotulo'];
+    verifica("o Gerar Pedidos roda todas as regras sem erro",
+        is_array($resultado) && count($resultado) > 0 && !count($falhou), implode(' | ', $falhou));
+
+    // os itens PEDIDOS de cada associado de teste nesta chamada: produto => quantidade
+    $itens = function ($usr) use ($cha_assoc) {
+        $out = array();
+        $res = executa_sql("SELECT pp.pedprod_prod, pp.pedprod_quantidade FROM pedidoprodutos pp
+                              JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                             WHERE p.ped_cha = $cha_assoc AND p.ped_usr = $usr AND pp.pedprod_quantidade > 0");
+        while ($res && ($l = mysqli_fetch_row($res))) $out[(int)$l[0]] = (float)$l[1];
+        return $out;
+    };
+    verifica("meia em núcleo quinzenal pede Núcleo quinzenal - meia associação",
+        $itens($usr_mq) === array(3974 => 1.0), json_encode($itens($usr_mq)));
+    verifica("meia em núcleo mensal pede Núcleo mensal - associação integral",
+        $itens($usr_mm) === array(1549 => 1.0), json_encode($itens($usr_mm)));
+    verifica("meia em núcleo semanal continua com a meia associação semanal",
+        $itens($usr_ms) === array(1546 => 1.0), json_encode($itens($usr_ms)));
+    verifica("integral em núcleo semanal continua com a associação integral semanal",
+        $itens($usr_is) === array(1544 => 1.0), json_encode($itens($usr_is)));
+    verifica("chamada que não é número não gera nada",
+        gera_pedidos_associacao('abc') === null && gera_pedidos_associacao('') === null);
+
+    // A ENTREGA JÁ SAI IGUAL AO PEDIDO: quem cuida da entrega só muda as exceções (1,25 e 1,40
+    // onde o núcleo cobra mais, zero para quem não paga, troca de produto). Entrega vazia não
+    // cobra, e o esquecimento deixava gente sem cobrança.
+    $entregas = function ($usr) use ($cha_assoc) {
+        $out = array();
+        $res = executa_sql("SELECT pp.pedprod_prod, pp.pedprod_entregue FROM pedidoprodutos pp
+                              JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                             WHERE p.ped_cha = $cha_assoc AND p.ped_usr = $usr");
+        while ($res && ($l = mysqli_fetch_row($res))) $out[(int)$l[0]] = ($l[1] === null) ? null : (float)$l[1];
+        return $out;
+    };
+    verifica("a entrega de cada item gerado já sai igual ao pedido",
+        $entregas($usr_mq) === array(3974 => 1.0) && $entregas($usr_mm) === array(1549 => 1.0)
+        && $entregas($usr_ms) === array(1546 => 1.0) && $entregas($usr_is) === array(1544 => 1.0),
+        json_encode(array($entregas($usr_mq), $entregas($usr_mm), $entregas($usr_ms), $entregas($usr_is))));
+
+    // GERAR DE NOVO não mexe na entrega de item que já existia: nem na digitada (1,25; 0) nem
+    // na vazia. Só item novo, como o de quem virou associado depois, sai com 1.
+    $muda_entrega = function ($usr, $prod, $valor) use ($cha_assoc) {
+        executa_sql("UPDATE pedidoprodutos pp JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                        SET pp.pedprod_entregue = $valor
+                      WHERE p.ped_cha = $cha_assoc AND p.ped_usr = $usr AND pp.pedprod_prod = $prod");
+    };
+    $muda_entrega($usr_is, 1544, '1.25');
+    $muda_entrega($usr_ms, 1546, '0');
+    $muda_entrega($usr_mm, 1549, 'NULL');
+    $usr_iq = $associado('iq', $nuc_do_tipo('Quinzenal'), $asso('Integral'));
+    $conta_itens = function () use ($cha_assoc) {
+        return (int)valor_escalar("SELECT COUNT(*) FROM pedidoprodutos pp JOIN pedidos p ON p.ped_id = pp.pedprod_ped
+                                    WHERE p.ped_cha = $cha_assoc");
+    };
+    $n_itens_antes = $conta_itens();
+
+    $resultado2 = gera_pedidos_associacao($cha_assoc);
+    $falhou2 = array();
+    foreach ((array)$resultado2 as $r) if (empty($r['ok'])) $falhou2[] = $r['rotulo'];
+    verifica("gerar de novo roda todas as regras sem erro",
+        is_array($resultado2) && count($resultado2) > 0 && !count($falhou2), implode(' | ', $falhou2));
+    verifica("gerar de novo não mexe na entrega digitada nem na vazia",
+        $entregas($usr_is) === array(1544 => 1.25) && $entregas($usr_ms) === array(1546 => 0.0)
+        && $entregas($usr_mm) === array(1549 => null) && $entregas($usr_mq) === array(3974 => 1.0),
+        json_encode(array($entregas($usr_is), $entregas($usr_ms), $entregas($usr_mm), $entregas($usr_mq))));
+    verifica("quem virou associado depois sai com a entrega igual ao pedido",
+        $itens($usr_iq) === array(1547 => 1.0) && $entregas($usr_iq) === array(1547 => 1.0),
+        json_encode(array($itens($usr_iq), $entregas($usr_iq))));
+    verifica("gerar de novo só acrescenta o item de quem virou associado depois",
+        $conta_itens() === $n_itens_antes + 1, $n_itens_antes . ' -> ' . $conta_itens());
+
+    // PRAZO VENCIDO NÃO GERA. Com a entrega preenchida, gerar numa chamada antiga ou já
+    // fechada criaria cobrança num mês fechado, que a tela de entrega não deixa mais corrigir
+    // (ela recusa gravar depois do prazo). Chamada sem prazo continua gerando.
+    $cha_vencida = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES ($prodt_assoc, NOW() - INTERVAL 20 DAY, NOW() - INTERVAL 30 DAY, NOW() - INTERVAL 25 DAY, 0, NOW() - INTERVAL 1 DAY)");
+    verifica("chamada com o prazo vencido não gera pedido nenhum",
+        gera_pedidos_associacao($cha_vencida) === null
+        && (int)valor_escalar("SELECT COUNT(*) FROM pedidos WHERE ped_cha = $cha_vencida") === 0,
+        "pedidos criados: " . valor_escalar("SELECT COUNT(*) FROM pedidos WHERE ped_cha = $cha_vencida"));
+    $cha_sem_prazo = insere("INSERT INTO chamadas (cha_prodt, cha_dt_entrega, cha_dt_min, cha_dt_max, cha_taxa_percentual, cha_dt_prazo_contabil)
+        VALUES ($prodt_assoc, NOW() + INTERVAL 10 DAY, NOW(), NOW() + INTERVAL 5 DAY, 0, NULL)");
+    $resultado_sem_prazo = gera_pedidos_associacao($cha_sem_prazo);
+    verifica("chamada sem prazo continua gerando",
+        is_array($resultado_sem_prazo) && $itens($usr_is) !== array()
+        && (int)valor_escalar("SELECT COUNT(*) FROM pedidos WHERE ped_cha = $cha_sem_prazo AND ped_usr = $usr_is") === 1);
+    verifica("chamada que não existe não gera nada", gera_pedidos_associacao(999999999) === null);
+}
 
 mysqli_rollback($conn_link);
 

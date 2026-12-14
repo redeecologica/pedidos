@@ -210,8 +210,24 @@ function toggleMatrizPermissoes() {
          <td>&nbsp;</td>
          <td>&nbsp;</td>
          <td>x</td>
+         <td>toda a Rede</td>
          <td>x</td>
-         <td>x</td>
+         <td>&nbsp;</td>
+      </tr>
+      <tr>
+         <td>Respons&aacute;vel Finan&ccedil;as do N&uacute;cleo</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>&nbsp;</td>
+         <td>s&oacute; o pr&oacute;prio n&uacute;cleo</td>
+         <td>&nbsp;</td>
          <td>&nbsp;</td>
       </tr>
       <tr>
@@ -279,7 +295,7 @@ function toggleMatrizPermissoes() {
 		<tbody>
 				<?php
 					
-					$sql = "SELECT usr_id, pap_id, pap_nome, usr_nome_completo, usr_email, nuc_nome_curto ";
+					$sql = "SELECT usr_id, pap_id, pap_nome, usr_nome_completo, usr_email, nuc_nome_curto, usr_archive ";
 					$sql.= "FROM usuariopapeis ";
 					$sql.= "LEFT JOIN papeis ON usrp_pap = pap_id ";	
 					$sql.= "LEFT JOIN usuarios ON usrp_usr = usr_id ";	
@@ -287,13 +303,23 @@ function toggleMatrizPermissoes() {
 					$sql.= "WHERE 1 ";
 					if($usr_nuc!=-1) 	 $sql.= " AND usr_nuc = " . prep_para_bd($usr_nuc) . " ";
 					if($pap_id!=-1) 	 $sql.= " AND usrp_pap = " . prep_para_bd($pap_id) . " ";
-					$sql.= "ORDER BY pap_nome, usr_nome_completo ";
+					$sql.= "ORDER BY (usr_archive = '1'), pap_nome, usr_nome_completo ";
 					$res = executa_sql($sql);
-					$contador = 0;
-				    if($res)
+					// Agrupado pela situação do cadastro: ativos primeiro, depois os inativos (arquivados: não
+					// entram no sistema, mas seguem com o papel até alguém tirar). Numeração por grupo.
+					$grupos = array('Ativos' => array(), 'Inativos' => array());
+					if ($res)
+						while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
+							$grupos[((string)$row['usr_archive'] === '1') ? 'Inativos' : 'Ativos'][] = $row;
+					foreach ($grupos as $situacao => $linhas_do_grupo)
 					{
-					 while ($row = mysqli_fetch_array($res,MYSQLI_ASSOC)) 
-				     {
+						if (!count($linhas_do_grupo)) continue;
+						$contador = 0;
+				?>
+				  <tr class="active"><th colspan="6"><?php echo(h($situacao . " (" . count($linhas_do_grupo) . ")")); ?></th></tr>
+				<?php
+						foreach ($linhas_do_grupo as $row)
+						{
 				?>				 
 				  <tr>
                   	 <td><?php echo(++$contador);?></td>               

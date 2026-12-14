@@ -1,5 +1,6 @@
 <?php  
   require  "common.inc.php"; 
+  require  "financeiro.inc.php";
   verifica_seguranca($_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_RESP_NUCLEO]);
   top();
 ?>
@@ -29,7 +30,17 @@
  			 $campos = array('nuc_nome_completo','nuc_nome_curto','nuc_entrega_horario','nuc_entrega_endereco','nuc_email','nuc_archive','nuc_nuct');  			
 			 $sql=prepara_sql_atualizacao("nuc_id",$campos,"nucleos");
      		 $res = executa_sql($sql);
-			 if($nuc_id=="") $nuc_id=id_inserido();	
+			 if($nuc_id=="") $nuc_id=id_inserido();
+
+			 // Caixa do núcleo nasce junto, e também quando um núcleo arquivado volta a
+			 // ser ativo — o gancho roda em todo salvar, e a condição decide. Só ATIVO
+			 // ganha caixa: núcleo arquivado não é destino de pagamento válido, e é a
+			 // mesma regra de cria_contas_que_faltam() e de contas_de_destino().
+			 //
+			 // UNIQUE de con_nuc garante que salvar de novo não duplica.
+			 if($nuc_id!="" && request_get('nuc_archive','0') != '1' && function_exists('cria_conta'))
+			 	cria_conta('nucleo', array('con_nuc' => $nuc_id,
+			 	                           'con_nome' => 'Caixa ' . request_get('nuc_nome_curto','')));	
 			 
 			 
 			 if($res && ($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_PEDIDO] || $_SESSION[PAP_ACOMPANHA_PRODUTOR])) 
@@ -142,6 +153,16 @@
 			</tr>                                           
     		<tr>
 				<th>Tipo:</th> <td><?php echo(h($nuct_nome)); ?></td>
+			</tr> 
+    		<tr>
+				<th>Taxa do núcleo:</th> <td><?php
+				  // o acréscimo do núcleo sobre a taxa da chamada (taxa_nucleo.inc.php)
+				  $sit_taxa = situacao_da_taxa_do_nucleo($nuc_id);
+				  $pct_taxa = ($sit_taxa && $sit_taxa['em_vigor']) ? percentual_inteiro($sit_taxa['em_vigor']['percentual']) : 0;
+				  echo($sit_taxa === null ? "&mdash;" : h($pct_taxa > 0 ? "+" . $pct_taxa . "%" : "sem acréscimo"));
+				  if (pode_definir_taxa_do_nucleo($nuc_id))
+				      echo(' &nbsp;<a href="taxa_nucleo.php?nuc_id=' . h(urlencode($nuc_id)) . '">ver ou mudar</a>');
+				?></td>
 			</tr> 
         </tbody>
     

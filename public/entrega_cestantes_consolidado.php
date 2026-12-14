@@ -4,6 +4,7 @@
   // carregar o arquivo nas 87 páginas: o Balanço vive na barra de Entregas, e
   // nenhuma outra parte do sistema precisa dele.
   require_once(__DIR__ . "/balanco.inc.php"); 
+  require_once(__DIR__ . "/taxa_nucleo.inc.php"); // a taxa da Rede e o acréscimo do núcleo
   verifica_seguranca($_SESSION[PAP_RESP_ENTREGA]  || $_SESSION[PAP_RESP_FINANCAS]);    
   
   top();
@@ -23,6 +24,7 @@
  
                       
  $sql = "SELECT prodt_nome, nuc_nome_curto, DATE_FORMAT(cha_dt_entrega,'%d/%m/%Y') cha_dt_entrega, cha_taxa_percentual,((cha_dt_prazo_contabil is null) OR (cha_dt_prazo_contabil > now() ) ) as cha_dentro_prazo, date_format(cha_dt_prazo_contabil,'%d/%m/%Y %H:%i') cha_dt_prazo_contabil ";
+ $sql.= ", cha_aplica_taxa_nucleo, cha_dt_min "; // o que decide o acréscimo do núcleo
  $sql.= "FROM chamadas LEFT JOIN produtotipos ON prodt_id = cha_prodt ";
  $sql.= "LEFT JOIN nucleos on nuc_id = " . prep_para_bd($nuc_id) . " " ;
  $sql.= "WHERE cha_id = " . prep_para_bd($cha_id);
@@ -40,6 +42,12 @@ $prodt_nome = $row["prodt_nome"];
 $cha_dt_entrega = $row["cha_dt_entrega"];
 $nuc_nome_curto = $row["nuc_nome_curto"];
 $cha_taxa_percentual = $row["cha_taxa_percentual"];
+// A tela é de um núcleo só (filtra ped_nuc), então o acréscimo é um só nela; a taxa de cada
+// pessoa sai da mesma função do débito (taxa_nucleo.inc.php).
+$cha_tx = $row ? array("cha_taxa_percentual" => $row["cha_taxa_percentual"], "cha_aplica_taxa_nucleo" => $row["cha_aplica_taxa_nucleo"],
+                       "cha_dt_min" => $row["cha_dt_min"]) : null;
+$hist_taxas  = historico_de_taxas_dos_nucleos();
+$taxas_assoc = ($hist_taxas === null || !$cha_tx) ? null : taxas_do_pedido($cha_tx, $nuc_id, "1", $hist_taxas);
 $cha_dt_prazo_contabil = $row["cha_dt_prazo_contabil"];
 $cha_dentro_prazo = $row["cha_dentro_prazo"];
 
@@ -216,6 +224,9 @@ if($nuc_id!=-1 && $cha_id!=-1)
              <p />
 
         
+                <?php if ($taxas_assoc === null) { ?>
+                <div class="alert alert-danger">Não foi possível calcular a taxa do núcleo. A taxa e o total ficam em branco até a tela carregar de novo.</div>
+                <?php } ?>
                 <table id="selectable" class="table table-striped table-bordered table-condensed table-hover">
                 <thead>
                     <tr>
@@ -227,7 +238,10 @@ if($nuc_id!=-1 && $cha_id!=-1)
                         <th>Pedido (R$)</th>
                         <th>Extra (R$)</th>
                         <th>Entregue (R$)</th>
-                        <th>Taxa <?php echo(formata_numero_de_mysql($cha_taxa_percentual*100)); ?>% (R$)</th>   
+                        <th>Taxa <?php echo($taxas_assoc === null ? "" : h(percentual_inteiro($taxas_assoc['rede'] + $taxas_assoc['nucleo'])) . "%"); ?> (R$)<?php
+                          if ($taxas_assoc !== null && percentual_inteiro($taxas_assoc['nucleo']) > 0)
+                              echo("<br><small>" . h(percentual_inteiro($taxas_assoc['rede'])) . "% da Rede + "
+                                   . h(percentual_inteiro($taxas_assoc['nucleo'])) . "% do núcleo</small>"); ?></th>   
                         <th>Total (R$)</th>                                                
                         <th>Ações</th>
                     </tr>
@@ -241,12 +255,26 @@ if($nuc_id!=-1 && $cha_id!=-1)
 			   $somatorio_entregue=0;
 			   $somatorio_taxa=0;
 		   			   			   
-               while ($row = mysqli_fetch_array($res,MYSQLI_ASSOC)) 
+               while ($row = mysqli_fetch_array($res,MYSQLI_ASSOC))
                {
+				   // A TAXA DE QUEM NÃO É ASSOCIADO É ZERO: ele paga o preço com margem, e não
+				   // a taxa. A coluna mostrava o entregue inteiro como se fosse taxa, e o TOTAL
+				   // somava esse valor duas vezes — a linha de cada pessoa sempre esteve certa.
+				   //
+				   // E a taxa sai arredondada por pessoa, como no débito do cestante
+				   // (debitos_derivados): o TOTAL é a soma do que cada linha mostra, e bate com
+				   // a taxa que o Balanço dá à chamada.
+				   // Com o acréscimo do núcleo, a taxa é a inteira (taxa_nucleo.inc.php). Histórico
+				   // ilegível: sem número, e o aviso aparece acima da tabela.
+				   $taxa_linha = ($taxas_assoc === null) ? 0.0
+				               : valores_da_taxa(round((float)$row["valor_entregue"], 2),
+				                     taxas_do_pedido($cha_tx, $nuc_id, $row["ped_usr_associado"], $hist_taxas))['total'];
+
 				   $somatorio_pedido+=$row["valor_pedido"];
 				   $somatorio_extra+=$row["valor_extra"];
-				   $somatorio_entregue+=$row["valor_entregue"];
-				   $somatorio_taxa+=$row["ped_usr_associado"]=='0' ? $row["valor_entregue"] : $row["valor_entregue"]*$cha_taxa_percentual;
+				   // arredondado por linha, como a taxa: o TOTAL fecha com o que as linhas mostram
+				   $somatorio_entregue+=round((float)$row["valor_entregue"], 2);
+				   $somatorio_taxa+=$taxa_linha;
               
                     ?>
                     <tr>                              
@@ -255,8 +283,8 @@ if($nuc_id!=-1 && $cha_id!=-1)
                     <td><?php echo(formata_moeda($row["valor_pedido"])); ?></td>
                     <td><?php echo(formata_moeda($row["valor_extra"])); ?></td>
                     <td><?php echo(formata_moeda($row["valor_entregue"])); ?></td> 
-                    <td><?php echo(formata_moeda($row["ped_usr_associado"]=='0' ? $row["valor_entregue"] : $row["valor_entregue"]*$cha_taxa_percentual)); ?></td>
-                    <td><?php echo(formata_moeda($row["ped_usr_associado"]=='0'  ? $row["valor_entregue"] : $row["valor_entregue"]*(1+$cha_taxa_percentual))); ?></td>                   
+                    <td><?php echo($taxas_assoc === null ? "&mdash;" : formata_moeda($taxa_linha)); ?></td>
+                    <td><?php echo($taxas_assoc === null ? "&mdash;" : formata_moeda(round((float)$row["valor_entregue"], 2) + $taxa_linha)); ?></td>
                     <!--                      
                     <td>
                         <a class="btn btn-default" href="entrega_cestante.php?action=<?php echo(ACAO_EXIBIR_LEITURA . "&cha_id=" . $cha_id .  "&ped_id=" . $row["ped_id"]);?>"><i class="glyphicon glyphicon-search glyphicon-white"></i> visualizar</a>
@@ -292,8 +320,8 @@ if($nuc_id!=-1 && $cha_id!=-1)
             <th><?php echo(formata_moeda($somatorio_pedido));?></th>
             <th><?php echo(formata_moeda($somatorio_extra));?></th>
             <th><?php echo(formata_moeda($somatorio_entregue));?></th>
-            <th><?php echo(formata_moeda($somatorio_taxa));?></th>
-            <th><?php echo(formata_moeda($somatorio_entregue + $somatorio_taxa));?></th>                                     
+            <th><?php echo($taxas_assoc === null ? "&mdash;" : formata_moeda($somatorio_taxa));?></th>
+            <th><?php echo($taxas_assoc === null ? "&mdash;" : formata_moeda($somatorio_entregue + $somatorio_taxa));?></th>                                     
             <th>&nbsp;</th>
                         
           </tr>

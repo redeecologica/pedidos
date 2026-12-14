@@ -1,6 +1,20 @@
 <?php  
   require  "common.inc.php"; 
   verifica_seguranca($_SESSION[PAP_ADM]);
+
+  // Como cada pessoa aparece na caixa de conceder permissão: "nome curto (nome completo) - email".
+  // Há pessoas com o mesmo nome, e o email desfaz a dúvida. Sem email, fica sem o " - "; sem um dos
+  // nomes, sem os parênteses.
+  function rotulo_do_cestante_na_permissao($row)
+  {
+      $curto    = trim((string)$row['usr_nome_curto']);
+      $completo = trim((string)$row['usr_nome_completo']);
+      $email    = trim((string)$row['usr_email']);
+      $rotulo   = ($curto !== '') ? $curto : $completo;
+      if ($curto !== '' && $completo !== '') $rotulo .= " (" . $completo . ")";
+      if ($email !== '') $rotulo .= " - " . $email;
+      return $rotulo;
+  }
   
   top();
 ?>
@@ -36,6 +50,16 @@
 		}		
 		else if ($action == ACAO_SALVAR) // salvar formulário preenchido
 		{	
+			// Papel e pessoa escolhidos de verdade: "[Selecionar]" manda -1, e o INSERT só caía na
+			// chave estrangeira, com um erro que não dizia o que faltou.
+			$escolheu = (is_string($usr_id) || is_int($usr_id)) && ctype_digit((string)$usr_id) && (int)$usr_id > 0
+			         && (is_string($pap_id) || is_int($pap_id)) && ctype_digit((string)$pap_id) && (int)$pap_id > 0;
+			if (!$escolheu)
+			{
+				adiciona_mensagem_status(MSG_TIPO_ERRO, "Escolha o papel e a pessoa antes de conceder a permissão.");
+				redireciona("permissao.php?action=" . ACAO_INCLUIR);   // redireciona() encerra a página
+			}
+
 		
 			$sql = "INSERT INTO usuariopapeis (usrp_usr, usrp_pap, usrp_por_usr) ";
 			$sql.= "VALUES (" . prep_para_bd($usr_id) . "," . prep_para_bd($pap_id) . ", ";
@@ -103,20 +127,20 @@
           
                  <div class="form-group">
                    <label class="control-label col-sm-2" for="usr_id">Cestante</label>
-                   <div class="col-sm-4">                
+                   <div class="col-sm-8">                
                      <select name="usr_id" id="usr_id" class="form-control">
                         <option value="-1">[Selecionar]</option>
                         <?php
                             
-                            $sql = "SELECT usr_id, usr_nome_completo FROM usuarios ORDER BY usr_nome_completo ";
+                            // Só os cadastros ativos: dar papel a quem está inativo (arquivado, não entra no sistema) não é
+                            // o que se faz aqui, e a lista fica bem menor. Em ordem de nome curto, que é o começo do rótulo.
+                            $sql = "SELECT usr_id, usr_nome_curto, usr_nome_completo, usr_email FROM usuarios ";
+                            $sql.= "WHERE usr_archive <> '1' ";
+                            $sql.= "ORDER BY usr_nome_curto, usr_nome_completo ";
                             $res = executa_sql($sql);
-                            if($res)
-                            {
-                              while ($row = mysqli_fetch_array($res,MYSQLI_ASSOC)) 
-                              {
-                                 echo("<option value='" . $row['usr_id'] . "'>" . h($row['usr_nome_completo']) . "</option>");
-                              }
-                            }
+                            if ($res)
+                              while ($row = mysqli_fetch_array($res, MYSQLI_ASSOC))
+                                 echo("<option value='" . h($row['usr_id']) . "'>" . h(rotulo_do_cestante_na_permissao($row)) . "</option>");
                         ?>                        
                     </select>                               
                     </div>

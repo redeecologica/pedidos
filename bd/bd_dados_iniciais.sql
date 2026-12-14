@@ -11,7 +11,8 @@ INSERT INTO `papeis` (`pap_id`, `pap_nome`) VALUES
 (6, 'Acompanhamento de Produtor'),
 (7, 'Acompanhamento Relatórios'),
 (8, 'Responsável Entrega'),
-(9, 'Responsável Finanças');
+(9, 'Responsável Finanças'),
+(10, 'Responsável Finanças do Núcleo');
 
 INSERT INTO associacaotipos(`asso_nome`)
 VALUES ('Tipo Associacao 1');

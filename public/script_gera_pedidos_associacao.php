@@ -1,5 +1,6 @@
 <?php  
   require  "common.inc.php"; 
+  require_once(__DIR__ . "/associacao.inc.php");
   verifica_seguranca($_SESSION[PAP_ADM] || $_SESSION[PAP_RESP_FINANCAS]);
   top();
   
@@ -11,162 +12,31 @@
 	
 	if ( $cha_id !=  "") 
 	{
-		$sqls = array();
-		$labels = array();
-		
-		$labels[]="Incluindo pedido de associação para todos os cestantes ativos que sejam associados e que não sejam conta ADM Sistema";
-		$sqls[]="insert into pedidos (ped_usr, ped_usr_associado, ped_nuc, ped_cha, ped_fechado)
-				select usr_id, usr_associado, usr_nuc, " . prep_para_bd($cha_id) . ", '1' 
-				from usuarios
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where
-				usr_archive=0
-				AND usr_associado=1
-				and asso_nome!='ADM Sistema'
-				ON DUPLICATE KEY UPDATE
-				ped_fechado = 1";
+		$passos = gera_pedidos_associacao($cha_id);
+		$tudo_ok = ($passos !== null);
 
-		$labels[]="Incluindo produto associação integral para cestantes núcleo semanal";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1544', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Integral'
-				and nuct_nome='Semanal'
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";
-				
-		$labels[]="Incluindo produto associação integral para cestantes núcleo mensal";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1549', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Integral'
-				and nuct_nome='Mensal'
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";
-			
-			
-		$labels[]="Incluindo produto associação integral para cestantes núcleo quizenal";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1547', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Integral'
-				and nuct_nome='Quinzenal'
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";				
-				
-				
-		$labels[]="Incluindo produto meia-associação para cestantes núcleo semanal";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1546', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Meia'
-				and nuct_nome='Semanal'
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";
-				
-		$labels[]="Incluindo produto associação integral para cestantes núcleo popular";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1548', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Popular'
-				-- and nuct_nome='Mensal'
-				and nuc_nome_completo in ('São João de Meriti','Caxias')
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";				
-				
-		$labels[]="Incluindo produto associação produtor popular para produtores cestantes de núcleo popular";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1553', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Produtor'
-				-- and nuct_nome='Mensal'
-				and nuc_nome_completo in ('São João de Meriti','Caxias')
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";
-			
-			
-		$labels[]="Incluindo produto associação produtor para produtores padrão (não popular)";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1550', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Produtor'
-				-- and nuct_nome='Mensal'
-				and nuc_nome_completo not in ('São João de Meriti','Caxias')
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";				
-				
-		$labels[]="Incluindo produto associação isenta para cestantes isentos";
-		$sqls[]="INSERT INTO pedidoprodutos (pedprod_ped, pedprod_prod, pedprod_quantidade)
-				SELECT ped_id, '1551', '1'
-				FROM pedidos
-				left join usuarios on usr_id = ped_usr
-				left join nucleos on usr_nuc=nuc_id
-				left join nucleotipos on nuc_nuct=nuct_id
-				left join associacaotipos on usr_asso=asso_id
-				where ped_cha=" . prep_para_bd($cha_id) . "
-				and asso_nome='Isento'
-				ON DUPLICATE KEY UPDATE
-				pedprod_quantidade = 1";
-				
-
-	
-		
-		$tudo_ok = true;
-		
-		$out_message = "<hr>";		
-		foreach (array_combine($sqls, $labels) as $sql => $label) {
-			$out_message .= $label . "...<br>";
-			$res = executa_sql($sql);
-			if($res){
+		$out_message = "<hr>";
+		foreach ((array)$passos as $p) {
+			$out_message .= h($p['rotulo']) . "...<br>";
+			if ($p['ok']) {
 				$out_message .= "Sucesso! ";
-				$out_message .= registros_afetados() . " registros afetados.";
+				$out_message .= $p['afetados'] . " registros afetados.";
 			}
 			else
 			{
-				$tudo_ok = false;				
+				$tudo_ok = false;
 				$out_message .= "ERRO!! ";
 			}
 			$out_message .="<hr>";
-		}	
+		}
 		
-		if($tudo_ok) 
+		if ($passos === null)
+		{
+			// o gerador recusa chamada que não existe ou cujo prazo de registro já passou
+			adiciona_mensagem_status(MSG_TIPO_ERRO, "Não foi possível gerar: confira se a chamada existe"
+				. " e se o prazo de registro da entrega ainda não passou.");
+		}
+		else if($tudo_ok) 
 		{			
 			adiciona_mensagem_status(MSG_TIPO_SUCESSO,"Pedidos gerados com sucesso.");
 		 }

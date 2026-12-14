@@ -38,6 +38,35 @@ define('GA_ACCOUNT',"");  // código informado pelo google analytics, algo como:
 define('GA_DOMAIN',"redeecologicario.org");  // exemplo: redeecologicario.org
 
 
+// Pagamento informado pelo cestante: 'beta' abre a tela só para quem tem o papel Beta Tester, 'todos'
+// abre para todos os cestantes, de qualquer núcleo, e qualquer outro valor (vazio, ou a linha ausente) deixa
+// desligado. O informe de um núcleo sem quem cuide das finanças dele espera Finanças da Rede aprovar.
+define('INFORMAR_PAGAMENTO', '');
+
+// Saldo (o próprio extrato) sem Beta Tester: ids dos núcleos cujos cestantes já veem o Saldo, separados por
+// vírgula (ex.: '5' ou '5,12'), ou 'todos' para todos os núcleos. Vazio, ou a linha ausente: só quem tem Beta
+// Tester. O informe de pagamento tem a chave própria, INFORMAR_PAGAMENTO.
+define('SALDO_NUCLEOS', '');
+
+// Abas do Saldo (desde 12/12/2026): Equilíbrio do núcleo e Caixa da Rede, só leitura, ao lado do próprio extrato. 'beta'
+// abre só para quem tem o papel Beta Tester, 'todos' abre para todos — sempre só para quem já vê o Saldo (SALDO_NUCLEOS) —,
+// e qualquer outro valor (vazio, ou a linha ausente) deixa desligado.
+define('ABAS_DO_SALDO', '');
+
+// Abas do Saldo para todos a partir de uma data e hora, sem deploy (desde 13/12/2026): 'AAAA-MM-DD HH:MM', horário de
+// Brasília. Antes desse momento vale ABAS_DO_SALDO (por exemplo 'beta'); a partir dele, 'todos'. Vazio, a linha ausente,
+// ou uma data fora desse formato: vale só ABAS_DO_SALDO.
+define('ABAS_DO_SALDO_TODOS_DESDE', '');
+
+// Comprovante do pagamento informado (etapa 2): o endereço do app da Web do script do Google
+// (scripts/google/comprovantes.gs) e o segredo combinado com ele, o mesmo das Propriedades do script
+// (32 caracteres aleatórios ou mais). As duas preenchidas: quem informa anexa o comprovante, que passa a
+// ser obrigatório, e o cron_comprovantes.php leva ao Drive os dos avisos aprovados. Vazias, ou as linhas
+// ausentes: sem anexo, como na etapa 1. Os valores nunca vão para o repositório.
+define('DRIVE_SCRIPT_URL', '');
+define('DRIVE_SCRIPT_SEGREDO', '');
+
+
 
 
 
